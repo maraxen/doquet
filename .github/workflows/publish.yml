@@ -3,6 +3,12 @@ name: publish
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "existing tag to publish, e.g. v0.1.0"
+        required: true
+        type: string
 
 jobs:
   publish:
@@ -10,12 +16,14 @@ jobs:
     permissions:
       contents: read
       id-token: write  # required for PyPI trusted publishing (OIDC)
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
       - uses: astral-sh/setup-uv@v5
       - name: Check tag matches package version
-        env:
-          TAG: ${{ github.event.release.tag_name }}
         run: |
           VERSION=$(uv run --no-project python -c 'import tomllib; print(tomllib.load(open("python/pyproject.toml","rb"))["project"]["version"])')
           if [ "$TAG" != "v$VERSION" ]; then
