@@ -1,0 +1,68 @@
+/* The one tokens file. Colors are defined here and nowhere else; components use var(--token).
+ * Light on bare :root, dark twice (OS preference, unless forced light, and forced dark), as the
+ * artifact page contract requires. Values come from the spec-page spike's palette. */
+:root {
+  --bg: #f6f7f5;
+  --surface: #ffffff;
+  --fg: #17201c;
+  --muted: #5d6963;
+  --rule: #d9dedb;
+  --rule-strong: #b3bcb7;
+  --accent: #1f5f8b;
+  --on-accent: #ffffff;
+  --ok: #1d7044;
+  --warn: #8a5a00;
+  --bad: #a8322d;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121715;
+    --surface: #1a211e;
+    --fg: #e4eae6;
+    --muted: #96a39c;
+    --rule: #2b3531;
+    --rule-strong: #43504a;
+    --accent: #6db3e0;
+    --on-accent: #0c1a24;
+    --ok: #62c48d;
+    --warn: #e0b057;
+    --bad: #ec8a84;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121715;
+  --surface: #1a211e;
+  --fg: #e4eae6;
+  --muted: #96a39c;
+  --rule: #2b3531;
+  --rule-strong: #43504a;
+  --accent: #6db3e0;
+  --on-accent: #0c1a24;
+  --ok: #62c48d;
+  --warn: #e0b057;
+  --bad: #ec8a84;
+  color-scheme: dark;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--body);
+  font-size: 16px;
+  line-height: 1.5;
+  margin: 0;
+  padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+main {
+  max-width: 880px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+}

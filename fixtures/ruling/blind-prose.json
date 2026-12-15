@@ -1,0 +1,65 @@
+{
+  "schema_version": "ruling.v1",
+  "packet_v": 2,
+  "packet_id": "pkt-blind-demo-001",
+  "created_at": "2026-12-03T12:00:00Z",
+  "epistemic_mode": "blind",
+  "total_open_count": 3,
+  "remaining_count": 1,
+  "origin": {
+    "host": "local",
+    "store_kind": "rubric_store",
+    "store_path": ".rulings/demo",
+    "session_id": "sess-1",
+    "task_id": "task-1"
+  },
+  "items": [
+    {
+      "client_id": "blind_a1b2c3d4e5f60001",
+      "feature": "prose.rubric",
+      "adapter": "prose.text",
+      "inputs_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "answer_status": "unruled",
+      "answer": {
+        "kind": "tags",
+        "tags": ["claim_scope", "evidence_gap", "hedge_discipline"],
+        "severities": ["clear", "mild"],
+        "allow_rewrite": true
+      },
+      "show": {
+        "text": "Our model universally eliminates all conformational drift across every protein family.",
+        "context": "Deck: demo-deck. Surface: slide_text."
+      },
+      "facets": {
+        "deck": "demo-deck",
+        "surface": "slide_text",
+        "adapter": "prose.text"
+      }
+    },
+    {
+      "client_id": "blind_a1b2c3d4e5f60002",
+      "feature": "fig_legend_clip",
+      "adapter": "figure.check",
+      "inputs_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "answer_status": "unruled",
+      "answer": {
+        "kind": "binary",
+        "positive": "present",
+        "negative": "absent"
+      },
+      "show": {
+        "text": "Does the legend clip or overlap plotted data marks?",
+        "context": "Deck: demo-deck. Surface: figure.",
+        "image_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 320 140\"><rect width=\"320\" height=\"140\" fill=\"#ffffff\" stroke=\"#d0d7de\"/><circle cx=\"90\" cy=\"70\" r=\"24\" fill=\"#1f5f8b\"/><text x=\"20\" y=\"30\" font-size=\"14\" fill=\"#17201c\">Sample Figure</text></svg>",
+        "target_width_px": 320
+      },
+      "facets": {
+        "deck": "demo-deck",
+        "surface": "figure",
+        "adapter": "figure.check"
+      }
+    }
+  ],
+  "sheet_only": [],
+  "sheet_items": []
+}

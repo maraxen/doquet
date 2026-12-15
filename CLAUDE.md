@@ -1,0 +1,2 @@
+doquet is the owner-ruling card UI (the HITL ruling workbench): Svelte 5 components in `src/ruling/`, a Vite shell build (`bun run build:shell`) committed under `python/doquet/shell/`, and a Python wheel that injects a ruling packet into those shells.
+The wire identifiers (`cisternal_rulings`, `mrx-ruling-packet`, error codes, the `doquet:offline:` key prefix) are a contract with packet producers and consumers: do not rename them.

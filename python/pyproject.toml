@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "doquet"
+version = "0.1.0"
+license = "MIT"
+license-files = ["LICENSE"]
+description = "Prebuilt ruling page shells and packet injection for doquet"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest==9.2.0"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["doquet"]
+
+[tool.hatch.build.targets.sdist]
+include = ["doquet", "tests", "pyproject.toml", "LICENSE"]

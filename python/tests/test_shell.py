@@ -1,0 +1,198 @@
+import json
+import re
+
+import pytest
+
+from doquet import (
+    PacketError,
+    assert_blind_safe,
+    inject_packet,
+    shell_dir,
+    standalone_page,
+)
+
+TAG = re.compile(r'<script type="application/json" id="mrx-ruling-packet">(.*?)</script>', re.S)
+
+
+def _artifact_html() -> str:
+    return (shell_dir("artifact") / "ruling.html").read_text(encoding="utf-8")
+
+
+def test_shell_dir_artifact_has_page_and_caps():
+    d = shell_dir("artifact")
+    assert (d / "ruling.html").is_file()
+    assert (d / "capabilities.json").is_file()
+
+
+def test_inject_replaces_placeholder_once():
+    packet = {"epistemic_mode": "triage", "items": [{"item_id": "a", "show": {"text": "hello"}}]}
+    out = inject_packet(_artifact_html(), packet)
+    assert out.count('id="mrx-ruling-packet"') == 1
+    assert json.loads(TAG.search(out).group(1)) == packet
+
+
+def test_inject_escapes_script_breakout():
+    text = "</script><img src=x onerror=alert(1)>&"
+    packet = {"epistemic_mode": "triage", "items": [{"item_id": "x", "show": {"text": text}}]}
+    out = inject_packet(_artifact_html(), packet)
+    assert "</script><img" not in out
+    assert "</script>" in out
+    assert json.loads(TAG.search(out).group(1))["items"][0]["show"]["text"] == text
+
+
+def test_blind_packet_with_forbidden_show_key_refused():
+    packet = {"epistemic_mode": "blind", "items": [{"item_id": "a", "show": {"verdict": "pass"}}]}
+    with pytest.raises(PacketError):
+        inject_packet(_artifact_html(), packet)
+    with pytest.raises(PacketError):
+        assert_blind_safe(packet)
+
+
+def test_forbidden_show_keys_match_case_insensitively():
+    packet = {"epistemic_mode": "blind", "items": [{"item_id": "a", "show": {"Verdict": "pass"}}]}
+    with pytest.raises(PacketError):
+        assert_blind_safe(packet)
+
+
+def test_standalone_page_is_one_document():
+    out = standalone_page({"epistemic_mode": "triage", "items": []})
+    assert out.startswith("<!DOCTYPE html>")
+    assert out.count('id="mrx-ruling-packet"') == 1
+    assert "assets/" not in out
+
+
+def test_shell_dir_rejects_unknown_target():
+    with pytest.raises(ValueError):
+        shell_dir("bogus")
+
+
+def _blind(**over):
+    base = {
+        "epistemic_mode": "blind",
+        "items": [{"client_id": "b1", "show": {"text": "hi"}, "facets": {"deck": "d"}}],
+    }
+    base.update(over)
+    return base
+
+
+def test_blind_refuses_forbidden_key_in_answers():
+    packet = _blind(answers={"c1": {"answer": {"verdict": "pass"}}})
+    with pytest.raises(PacketError, match="answers"):
+        assert_blind_safe(packet)
+
+
+def test_blind_refuses_waivers():
+    with pytest.raises(PacketError, match="waivers"):
+        assert_blind_safe(_blind(waivers=[{"reason": "x"}]))
+    assert_blind_safe(_blind(waivers=[]))
+
+
+def test_blind_refuses_forbidden_key_in_item_answer():
+    packet = _blind()
+    packet["items"][0]["answer"] = {"kind": "binary", "verdict": "pass"}
+    with pytest.raises(PacketError, match="items"):
+        assert_blind_safe(packet)
+
+
+def test_blind_refuses_forbidden_key_at_top_level():
+    with pytest.raises(PacketError):
+        assert_blind_safe(_blind(Verdict="x"))
+
+
+def test_blind_inputs_sha256_value_not_special():
+    packet = _blind()
+    packet["items"][0]["inputs_sha256"] = "a" * 64
+    assert_blind_safe(packet)
+
+
+@pytest.mark.parametrize("key", ["Triage_Meta", "triage_meta", "Is_Probe", "SUBJECT_KEY"])
+def test_blind_refuses_casefold_item_keys(key):
+    packet = _blind()
+    packet["items"][0][key] = {}
+    with pytest.raises(PacketError):
+        assert_blind_safe(packet)
+
+
+@pytest.mark.parametrize("key", ["items", "sheet_items"])
+def test_blind_refuses_forbidden_keys_in_sheet_items(key):
+    packet = _blind(**{key: [{"client_id": "x", "show": {"text": "t"}, "extra": {"Hint": 1}}]})
+    with pytest.raises(PacketError):
+        assert_blind_safe(packet)
+
+
+def test_blind_refuses_missing_mode():
+    with pytest.raises(PacketError, match="epistemic_mode_mismatch"):
+        assert_blind_safe({"items": []})
+
+
+@pytest.mark.parametrize("mode", ["Blind", "bogus", "BLIND", "blind ", ""])
+def test_refuses_non_canonical_mode(mode):
+    packet = {"epistemic_mode": mode, "items": [{"client_id": "x", "triage_meta": {"verdict": "v"}}]}
+    with pytest.raises(PacketError, match="epistemic_mode_mismatch"):
+        assert_blind_safe(packet)
+    with pytest.raises(PacketError, match="epistemic_mode_mismatch"):
+        inject_packet(_artifact_html(), packet)
+
+
+def test_blind_answers_unknown_key_refused():
+    with pytest.raises(PacketError, match="hint"):
+        assert_blind_safe(_blind(answers={"c1": {"answer": {"kind": "x"}, "hint": "h"}}))
+
+
+def test_blind_clean_packet_passes():
+    from pathlib import Path
+
+    fixture = Path(__file__).resolve().parents[2] / "fixtures" / "ruling" / "blind-prose.json"
+    assert_blind_safe(json.loads(fixture.read_text(encoding="utf-8")))
+
+
+def test_blind_allows_triage_meta_null():
+    packet = _blind()
+    packet["items"][0]["triage_meta"] = None
+    packet["items"][0]["Triage_Meta"] = None
+    assert_blind_safe(packet)
+    packet["items"][0]["Triage_Meta"] = {}
+    with pytest.raises(PacketError):
+        assert_blind_safe(packet)
+
+
+@pytest.mark.parametrize("bad", [{}, "", 0, False, [{"reason": "x"}]])
+def test_blind_waivers_any_non_empty_or_non_list_refused(bad):
+    with pytest.raises(PacketError, match="waivers"):
+        assert_blind_safe(_blind(waivers=bad))
+
+
+def test_blind_waivers_none_or_empty_allowed():
+    assert_blind_safe(_blind(waivers=None))
+    assert_blind_safe(_blind(waivers=[]))
+
+
+@pytest.mark.parametrize("key", ["items", "sheet_items"])
+@pytest.mark.parametrize("bad", [None, "x", 3, []])
+def test_blind_non_object_item_refused(key, bad):
+    good = {"client_id": "a", "show": {"text": "t"}}
+    with pytest.raises(PacketError, match=r"\$\.%s\[1\] must be an object" % key):
+        assert_blind_safe(_blind(**{key: [good, bad]}))
+
+
+def test_schema_copies_match():
+    import hashlib
+    from pathlib import Path
+
+    import doquet
+
+    py_dir = Path(doquet.__file__).parent / "schema"
+    ts_copy = Path(doquet.__file__).resolve().parents[2] / "src" / "ruling" / "schema.json"
+    py_copy = py_dir / "ruling.v1.json"
+    assert py_copy.read_bytes() == ts_copy.read_bytes()
+    pinned = (py_dir / "ruling.v1.sha256").read_text(encoding="utf-8").split()[0]
+    assert hashlib.sha256(py_copy.read_bytes()).hexdigest() == pinned
+
+
+def test_license_copies_match():
+    from pathlib import Path
+
+    import doquet
+
+    root = Path(doquet.__file__).resolve().parents[2]
+    assert (root / "python" / "LICENSE").read_bytes() == (root / "LICENSE").read_bytes()

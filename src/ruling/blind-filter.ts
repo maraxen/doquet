@@ -1,0 +1,393 @@
+import type {
+  AnswerStatus,
+  BlindRulingItem,
+  RulingPacket,
+  SavedAnswerEntry,
+} from "./types";
+
+/**
+ * Extended FORBIDDEN_SHOW_KEYS matching spec §2.2.1.
+ * Recursive check blocks any nested leakage of judge/probe/triage metadata in Blind mode.
+ */
+export const FORBIDDEN_SHOW_KEYS: ReadonlySet<string> = new Set([
+  "verdict",
+  "tag",
+  "severity",
+  "hint",
+  "relayed",
+  "prediction",
+  "predicted",
+  "quote",
+  "judge_quote",
+  "reason",
+  "suggestion",
+  "is_probe",
+  "probe",
+  "detector_rules",
+  "source",
+  "label_source",
+  "disagreement",
+  "pattern_cluster",
+  "judge_verdict",
+  "check_prediction",
+  "finding_id",
+  "triage_meta",
+  "candidates",
+  "relayed_candidates",
+  "open_count",
+  "source_freshness",
+  "freshness_state",
+]);
+
+export const BLIND_ALLOWED_FILTER_KEYS: ReadonlySet<string> = new Set([
+  "deck",
+  "surface",
+  "adapter",
+  "answer_status",
+  "search",
+]);
+
+export interface BlindFilterQuery {
+  deck?: string;
+  surface?: string;
+  adapter?: string;
+  answer_status?: "" | AnswerStatus;
+  search?: string;
+  // Explicitly refused if passed by untrusted caller:
+  [extraKey: string]: unknown;
+}
+
+export class BlindIsolationError extends Error {
+  readonly reason: string;
+  /** JSON path of the offending key, when the refusal names one. */
+  readonly path?: string;
+  constructor(reason: string, message: string, path?: string) {
+    super(message);
+    this.name = "BlindIsolationError";
+    this.reason = reason;
+    if (path !== undefined) this.path = path;
+  }
+}
+
+function findForbiddenKeyRecursive(value: unknown, path = ""): string | null {
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      const hit = findForbiddenKeyRecursive(value[i], `${path}[${i}]`);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  if (value !== null && typeof value === "object") {
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      const lower = k.toLowerCase();
+      if (FORBIDDEN_SHOW_KEYS.has(lower)) {
+        return path ? `${path}.${k}` : k;
+      }
+      const nested = findForbiddenKeyRecursive(v, path ? `${path}.${k}` : k);
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
+
+const BLIND_ITEM_KEYS_REFUSED: ReadonlySet<string> = new Set(["is_probe", "subject_key"]);
+
+/** Keys a saved-answer entry may hold in Blind Mode (mirrors python/doquet/shell.py). */
+const BLIND_ANSWER_ENTRY_KEYS: ReadonlySet<string> = new Set([
+  "answer",
+  "rewrite",
+  "ruled_at",
+  "rev",
+  "epistemic_mode",
+  "skipped",
+  "ruling_id",
+]);
+
+function forbiddenKey(path: string): BlindIsolationError {
+  return new BlindIsolationError(
+    "forbidden_key",
+    `forbidden_key: Blind Mode refuses judge field at ${path}`,
+    path,
+  );
+}
+
+/**
+ * Validate and project a single item into strict Blind Mode shape.
+ * Throws BlindIsolationError if any triage_meta or forbidden key is present.
+ */
+export function projectBlindItem(raw: Record<string, unknown>): BlindRulingItem {
+  if (raw.triage_meta !== undefined && raw.triage_meta !== null) {
+    throw new BlindIsolationError(
+      "blind_mode_leakage",
+      "Blind Mode refuses item carrying triage_meta",
+    );
+  }
+  const show = raw.show;
+  if (show !== null && typeof show === "object") {
+    const leaked = findForbiddenKeyRecursive(show, "show");
+    if (leaked) {
+      throw new BlindIsolationError(
+        "blind_mode_leakage",
+        `Blind Mode refuses forbidden show key: ${leaked}`,
+      );
+    }
+  }
+  const facets = raw.facets;
+  if (facets !== null && typeof facets === "object") {
+    const leaked = findForbiddenKeyRecursive(facets, "facets");
+    if (leaked) {
+      throw new BlindIsolationError(
+        "blind_mode_leakage",
+        `Blind Mode refuses forbidden facet key: ${leaked}`,
+      );
+    }
+  }
+
+  // Whole-item gate: any other place a judge key could ride (item.answer, extra fields).
+  // `inputs_sha256` holds a hash value; this scan is over keys, so it is unaffected.
+  // `triage_meta: null` is the prior contract and stays allowed; non-null is refused.
+  const scanned: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const folded = k.toLowerCase();
+    if (BLIND_ITEM_KEYS_REFUSED.has(folded)) throw forbiddenKey(k);
+    if (folded === "triage_meta") {
+      if (v !== null && v !== undefined) throw forbiddenKey(k);
+      continue;
+    }
+    scanned[k] = v;
+  }
+  const leakedAnywhere = findForbiddenKeyRecursive(scanned, "");
+  if (leakedAnywhere) throw forbiddenKey(leakedAnywhere);
+
+  const clientId =
+    typeof raw.client_id === "string" && raw.client_id
+      ? raw.client_id
+      : typeof raw.item_id === "string"
+        ? raw.item_id
+        : "";
+  if (!clientId) {
+    throw new BlindIsolationError("invalid_item", "Blind item missing client_id");
+  }
+
+  const showObj = (show && typeof show === "object" ? show : {}) as Record<string, unknown>;
+  const facetsObj = (facets && typeof facets === "object" ? facets : {}) as Record<string, unknown>;
+
+  const rawStatus = raw.answer_status;
+  const answerStatus: AnswerStatus | undefined =
+    rawStatus === "unruled" || rawStatus === "ruled" || rawStatus === "skipped"
+      ? rawStatus
+      : undefined;
+
+  return {
+    client_id: clientId,
+    feature: String(raw.feature ?? ""),
+    adapter: String(raw.adapter ?? ""),
+    inputs_sha256: String(raw.inputs_sha256 ?? ""),
+    answer: raw.answer as BlindRulingItem["answer"],
+    show: {
+      text: typeof showObj.text === "string" ? showObj.text : undefined,
+      context: typeof showObj.context === "string" ? showObj.context : null,
+      surface: typeof showObj.surface === "string" ? showObj.surface : null,
+      image_svg: typeof showObj.image_svg === "string" ? showObj.image_svg : null,
+      image_png: typeof showObj.image_png === "string" ? showObj.image_png : null,
+      target_width_px:
+        typeof showObj.target_width_px === "number" ? showObj.target_width_px : null,
+    },
+    facets: {
+      deck: typeof facetsObj.deck === "string" ? facetsObj.deck : undefined,
+      surface: typeof facetsObj.surface === "string" ? facetsObj.surface : undefined,
+      adapter: typeof facetsObj.adapter === "string" ? facetsObj.adapter : undefined,
+      feature: typeof facetsObj.feature === "string" ? facetsObj.feature : undefined,
+    },
+    ...(answerStatus ? { answer_status: answerStatus } : {}),
+    ...(typeof raw.origin_label === "string" ? { origin_label: raw.origin_label } : {}),
+  };
+}
+
+function projectNamed(list: string, idx: number, it: unknown): BlindRulingItem {
+  if (it === null || typeof it !== "object" || Array.isArray(it)) {
+    throw new BlindIsolationError(
+      "invalid_packet",
+      `invalid_packet: ${list}[${idx}] must be an object in blind mode`,
+    );
+  }
+  try {
+    return projectBlindItem(it as Record<string, unknown>);
+  } catch (err) {
+    if (err instanceof BlindIsolationError && err.reason === "forbidden_key" && err.path) {
+      throw forbiddenKey(`${list}[${idx}].${err.path}`);
+    }
+    throw err;
+  }
+}
+
+/**
+ * Validate and strip a packet for Blind Calibration Mode.
+ * Enforces non-escalation: refuses epistemic_mode === "triage" and refuses any forbidden key.
+ */
+export function assertBlindSafePacket(packet: unknown): RulingPacket {
+  if (!packet || typeof packet !== "object") {
+    throw new BlindIsolationError("invalid_packet", "Packet must be an object");
+  }
+  const rec = packet as Record<string, unknown>;
+  if (rec.epistemic_mode === "triage") {
+    throw new BlindIsolationError(
+      "epistemic_mode_mismatch",
+      "epistemic_mode_mismatch: refusing to load a triage packet into Blind Calibration Mode",
+    );
+  }
+  if (rec.epistemic_mode !== "blind") {
+    throw new BlindIsolationError(
+      "epistemic_mode_mismatch",
+      `epistemic_mode_mismatch: Blind Mode needs epistemic_mode "blind" set explicitly (got ${String(rec.epistemic_mode)})`,
+    );
+  }
+  for (const top of ["client_id_map", "packet_salt", "seed"]) {
+    if (rec[top] !== null && rec[top] !== undefined) throw forbiddenKey(top);
+  }
+  if (Array.isArray(rec.waivers) ? rec.waivers.length > 0 : rec.waivers != null) {
+    throw forbiddenKey("waivers");
+  }
+  const rawItems = Array.isArray(rec.items) ? rec.items : [];
+  const rawSheetItems = Array.isArray(rec.sheet_items) ? rec.sheet_items : [];
+  const projectedItems = rawItems.map((it, i) => projectNamed("items", i, it));
+  const projectedSheetItems = rawSheetItems.map((it, i) => projectNamed("sheet_items", i, it));
+
+  if (rec.answers && typeof rec.answers === "object") {
+    for (const [cid, entry] of Object.entries(rec.answers as Record<string, unknown>)) {
+      if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+        for (const k of Object.keys(entry)) {
+          if (!BLIND_ANSWER_ENTRY_KEYS.has(k)) throw forbiddenKey(`answers.${cid}.${k}`);
+        }
+      }
+      const hit = findForbiddenKeyRecursive(entry, `answers.${cid}`);
+      if (hit) throw forbiddenKey(hit);
+    }
+  }
+  for (const [k, v] of Object.entries(rec)) {
+    if (k === "items" || k === "sheet_items" || k === "answers") continue;
+    if (FORBIDDEN_SHOW_KEYS.has(k.toLowerCase())) throw forbiddenKey(k);
+    const hit = findForbiddenKeyRecursive(v, k);
+    if (hit) throw forbiddenKey(hit);
+  }
+
+  return {
+    ...(typeof rec.schema_version === "string" ? { schema_version: rec.schema_version } : {}),
+    ...(typeof rec.packet_v === "number" ? { packet_v: rec.packet_v as 1 | 2 } : {}),
+    packet_id: String(rec.packet_id ?? ""),
+    created_at: String(rec.created_at ?? ""),
+    epistemic_mode: "blind",
+    read_only: Boolean(rec.read_only),
+    origin: rec.origin as RulingPacket["origin"],
+    items: projectedItems,
+    sheet_only: Array.isArray(rec.sheet_only) ? (rec.sheet_only as string[]) : [],
+    sheet_items: projectedSheetItems,
+    ...(typeof rec.total_open_count === "number"
+      ? { total_open_count: rec.total_open_count }
+      : {}),
+    ...(typeof rec.remaining_count === "number" ? { remaining_count: rec.remaining_count } : {}),
+    ...(rec.answers && typeof rec.answers === "object"
+      ? { answers: rec.answers as Record<string, SavedAnswerEntry> }
+      : {}),
+    ...(rec.revs && typeof rec.revs === "object"
+      ? { revs: rec.revs as Record<string, number> }
+      : {}),
+  };
+}
+
+export function getBlindItemId(item: BlindRulingItem): string {
+  return item.client_id;
+}
+
+export function getBlindAnswerStatus(
+  item: BlindRulingItem,
+  answers: Record<string, SavedAnswerEntry>,
+  localSkipped: ReadonlySet<string>,
+): AnswerStatus {
+  const id = item.client_id;
+  if (localSkipped.has(id)) return "skipped";
+  const saved = answers[id];
+  if (saved) {
+    return saved.skipped || saved.ruling_id?.startsWith("skip_") ? "skipped" : "ruled";
+  }
+  return item.answer_status ?? "unruled";
+}
+
+export function getBlindDeck(item: BlindRulingItem): string {
+  if (item.facets?.deck) return item.facets.deck;
+  const ctx = item.show.context ?? "";
+  const m = ctx.match(/Deck:\s*([^.\n]+)/i);
+  return m ? m[1]!.trim() : "";
+}
+
+export function getBlindSurface(item: BlindRulingItem): string {
+  if (item.facets?.surface) return item.facets.surface;
+  if (item.show.surface) return item.show.surface;
+  const ctx = item.show.context ?? "";
+  const m = ctx.match(/Surface:\s*([^.\n]+)/i);
+  return m ? m[1]!.trim() : "";
+}
+
+/**
+ * Filter Blind items strictly by neutral facets (`deck`, `surface`, `adapter`, `answer_status`)
+ * and keyword search over `show.text` and `show.context` ONLY.
+ * Refuses any non-blind filter key (Negative Control #1).
+ */
+export function filterBlindItems(
+  items: readonly BlindRulingItem[],
+  query: BlindFilterQuery,
+  answers: Record<string, SavedAnswerEntry> = {},
+  localSkipped: ReadonlySet<string> = new Set(),
+): BlindRulingItem[] {
+  for (const [k, v] of Object.entries(query)) {
+    if (v !== undefined && v !== "" && !BLIND_ALLOWED_FILTER_KEYS.has(k)) {
+      throw new BlindIsolationError(
+        "forbidden_blind_filter",
+        `Blind Mode refuses non-neutral filter facet: ${k}`,
+      );
+    }
+  }
+
+  const deckFilter = (query.deck ?? "").trim();
+  const surfaceFilter = (query.surface ?? "").trim();
+  const adapterFilter = (query.adapter ?? "").trim();
+  const statusFilter = query.answer_status ?? "";
+  const needle = (query.search ?? "").trim().toLowerCase();
+
+  return items.filter((item) => {
+    if (deckFilter && getBlindDeck(item) !== deckFilter) return false;
+    if (surfaceFilter && getBlindSurface(item) !== surfaceFilter) return false;
+    if (adapterFilter && item.adapter !== adapterFilter) return false;
+    if (statusFilter && getBlindAnswerStatus(item, answers, localSkipped) !== statusFilter) {
+      return false;
+    }
+    if (needle) {
+      const text = (item.show.text ?? "").toLowerCase();
+      const context = (item.show.context ?? "").toLowerCase();
+      if (!text.includes(needle) && !context.includes(needle)) return false;
+    }
+    return true;
+  });
+}
+
+export function collectBlindFacetOptions(items: readonly BlindRulingItem[]): {
+  decks: string[];
+  surfaces: string[];
+  adapters: string[];
+} {
+  const decks = new Set<string>();
+  const surfaces = new Set<string>();
+  const adapters = new Set<string>();
+  for (const item of items) {
+    const d = getBlindDeck(item);
+    if (d) decks.add(d);
+    const s = getBlindSurface(item);
+    if (s) surfaces.add(s);
+    if (item.adapter) adapters.add(item.adapter);
+  }
+  return {
+    decks: [...decks].sort(),
+    surfaces: [...surfaces].sort(),
+    adapters: [...adapters].sort(),
+  };
+}

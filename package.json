@@ -1,0 +1,25 @@
+{
+  "name": "doquet",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun test",
+    "build:shell": "bun scripts/build-shell.mjs",
+    "build:wheel": "bun run build:shell && uv build python"
+  },
+  "exports": {
+    "./ruling": "./src/ruling/index.ts",
+    "./ruling/components/*": "./src/ruling/components/*",
+    "./styles/*": "./src/styles/*"
+  },
+  "peerDependencies": {
+    "svelte": "^5.46.4"
+  },
+  "devDependencies": {
+    "svelte": "5.59.1",
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "vite": "8.4.4"
+  }
+}

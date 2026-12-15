@@ -1,0 +1,680 @@
+<script lang="ts">
+  import { onMount, untrack } from "svelte";
+  import {
+    collectBlindFacetOptions,
+    filterBlindItems,
+    getBlindAnswerStatus,
+    getBlindDeck,
+    getBlindSurface,
+  } from "../blind-filter";
+  import { createRulingChannelForRuntime } from "../channel-factory";
+  import { savedEntryIsFine } from "../draft-state";
+  import { severityForKey } from "../severity-keys";
+  import type {
+    AnswerStatus,
+    BlindRulingItem,
+    ChannelStatus,
+    RulingChannel,
+    RulingPacket,
+    SavedAnswerEntry,
+    WorkbenchSnapshot,
+  } from "../types";
+  import ImageViewer from "./ImageViewer.svelte";
+  import KeyboardLegend from "./KeyboardLegend.svelte";
+  import ProseDiffEditor from "./ProseDiffEditor.svelte";
+
+  interface Props {
+    initialPacket?: RulingPacket | null;
+    initialSnapshot?: WorkbenchSnapshot | null;
+    channelFactory?: () => RulingChannel;
+  }
+
+  let { initialPacket = null, initialSnapshot = null, channelFactory }: Props = $props();
+
+  /**
+   * The packet arrives already projected through `assertBlindSafePacket` (RulingShell, or the
+   * channel's own sanitising step); the workbench no longer runs the gate while initialising.
+   */
+  function buildInitialSnap(): WorkbenchSnapshot | null {
+    if (initialSnapshot) {
+      return initialSnapshot;
+    }
+    if (initialPacket && initialPacket.shell_mode !== "runtime") {
+      return {
+        packet_v: initialPacket.packet_v ?? 2,
+        packet_id: initialPacket.packet_id,
+        epistemic_mode: "blind",
+        read_only: Boolean(initialPacket.read_only),
+        total_open_count: initialPacket.total_open_count ?? initialPacket.items.length,
+        remaining_count: initialPacket.remaining_count ?? 0,
+        items: initialPacket.items,
+        revs: initialPacket.revs ?? {},
+        answers: initialPacket.answers ?? {},
+        packet: initialPacket,
+      };
+    }
+    return null;
+  }
+
+  const initSnap = untrack(() => buildInitialSnap());
+
+  let channel = $state<RulingChannel | null>(null);
+  let snapshot = $state<WorkbenchSnapshot | null>(initSnap);
+  let status = $state<ChannelStatus>(initSnap ? "connecting" : "connecting");
+  let canRule = $state(false);
+  let accessNote = $state("");
+  let lastError = $state<string | null>(null);
+  let conflictCount = $state(0);
+
+  let searchQuery = $state("");
+  let deckFilter = $state("");
+  let surfaceFilter = $state("");
+  let adapterFilter = $state("");
+  let statusFilter = $state<"" | AnswerStatus>("");
+
+  let selectedId = $state<string>(
+    initSnap && initSnap.items.length > 0 ? (initSnap.items[0] as BlindRulingItem).client_id : "",
+  );
+  let localSkipped = $state<Set<string>>(new Set());
+  let fineDraft = $state(false);
+  let dimDraft = $state<Record<string, string>>({});
+  let rewriteDraft = $state("");
+  let focusedDimIndex = $state(0);
+  let busy = $state(false);
+  let showShortcuts = $state(false);
+
+  let searchInputEl = $state<HTMLInputElement | null>(null);
+  let rewriteTextareaEl = $state<HTMLTextAreaElement | null>(null);
+
+  const items = $derived<BlindRulingItem[]>(
+    snapshot ? (snapshot.items as BlindRulingItem[]) : [],
+  );
+  const answers = $derived<Record<string, SavedAnswerEntry>>(snapshot?.answers ?? {});
+  const revs = $derived<Record<string, number>>(snapshot?.revs ?? {});
+  const facetOpts = $derived(collectBlindFacetOptions(items));
+
+  const filteredItems = $derived(
+    filterBlindItems(
+      items,
+      {
+        deck: deckFilter,
+        surface: surfaceFilter,
+        adapter: adapterFilter,
+        answer_status: statusFilter,
+        search: searchQuery,
+      },
+      answers,
+      localSkipped,
+    ),
+  );
+
+  const selectedIndex = $derived.by(() => {
+    const idx = filteredItems.findIndex((it) => it.client_id === selectedId);
+    return idx >= 0 ? idx : filteredItems.length > 0 ? 0 : -1;
+  });
+
+  const selectedItem = $derived<BlindRulingItem | null>(
+    selectedIndex >= 0 ? filteredItems[selectedIndex]! : null,
+  );
+
+  function syncDraftFromItem(item: BlindRulingItem | null): void {
+    if (!item) {
+      fineDraft = false;
+      dimDraft = {};
+      rewriteDraft = "";
+      focusedDimIndex = 0;
+      return;
+    }
+    const saved = answers[item.client_id];
+    if (saved && saved.answer) {
+      const savedDims =
+        saved.answer.tags && typeof saved.answer.tags === "object"
+          ? { ...(saved.answer.tags as Record<string, string>) }
+          : {};
+      dimDraft = savedDims;
+      fineDraft = savedEntryIsFine(saved, item.answer.kind === "tags");
+      rewriteDraft = saved.rewrite ?? "";
+    } else {
+      fineDraft = false;
+      dimDraft = {};
+      rewriteDraft = "";
+    }
+    focusedDimIndex = 0;
+  }
+
+  function selectItemById(id: string): void {
+    selectedId = id;
+    const item = items.find((it) => it.client_id === id) ?? null;
+    syncDraftFromItem(item);
+  }
+
+  function moveSelection(delta: number): void {
+    if (filteredItems.length === 0) return;
+    const cur = selectedIndex < 0 ? 0 : selectedIndex;
+    const nextIdx = Math.max(0, Math.min(filteredItems.length - 1, cur + delta));
+    selectItemById(filteredItems[nextIdx]!.client_id);
+  }
+
+  function advanceToNextOpen(fromId: string): void {
+    if (filteredItems.length === 0) return;
+    const startIdx = filteredItems.findIndex((it) => it.client_id === fromId);
+    for (let step = 1; step <= filteredItems.length; step++) {
+      const idx = (Math.max(0, startIdx) + step) % filteredItems.length;
+      const cand = filteredItems[idx]!;
+      if (getBlindAnswerStatus(cand, answers, localSkipped) === "unruled") {
+        selectItemById(cand.client_id);
+        return;
+      }
+    }
+  }
+
+  function toggleFine(): void {
+    fineDraft = !fineDraft;
+    if (fineDraft) {
+      dimDraft = {};
+    }
+  }
+
+  function setDimLevel(dim: string, level: string): void {
+    fineDraft = false;
+    if (dimDraft[dim] === level) {
+      const next = { ...dimDraft };
+      delete next[dim];
+      dimDraft = next;
+    } else {
+      dimDraft = { ...dimDraft, [dim]: level };
+    }
+  }
+
+  function cycleDim(idx: number): void {
+    if (!selectedItem || selectedItem.answer.kind !== "tags") return;
+    const dims = selectedItem.answer.tags;
+    const dim = dims[idx];
+    if (!dim) return;
+    focusedDimIndex = idx;
+    const levels = selectedItem.answer.severities ?? ["clear", "mild"];
+    const cur = dimDraft[dim];
+    const nextIdx = cur ? levels.indexOf(cur) + 1 : 0;
+    if (nextIdx >= levels.length) {
+      const next = { ...dimDraft };
+      delete next[dim];
+      dimDraft = next;
+    } else {
+      fineDraft = false;
+      dimDraft = { ...dimDraft, [dim]: levels[nextIdx]! };
+    }
+  }
+
+  async function saveCurrentProse(): Promise<void> {
+    if (!selectedItem || !channel || !canRule || busy || !snapshot) return;
+    if (selectedItem.answer.kind !== "tags") return;
+    if (!fineDraft && Object.keys(dimDraft).length === 0) return;
+
+    busy = true;
+    const cid = selectedItem.client_id;
+    const payloadAnswer = fineDraft ? { tags: {} } : { tags: { ...dimDraft } };
+    const res = await channel.submitRule({
+      client_id: cid,
+      packet_id: snapshot.packet_id,
+      inputs_sha256: selectedItem.inputs_sha256,
+      expected_rev: revs[cid] ?? 0,
+      answer: payloadAnswer,
+      rewrite: rewriteDraft.trim() || null,
+    });
+    busy = false;
+    if (res.ok) {
+      const nextSkipped = new Set(localSkipped);
+      nextSkipped.delete(cid);
+      localSkipped = nextSkipped;
+      advanceToNextOpen(cid);
+    }
+  }
+
+  async function submitBinary(val: string): Promise<void> {
+    if (!selectedItem || !channel || !canRule || busy || !snapshot) return;
+    if (selectedItem.answer.kind !== "binary") return;
+    busy = true;
+    const cid = selectedItem.client_id;
+    const res = await channel.submitRule({
+      client_id: cid,
+      packet_id: snapshot.packet_id,
+      inputs_sha256: selectedItem.inputs_sha256,
+      expected_rev: revs[cid] ?? 0,
+      answer: { value: val },
+    });
+    busy = false;
+    if (res.ok) {
+      const nextSkipped = new Set(localSkipped);
+      nextSkipped.delete(cid);
+      localSkipped = nextSkipped;
+      advanceToNextOpen(cid);
+    }
+  }
+
+  async function skipCurrent(): Promise<void> {
+    if (!selectedItem || !canRule || busy) return;
+    const item = selectedItem;
+    const cid = item.client_id;
+    const nextSkipped = new Set(localSkipped);
+    nextSkipped.add(cid);
+    localSkipped = nextSkipped;
+    advanceToNextOpen(cid);
+
+    if (channel && canRule && snapshot && !busy) {
+      busy = true;
+      const res = await channel.submitRule({
+        client_id: cid,
+        packet_id: snapshot.packet_id,
+        inputs_sha256: item.inputs_sha256,
+        expected_rev: revs[cid] ?? 0,
+        answer: { skipped: true },
+      });
+      busy = false;
+      if (!res.ok) {
+        const reverted = new Set(localSkipped);
+        reverted.delete(cid);
+        localSkipped = reverted;
+      }
+    }
+  }
+
+  function handleKeydown(ev: KeyboardEvent): void {
+    const target = ev.target as HTMLElement | null;
+    const inInput =
+      target !== null &&
+      (target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.tagName === "SELECT");
+
+    if (ev.key === "Escape") {
+      if (showShortcuts) {
+        showShortcuts = false;
+        ev.preventDefault();
+        return;
+      }
+      if (inInput) {
+        target.blur();
+        ev.preventDefault();
+      }
+      return;
+    }
+
+    if ((ev.metaKey || ev.ctrlKey) && ev.key === "Enter") {
+      ev.preventDefault();
+      void saveCurrentProse();
+      return;
+    }
+
+    if (inInput) return;
+
+    if (ev.key === "?") {
+      ev.preventDefault();
+      showShortcuts = !showShortcuts;
+      return;
+    }
+    if (ev.key === "/") {
+      ev.preventDefault();
+      searchInputEl?.focus();
+      return;
+    }
+    if (ev.key === "j" || ev.key === "ArrowDown") {
+      ev.preventDefault();
+      moveSelection(1);
+      return;
+    }
+    if (ev.key === "k" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      moveSelection(-1);
+      return;
+    }
+    if (ev.key === "s") {
+      ev.preventDefault();
+      void skipCurrent();
+      return;
+    }
+    if (ev.key === "r") {
+      ev.preventDefault();
+      rewriteTextareaEl?.focus();
+      return;
+    }
+
+    if (!selectedItem) return;
+    if (selectedItem.answer.kind === "tags") {
+      if (ev.key === "f") {
+        ev.preventDefault();
+        toggleFine();
+        return;
+      }
+      if (/^[1-9]$/.test(ev.key)) {
+        ev.preventDefault();
+        cycleDim(Number(ev.key) - 1);
+        return;
+      }
+      if (ev.key === "c" || ev.key === "m") {
+        const dims = selectedItem.answer.tags;
+        const dim = dims[focusedDimIndex];
+        const level = severityForKey(ev.key, selectedItem.answer.severities);
+        if (dim && level) {
+          ev.preventDefault();
+          setDimLevel(dim, level);
+        }
+        return;
+      }
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        void saveCurrentProse();
+      }
+    } else if (selectedItem.answer.kind === "binary") {
+      if (ev.key === "y") {
+        ev.preventDefault();
+        void submitBinary(selectedItem.answer.positive);
+      } else if (ev.key === "n") {
+        ev.preventDefault();
+        void submitBinary(selectedItem.answer.negative);
+      }
+    }
+  }
+
+  onMount(() => {
+    const ch = channelFactory
+      ? channelFactory()
+      : createRulingChannelForRuntime({
+          expectedMode: "blind",
+          initialPacket: initialPacket ?? undefined,
+        });
+    channel = ch;
+
+    const syncFromChannel = () => {
+      status = ch.status;
+      canRule = ch.canRule;
+      accessNote = ch.accessNote;
+      lastError = ch.lastError;
+      conflictCount = ch.conflicts?.size ?? 0;
+      if (ch.snapshot) {
+        snapshot = ch.snapshot;
+        const curList = ch.snapshot.items as BlindRulingItem[];
+        if (!selectedId && curList.length > 0) {
+          selectItemById(curList[0]!.client_id);
+        }
+      }
+    };
+
+    syncFromChannel();
+    const unsub = ch.subscribe(syncFromChannel);
+    window.addEventListener("keydown", handleKeydown);
+    return () => {
+      unsub();
+      window.removeEventListener("keydown", handleKeydown);
+      ch.destroy();
+      channel = null;
+    };
+  });
+</script>
+
+<div class="wb-root" data-epistemic-mode="blind">
+  <header class="wb-topbar">
+    <div class="wb-title-group">
+      <h1 class="wb-title">Calibration Workbench</h1>
+      <span class="wb-mode-badge">Blind Calibration</span>
+      {#if snapshot}
+        <span class="wb-muted">
+          Showing {items.length} of {snapshot.total_open_count} items{typeof snapshot.still_open_count === "number" ? ` · ${snapshot.still_open_count} open` : ""}
+        </span>
+      {/if}
+    </div>
+    <div class="wb-status-group">
+      <span class="wb-status-pill" data-status={status}>
+        <span class="wb-dot" aria-hidden="true"></span>
+        <span>{status}</span>
+      </span>
+      {#if snapshot && snapshot.remaining_count > 0 && channel?.nextPage}
+        <button
+          type="button"
+          class="wb-btn-sm"
+          onclick={() => channel?.nextPage?.()}
+        >
+          Load next ({snapshot.remaining_count} remaining)
+        </button>
+      {/if}
+      {#if status === "offline" && channel?.downloadLabels}
+        <button
+          type="button"
+          class="wb-btn-sm"
+          onclick={() => channel?.downloadLabels?.()}
+        >
+          Download labels.json
+        </button>
+      {/if}
+      <button type="button" class="wb-btn-sm" onclick={() => (showShortcuts = true)}>
+        ? Shortcuts
+      </button>
+    </div>
+  </header>
+
+  {#if accessNote}
+    <div class={`wb-banner ${status === "error" ? "bad" : ""}`.trim()} role="status">
+      {accessNote}
+    </div>
+  {/if}
+  {#if conflictCount > 0 && lastError?.startsWith("Another tab")}
+    <div class="wb-banner" role="status">{lastError}</div>
+  {:else if lastError && lastError !== accessNote}
+    <div class="wb-banner bad" role="alert">{lastError}</div>
+  {/if}
+
+  <section class="wb-filters" aria-label="Neutral queue filters">
+    <input
+      bind:this={searchInputEl}
+      type="search"
+      class="wb-input search"
+      bind:value={searchQuery}
+      placeholder="Search unit text or context (/)"
+      aria-label="Search unit text or context"
+    />
+    <select class="wb-select" bind:value={deckFilter} aria-label="Filter by deck">
+      <option value="">All decks</option>
+      {#each facetOpts.decks as d (d)}
+        <option value={d}>{d}</option>
+      {/each}
+    </select>
+    <select class="wb-select" bind:value={surfaceFilter} aria-label="Filter by surface">
+      <option value="">All surfaces</option>
+      {#each facetOpts.surfaces as s (s)}
+        <option value={s}>{s}</option>
+      {/each}
+    </select>
+    <select class="wb-select" bind:value={adapterFilter} aria-label="Filter by adapter">
+      <option value="">All adapters</option>
+      {#each facetOpts.adapters as a (a)}
+        <option value={a}>{a}</option>
+      {/each}
+    </select>
+    <select class="wb-select" bind:value={statusFilter} aria-label="Filter by answer status">
+      <option value="">All statuses</option>
+      <option value="unruled">unruled</option>
+      <option value="ruled">ruled</option>
+      <option value="skipped">skipped</option>
+    </select>
+  </section>
+
+  <div class="wb-split">
+    <aside class="wb-queue-pane" aria-label="Queue items">
+      <div class="wb-queue-head">
+        <span>Queue ({filteredItems.length})</span>
+        <span>{selectedIndex >= 0 ? `${selectedIndex + 1} / ${filteredItems.length}` : "0 / 0"}</span>
+      </div>
+      {#if filteredItems.length === 0}
+        <p class="wb-muted" style="padding: 14px;">No items match the current filters.</p>
+      {:else}
+        <ul class="wb-queue-list">
+          {#each filteredItems as item (item.client_id)}
+            {@const ansStatus = getBlindAnswerStatus(item, answers, localSkipped)}
+            {@const deck = getBlindDeck(item)}
+            {@const surface = getBlindSurface(item)}
+            <li class="wb-queue-row">
+              <button
+                type="button"
+                class="wb-queue-item-btn"
+                aria-current={selectedItem?.client_id === item.client_id ? "true" : undefined}
+                onclick={() => selectItemById(item.client_id)}
+              >
+                <div class="wb-queue-row-meta">
+                  <span
+                    class={`wb-chip ${
+                      ansStatus === "ruled" ? "ok" : ansStatus === "skipped" ? "warn" : ""
+                    }`.trim()}
+                  >
+                    {ansStatus}
+                  </span>
+                  {#if deck}
+                    <span>{deck}</span>
+                  {/if}
+                  {#if surface}
+                    <span>{surface}</span>
+                  {/if}
+                </div>
+                <div class="wb-queue-snippet">{item.show.text ?? "(visual item)"}</div>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </aside>
+
+    <section class="wb-detail-pane" aria-label="Item review">
+      {#if !selectedItem}
+        <p class="wb-muted">Select an item from the queue to review.</p>
+      {:else}
+        {@const itemDeck = getBlindDeck(selectedItem)}
+        {@const itemSurface = getBlindSurface(selectedItem)}
+        {@const itemStatus = getBlindAnswerStatus(selectedItem, answers, localSkipped)}
+        <div class="wb-detail-header">
+          <div class="wb-queue-row-meta">
+            {#if itemDeck}<span class="wb-chip accent">{itemDeck}</span>{/if}
+            {#if itemSurface}<span class="wb-chip">{itemSurface}</span>{/if}
+            <span class="wb-chip">{itemStatus}</span>
+          </div>
+          <span class="wb-muted">
+            Item {selectedIndex + 1} of {filteredItems.length}
+          </span>
+        </div>
+
+        {#if selectedItem.show.text}
+          <p class="wb-subject-text">{selectedItem.show.text}</p>
+        {/if}
+        {#if selectedItem.show.context}
+          <p class="wb-context-line">{selectedItem.show.context}</p>
+        {/if}
+
+        <ImageViewer
+          imageSvg={selectedItem.show.image_svg}
+          imagePng={selectedItem.show.image_png}
+          targetWidthPx={selectedItem.show.target_width_px}
+        />
+
+        {#if selectedItem.answer.kind === "tags"}
+          <div class="wb-controls">
+            <div class="wb-action-row">
+              <button
+                type="button"
+                class="wb-btn"
+                aria-pressed={fineDraft}
+                disabled={!canRule || busy}
+                onclick={toggleFine}
+              >
+                Fine (no defect) [f]
+              </button>
+              <button
+                type="button"
+                class="wb-btn"
+                disabled={!canRule || busy}
+                onclick={skipCurrent}
+              >
+                Skip [s]
+              </button>
+            </div>
+
+            <div class="wb-dim-list" role="group" aria-label="Rubric dimensions">
+              {#each selectedItem.answer.tags as dim, idx (dim)}
+                {@const curVal = dimDraft[dim]}
+                <div
+                  class={`wb-dim-row ${focusedDimIndex === idx ? "focused" : ""}`.trim()}
+                  data-dim={dim}
+                >
+                  <span class="wb-dim-name">{idx + 1}. {dim}</span>
+                  <div class="wb-seg-group">
+                    {#each selectedItem.answer.severities ?? ["clear", "mild"] as lvl (lvl)}
+                      <button
+                        type="button"
+                        class="wb-seg-btn"
+                        data-level={lvl}
+                        aria-pressed={curVal === lvl}
+                        disabled={!canRule || busy}
+                        onclick={() => setDimLevel(dim, lvl)}
+                      >
+                        {lvl}
+                      </button>
+                    {/each}
+                  </div>
+                </div>
+              {/each}
+            </div>
+
+            {#if selectedItem.answer.allow_rewrite !== false}
+              <ProseDiffEditor
+                original={selectedItem.show.text ?? ""}
+                rewrite={rewriteDraft}
+                disabled={!canRule || busy}
+                onChange={(v) => (rewriteDraft = v)}
+                bind:textareaEl={rewriteTextareaEl}
+              />
+            {/if}
+
+            <div class="wb-action-row">
+              <button
+                type="button"
+                class="wb-btn primary"
+                disabled={!canRule || busy || (!fineDraft && Object.keys(dimDraft).length === 0)}
+                onclick={() => void saveCurrentProse()}
+              >
+                {busy ? "Saving…" : "Save & Next [Enter]"}
+              </button>
+            </div>
+          </div>
+        {:else if selectedItem.answer.kind === "binary"}
+          {@const savedVal = answers[selectedItem.client_id]?.answer?.value}
+          <div class="wb-action-row">
+            <button
+              type="button"
+              class="wb-btn"
+              aria-pressed={savedVal === selectedItem.answer.positive}
+              disabled={!canRule || busy}
+              onclick={() => void submitBinary(selectedItem.answer.kind === "binary" ? selectedItem.answer.positive : "present")}
+            >
+              Yes, defect present [y]
+            </button>
+            <button
+              type="button"
+              class="wb-btn"
+              aria-pressed={savedVal === selectedItem.answer.negative}
+              disabled={!canRule || busy}
+              onclick={() => void submitBinary(selectedItem.answer.kind === "binary" ? selectedItem.answer.negative : "absent")}
+            >
+              No, absent [n]
+            </button>
+            <button
+              type="button"
+              class="wb-btn"
+              disabled={!canRule || busy}
+              onclick={skipCurrent}
+            >
+              Can't tell (skip) [s]
+            </button>
+          </div>
+        {/if}
+      {/if}
+    </section>
+  </div>
+
+  <KeyboardLegend open={showShortcuts} mode="blind" onClose={() => (showShortcuts = false)} />
+</div>

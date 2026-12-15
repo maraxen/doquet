@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:doquet:schema:ruling.v1",
+  "title": "Unified HITL Ruling Workbench Packet Schema v1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "packet_id",
+    "created_at",
+    "epistemic_mode",
+    "origin",
+    "items"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "ruling.v1" },
+    "shell_mode": { "type": "string", "enum": ["runtime", "static"] },
+    "packet_v": { "type": "integer", "enum": [1, 2] },
+    "packet_id": { "type": "string", "minLength": 1 },
+    "created_at": { "type": "string", "minLength": 1 },
+    "epistemic_mode": { "type": "string", "enum": ["blind", "triage"] },
+    "read_only": { "type": "boolean" },
+    "total_open_count": { "type": "integer", "minimum": 0 },
+    "remaining_count": { "type": "integer", "minimum": 0 },
+    "origin": { "$ref": "#/$defs/origin" },
+    "origins": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/origin" }
+    },
+    "items": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/ruling_item" }
+    },
+    "sheet_only": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "sheet_items": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/ruling_item" }
+    },
+    "answers": { "type": "object" },
+    "revs": {
+      "type": "object",
+      "additionalProperties": { "type": "integer", "minimum": 0 }
+    },
+    "waivers": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/waiver_preview" }
+    }
+  },
+  "if": {
+    "properties": { "epistemic_mode": { "const": "blind" } },
+    "required": ["epistemic_mode"]
+  },
+  "then": {
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": { "$ref": "#/$defs/blind_ruling_item_guard" }
+      },
+      "sheet_items": {
+        "type": "array",
+        "items": { "$ref": "#/$defs/blind_ruling_item_guard" }
+      }
+    }
+  },
+  "$defs": {
+    "origin": {
+      "type": "object",
+      "required": ["host", "store_kind", "store_path", "session_id", "task_id"],
+      "properties": {
+        "host": { "type": "string" },
+        "store_kind": { "type": "string" },
+        "store_path": { "type": "string" },
+        "session_id": { "type": "string" },
+        "task_id": { "type": "string" }
+      }
+    },
+    "blind_safe_value": {
+      "oneOf": [
+        { "type": ["string", "number", "boolean", "null"] },
+        {
+          "type": "array",
+          "items": { "$ref": "#/$defs/blind_safe_value" }
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "not": {
+              "pattern": "^(?:[vV][eE][rR][dD][iI][cC][tT]|[tT][aA][gG]|[sS][eE][vV][eE][rR][iI][tT][yY]|[hH][iI][nN][tT]|[rR][eE][lL][aA][yY][eE][dD]|[pP][rR][eE][dD][iI][cC][tT][iI][oO][nN]|[pP][rR][eE][dD][iI][cC][tT][eE][dD]|[qQ][uU][oO][tT][eE]|[jJ][uU][dD][gG][eE]_[qQ][uU][oO][tT][eE]|[rR][eE][aA][sS][oO][nN]|[sS][uU][gG][gG][eE][sS][tT][iI][oO][nN]|[iI][sS]_[pP][rR][oO][bB][eE]|[pP][rR][oO][bB][eE]|[dD][eE][tT][eE][cC][tT][oO][rR]_[rR][uU][lL][eE][sS]|[sS][oO][uU][rR][cC][eE]|[lL][aA][bB][eE][lL]_[sS][oO][uU][rR][cC][eE]|[dD][iI][sS][aA][gG][rR][eE][eE][mM][eE][nN][tT]|[pP][aA][tT][tT][eE][rR][nN]_[cC][lL][uU][sS][tT][eE][rR]|[jJ][uU][dD][gG][eE]_[vV][eE][rR][dD][iI][cC][tT]|[cC][hH][eE][cC][kK]_[pP][rR][eE][dD][iI][cC][tT][iI][oO][nN]|[fF][iI][nN][dD][iI][nN][gG]_[iI][dD]|[tT][rR][iI][aA][gG][eE]_[mM][eE][tT][aA]|[cC][aA][nN][dD][iI][dD][aA][tT][eE][sS]|[rR][eE][lL][aA][yY][eE][dD]_[cC][aA][nN][dD][iI][dD][aA][tT][eE][sS]|[oO][pP][eE][nN]_[cC][oO][uU][nN][tT]|[sS][oO][uU][rR][cC][eE]_[fF][rR][eE][sS][hH][nN][eE][sS][sS]|[fF][rR][eE][sS][hH][nN][eE][sS][sS]_[sS][tT][aA][tT][eE])$"
+            }
+          },
+          "additionalProperties": { "$ref": "#/$defs/blind_safe_value" }
+        }
+      ]
+    },
+    "blind_ruling_item_guard": {
+      "type": "object",
+      "not": {
+        "anyOf": [
+          { "required": ["is_probe"] },
+          { "required": ["subject_key"] }
+        ]
+      },
+      "properties": {
+        "triage_meta": { "type": "null" },
+        "show": { "$ref": "#/$defs/blind_safe_value" },
+        "facets": { "$ref": "#/$defs/blind_safe_value" }
+      }
+    },
+    "ruling_item": {
+      "type": "object",
+      "required": ["feature", "inputs_sha256", "answer", "show", "adapter"],
+      "anyOf": [
+        { "required": ["client_id"] },
+        { "required": ["item_id"] }
+      ],
+      "properties": {
+        "client_id": { "type": "string", "minLength": 1 },
+        "item_id": { "type": "string", "minLength": 1 },
+        "feature": { "type": "string", "minLength": 1 },
+        "subject_key": { "type": "string" },
+        "is_probe": { "type": "boolean" },
+        "inputs_sha256": { "type": "string" },
+        "adapter": { "type": "string", "minLength": 1 },
+        "answer_status": { "type": "string", "enum": ["unruled", "ruled", "skipped"] },
+        "origin": { "type": ["object", "null"] },
+        "origin_label": { "type": ["string", "null"] },
+        "answer": {
+          "type": "object",
+          "required": ["kind"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["tags", "binary", "conflict_choice", "ack", "approve", "classify", "preview"]
+            }
+          }
+        },
+        "show": { "type": "object" },
+        "facets": { "type": "object" },
+        "triage_meta": {
+          "type": ["object", "null"],
+          "properties": {
+            "batch_kind": { "enum": ["promote_relayed", "ack", "classify"] },
+            "needs_quote": { "type": "boolean" },
+            "flow_lock": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "waiver_preview": {
+      "type": "object",
+      "required": ["code", "target", "content_hash", "command"],
+      "properties": {
+        "code": { "type": "string" },
+        "target": { "type": "string" },
+        "content_hash": { "type": "string" },
+        "command": { "type": "string" },
+        "reason": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

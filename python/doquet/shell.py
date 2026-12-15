@@ -1,0 +1,186 @@
+"""Prebuilt ruling shells and packet injection.
+
+Ported from the packet-injection, blind-safety validation and forbidden-key
+scan of the earlier private pages package. The forbidden key set is identical
+to that package's ``FORBIDDEN_SHOW_KEYS``.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from importlib.resources import files
+from pathlib import Path
+from typing import Any, Literal
+
+__all__ = [
+    "FORBIDDEN_SHOW_KEYS",
+    "RULING_SCHEMA_PATH",
+    "PacketError",
+    "assert_blind_safe",
+    "find_forbidden_keys",
+    "inject_packet",
+    "shell_dir",
+    "standalone_page",
+]
+
+ShellTarget = Literal["artifact", "site", "standalone"]
+_TARGETS: tuple[str, ...] = ("artifact", "site", "standalone")
+
+RULING_SCHEMA_PATH: Path = Path(__file__).parent / "schema" / "ruling.v1.json"
+
+FORBIDDEN_SHOW_KEYS: frozenset[str] = frozenset(
+    {
+        "verdict",
+        "tag",
+        "severity",
+        "hint",
+        "relayed",
+        "prediction",
+        "predicted",
+        "quote",
+        "judge_quote",
+        "reason",
+        "suggestion",
+        "is_probe",
+        "probe",
+        "detector_rules",
+        "source",
+        "label_source",
+        "disagreement",
+        "pattern_cluster",
+        "judge_verdict",
+        "check_prediction",
+        "finding_id",
+        "triage_meta",
+        "candidates",
+        "relayed_candidates",
+        "open_count",
+        "source_freshness",
+        "freshness_state",
+    }
+)
+
+_MARKER = re.compile(r'<script[^>]*\bid=["\']mrx-ruling-packet["\'][^>]*>[\s\S]*?</script>', re.I)
+
+
+class PacketError(ValueError):
+    """A ruling packet is refused: it is malformed or would leak blind-mode data."""
+
+
+def shell_dir(target: ShellTarget) -> Path:
+    """Return the directory holding the prebuilt shell for ``target``."""
+    if target not in _TARGETS:
+        raise ValueError(f"unknown shell target {target!r}; expected one of {', '.join(_TARGETS)}")
+    return Path(str(files("doquet") / "shell" / target))
+
+
+def find_forbidden_keys(value: Any, *, prefix: str = "") -> list[str]:
+    """Recursively return the paths of any keys in ``FORBIDDEN_SHOW_KEYS`` (case-insensitive)."""
+    hits: list[str] = []
+    if isinstance(value, dict):
+        for k, v in value.items():
+            ks = str(k)
+            path = f"{prefix}.{ks}" if prefix else ks
+            if ks.casefold() in FORBIDDEN_SHOW_KEYS:
+                hits.append(path)
+            hits.extend(find_forbidden_keys(v, prefix=path))
+    elif isinstance(value, list):
+        for idx, elem in enumerate(value):
+            hits.extend(find_forbidden_keys(elem, prefix=f"{prefix}[{idx}]"))
+    return hits
+
+
+_BLIND_ITEM_KEYS_REFUSED: frozenset[str] = frozenset({"is_probe", "subject_key"})
+_BLIND_ANSWER_ENTRY_KEYS: frozenset[str] = frozenset(
+    {"answer", "rewrite", "ruled_at", "rev", "epistemic_mode", "skipped", "ruling_id"}
+)
+
+
+def assert_blind_safe(packet: dict[str, Any]) -> None:
+    """Fail closed when a blind-mode packet would expose data the reviewer must not see.
+
+    The whole packet is scanned (items, sheet_items, answers, waivers, top level), not
+    only each item's ``show``/``facets``. ``inputs_sha256`` holds a hash *value*; the scan
+    is over keys, so it is unaffected. A missing ``epistemic_mode`` is refused.
+    """
+    mode = packet.get("epistemic_mode")
+    if mode is None:
+        raise PacketError("epistemic_mode_mismatch: packet must set epistemic_mode explicitly")
+    if mode not in ("blind", "triage"):
+        raise PacketError(
+            f"epistemic_mode_mismatch: epistemic_mode must be 'blind' or 'triage' (got {mode!r})"
+        )
+    if mode != "blind":
+        return
+    for forbidden_top in ("client_id_map", "packet_salt", "seed"):
+        if packet.get(forbidden_top) is not None:
+            raise PacketError(f"blind ruling packet must not expose {forbidden_top!r}")
+    waivers = packet.get("waivers")
+    if waivers is not None and not (isinstance(waivers, list) and not waivers):
+        raise PacketError("forbidden_key: $.waivers must be absent or empty in blind mode")
+    for key in ("items", "sheet_items"):
+        raw_items = packet.get(key)
+        if not isinstance(raw_items, list):
+            continue
+        for idx, item in enumerate(raw_items):
+            if not isinstance(item, dict):
+                raise PacketError(f"invalid_packet: $.{key}[{idx}] must be an object in blind mode")
+            for item_key, item_val in item.items():
+                folded = str(item_key).casefold()
+                if folded in _BLIND_ITEM_KEYS_REFUSED or (folded == "triage_meta" and item_val is not None):
+                    raise PacketError(
+                        f"forbidden_key: $.{key}[{idx}].{item_key} must not be exposed in blind mode"
+                    )
+    answers = packet.get("answers")
+    if isinstance(answers, dict):
+        for cid, entry in answers.items():
+            if not isinstance(entry, dict):
+                continue
+            for entry_key in entry:
+                if entry_key not in _BLIND_ANSWER_ENTRY_KEYS:
+                    raise PacketError(
+                        f"forbidden_key: $.answers.{cid}.{entry_key} is not an allowed answer key in blind mode"
+                    )
+    # `triage_meta: null` is the prior contract and stays allowed; non-null was refused above.
+    scanned = dict(packet)
+    for key in ("items", "sheet_items"):
+        raw_items = packet.get(key)
+        if isinstance(raw_items, list):
+            scanned[key] = [
+                {k: v for k, v in it.items() if not (str(k).casefold() == "triage_meta" and v is None)}
+                if isinstance(it, dict)
+                else it
+                for it in raw_items
+            ]
+    leaked = find_forbidden_keys(scanned, prefix="$")
+    if leaked:
+        raise PacketError(f"forbidden_key: blind packet leaks forbidden keys at {sorted(set(leaked))}")
+
+
+def inject_packet(html: str, packet: dict[str, Any]) -> str:
+    """Place ``packet`` into the ``mrx-ruling-packet`` JSON script tag of a shell page.
+
+    Replaces the existing placeholder tag; if none exists, inserts one before ``</body>``
+    (or at the end of the document). Blind-safety is checked first.
+    """
+    assert_blind_safe(packet)
+    encoded = (
+        json.dumps(packet, sort_keys=True)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+    )
+    tag = f'<script type="application/json" id="mrx-ruling-packet">{encoded}</script>'
+    if _MARKER.search(html):
+        return _MARKER.sub(lambda _m: tag, html, count=1)
+    idx = html.lower().rfind("</body>")
+    if idx != -1:
+        return f"{html[:idx]}{tag}{html[idx:]}"
+    return f"{html}{tag}"
+
+
+def standalone_page(packet: dict[str, Any]) -> str:
+    """Return the self-contained ruling page with ``packet`` injected."""
+    html = (shell_dir("standalone") / "ruling.html").read_text(encoding="utf-8")
+    return inject_packet(html, packet)
