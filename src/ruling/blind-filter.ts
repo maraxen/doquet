@@ -275,6 +275,7 @@ export function assertBlindSafePacket(packet: unknown): RulingPacket {
     ...(typeof rec.schema_version === "string" ? { schema_version: rec.schema_version } : {}),
     ...(typeof rec.packet_v === "number" ? { packet_v: rec.packet_v as 1 | 2 } : {}),
     packet_id: String(rec.packet_id ?? ""),
+    ...(typeof rec.title === "string" ? { title: rec.title } : {}),
     created_at: String(rec.created_at ?? ""),
     epistemic_mode: "blind",
     read_only: Boolean(rec.read_only),

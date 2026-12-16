@@ -872,3 +872,124 @@ test("A2 fix 1: a chosen verdict is visible among primary buttons", () => {
   // The check mark gives the pressed state a non-colour cue.
   expect(checkMark).toContain(`content: "✓ "`);
 });
+
+// --- A3: grouped queue and separate page areas ---------------------------------------------
+
+function a3Item(id: string, answer: TriageRulingItem["answer"], extra: Record<string, unknown> = {}) {
+  return {
+    client_id: id,
+    item_id: `item|${id}`,
+    feature: "prose.feedback",
+    adapter: "prose.feedback",
+    inputs_sha256: "5".repeat(64),
+    answer,
+    show: { text: `Text of ${id}.` },
+    ...extra,
+  } as unknown as TriageRulingItem;
+}
+
+async function renderA3(
+  items: TriageRulingItem[],
+  answers: WorkbenchSnapshot["answers"] = {},
+  packetExtra: Record<string, unknown> = {},
+): Promise<string> {
+  const { default: TriageWorkbench } = await import(
+    "../src/ruling/components/TriageWorkbench.svelte"
+  );
+  return render(TriageWorkbench, {
+    props: {
+      initialSnapshot: {
+        packet_v: 2,
+        packet_id: "p-a3",
+        epistemic_mode: "triage",
+        read_only: false,
+        total_open_count: items.length,
+        remaining_count: 0,
+        items,
+        revs: {},
+        answers,
+        packet: { packet_id: "p-a3", created_at: "", epistemic_mode: "triage", origin: {}, items, ...packetExtra },
+      } as unknown as WorkbenchSnapshot,
+    },
+  }).body;
+}
+
+const a3Binary = { kind: "binary", positive: "present", negative: "absent" } as const;
+
+test("A3: queue groups sit under real headings with counts of the list", async () => {
+  const items = [
+    a3Item("open_1", a3Binary),
+    a3Item("open_2", a3Binary),
+    a3Item("done_1", a3Binary),
+    a3Item("later_1", a3Binary),
+  ];
+  const html = await renderA3(items, {
+    done_1: { answer: { value: "present" }, rev: 1 },
+    later_1: { answer: { skipped: true }, skipped: true, rev: 1 },
+  });
+  expect(html).toMatch(/<h2[^>]*>To rule \(2\)<\/h2>/);
+  expect(html).toMatch(/<h2[^>]*>Decide later \(1\)<\/h2>/);
+  expect(html).toMatch(/<h2[^>]*>Done \(1\)<\/h2>/);
+  expect(html.indexOf("To rule (2)")).toBeLessThan(html.indexOf("Decide later (1)"));
+  expect(html.indexOf("Decide later (1)")).toBeLessThan(html.indexOf("Done (1)"));
+});
+
+test("A3: search and filters are a closed details with the summary text", async () => {
+  const html = await renderA3([a3Item("open_1", a3Binary)]);
+  expect(html).toMatch(/<details class="wb-filters"(?![^>]*\sopen)[^>]*>\s*<summary[^>]*>Search and filters<\/summary>/);
+});
+
+test("A3: the page has Queue, This item and Your ruling regions", async () => {
+  const html = await renderA3([a3Item("open_1", a3Binary)]);
+  expect(html).toContain('aria-label="Queue"');
+  expect(html).toContain('aria-label="This item"');
+  expect(html).toContain('aria-label="Your ruling"');
+});
+
+test("A3: header shows the title, the open count, the status pill and the mode badge", async () => {
+  const items = [a3Item("open_1", a3Binary), a3Item("open_2", a3Binary), a3Item("done_1", a3Binary)];
+  const html = await renderA3(items, { done_1: { answer: { value: "present" }, rev: 1 } }, { title: "Ideas to triage" });
+  expect(html).toContain("Ideas to triage");
+  expect(html).toContain("2 to rule");
+  expect(html).toContain("wb-status-pill");
+  expect(html).toContain("Triage Mode");
+});
+
+test("A3: without a packet title the header keeps today's title", async () => {
+  const html = await renderA3([a3Item("open_1", a3Binary)]);
+  expect(html).toContain("Triage &amp; Audit Workbench");
+});
+
+test("A3: producer metadata is in a closed Details; warnings stay visible outside it", async () => {
+  const item = a3Item("open_1", a3Binary, {
+    triage_meta: {
+      reason: "REASON_TEXT_A3",
+      severity: "clear",
+      source_freshness: { state: "stale", figure_id: "fig_x", errors: [] },
+    },
+  });
+  const html = await renderA3([item]);
+  const start = html.indexOf('<details class="wb-meta-details"');
+  expect(start).toBeGreaterThan(-1);
+  const end = html.indexOf("</details>", start);
+  const inside = html.slice(start, end);
+  expect(inside).toContain("<summary");
+  expect(inside).toContain("Details");
+  expect(inside).toContain("REASON_TEXT_A3");
+  expect(inside).not.toMatch(/<details[^>]*\sopen/);
+  expect(html.slice(0, start)).toContain("source: stale");
+});
+
+test("A3: queue rows drop the answer-status chip; the chosen chip is ok, not accent", async () => {
+  const html = await renderA3([a3Item("done_1", a3Binary)], {
+    done_1: { answer: { value: "present" }, rev: 1 },
+  });
+  expect(html).not.toMatch(/class="wb-chip">ruled<\/span>/);
+  expect(html).toMatch(/<span class="wb-chip ok" data-chosen="present">/);
+});
+
+test("A3: skip is labelled Decide later [s]", async () => {
+  const html = await renderA3([a3Item("open_1", a3Binary)]);
+  expect(html).toContain("Decide later [s]");
+  expect(html).not.toContain("(skip) [s]");
+});

@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { createRulingChannelForRuntime } from "../channel-factory";
   import { savedEntryIsFine } from "../draft-state";
+  import { groupQueue, nextOpenId } from "../queue-groups";
   import { severityForKey } from "../severity-keys";
   import {
     collectTriageFacetOptions,
@@ -121,6 +122,7 @@
 
   let searchInputEl = $state<HTMLInputElement | null>(null);
   let rewriteTextareaEl = $state<HTMLTextAreaElement | null>(null);
+  let filtersOpen = $state(false);
 
   const items = $derived<TriageRulingItem[]>(
     snapshot ? (snapshot.items as TriageRulingItem[]) : [],
@@ -128,6 +130,31 @@
   const answers = $derived<Record<string, SavedAnswerEntry>>(snapshot?.answers ?? {});
   const revs = $derived<Record<string, number>>(snapshot?.revs ?? {});
   const facetOpts = $derived(collectTriageFacetOptions(items));
+
+  const packetTitle = $derived.by(() => {
+    const t = snapshot?.packet?.title ?? initialPacket?.title;
+    return typeof t === "string" && t.trim() !== "" ? t : null;
+  });
+
+  const activeFilterCount = $derived(
+    [
+      searchQuery.trim(),
+      deckFilter,
+      surfaceFilter,
+      adapterFilter,
+      statusFilter,
+      severityFilter,
+      tagFilter,
+      sourceFilter,
+      disagreementFilter,
+      clusterFilter,
+      probeFilter,
+    ].filter(Boolean).length,
+  );
+
+  const openCount = $derived(
+    items.filter((it) => getTriageAnswerStatus(it, answers, localSkipped) === "unruled").length,
+  );
 
   const filteredItems = $derived(
     filterTriageItems(
@@ -150,13 +177,22 @@
     ),
   );
 
+  // The queue shown as groups, and the one list every index and neighbour is taken from.
+  const queueGroups = $derived(
+    groupQueue(filteredItems, (it) => getTriageAnswerStatus(it, answers, localSkipped)),
+  );
+  const displayOrder = $derived(queueGroups.flatMap((g) => g.items));
+  const displayIndex = $derived(
+    new Map(displayOrder.map((it, i) => [getTriageItemId(it), i] as const)),
+  );
+
   const selectedIndex = $derived.by(() => {
-    const idx = filteredItems.findIndex((it) => getTriageItemId(it) === selectedId);
-    return idx >= 0 ? idx : filteredItems.length > 0 ? 0 : -1;
+    const idx = displayOrder.findIndex((it) => getTriageItemId(it) === selectedId);
+    return idx >= 0 ? idx : displayOrder.length > 0 ? 0 : -1;
   });
 
   const selectedItem = $derived<TriageRulingItem | null>(
-    selectedIndex >= 0 ? filteredItems[selectedIndex]! : null,
+    selectedIndex >= 0 ? displayOrder[selectedIndex]! : null,
   );
 
   const selectedMeta = $derived(selectedItem ? getTriageMeta(selectedItem) : undefined);
@@ -169,7 +205,7 @@
   });
 
   const batchItems = $derived(
-    filteredItems.filter((it) => batchSelected.has(getTriageItemId(it))),
+    displayOrder.filter((it) => batchSelected.has(getTriageItemId(it))),
   );
 
   if (initSnap && initSnap.items.length > 0) {
@@ -255,23 +291,29 @@
   }
 
   function moveSelection(delta: number): void {
-    if (filteredItems.length === 0) return;
+    if (displayOrder.length === 0) return;
     const cur = selectedIndex < 0 ? 0 : selectedIndex;
-    const nextIdx = Math.max(0, Math.min(filteredItems.length - 1, cur + delta));
-    selectItemById(getTriageItemId(filteredItems[nextIdx]!));
+    const nextIdx = Math.max(0, Math.min(displayOrder.length - 1, cur + delta));
+    selectItemById(getTriageItemId(displayOrder[nextIdx]!));
   }
 
-  function advanceToNextOpen(fromId: string): void {
-    if (filteredItems.length === 0) return;
-    const startIdx = filteredItems.findIndex((it) => getTriageItemId(it) === fromId);
-    for (let step = 1; step <= filteredItems.length; step++) {
-      const idx = (Math.max(0, startIdx) + step) % filteredItems.length;
-      const cand = filteredItems[idx]!;
-      if (getTriageAnswerStatus(cand, answers, localSkipped) === "unruled") {
-        selectItemById(getTriageItemId(cand));
-        return;
-      }
-    }
+  /** The displayed order with each item's status as it is now, read before a save changes it. */
+  function snapshotOrder(): { id: string; status: AnswerStatus }[] {
+    return displayOrder.map((it) => ({
+      id: getTriageItemId(it),
+      status: getTriageAnswerStatus(it, answers, localSkipped),
+    }));
+  }
+
+  function advanceFrom(order: { id: string; status: AnswerStatus }[], fromId: string): void {
+    const nextId = nextOpenId(order, fromId);
+    if (nextId !== null) selectItemById(nextId);
+  }
+
+  async function focusSearch(): Promise<void> {
+    filtersOpen = true;
+    await tick();
+    searchInputEl?.focus();
   }
 
   function toggleBatchSelect(item: TriageRulingItem, idx: number, shiftKey = false): void {
@@ -282,7 +324,7 @@
       const lo = Math.min(lastCheckedIndex, idx);
       const hi = Math.max(lastCheckedIndex, idx);
       for (let i = lo; i <= hi; i++) {
-        const row = filteredItems[i];
+        const row = displayOrder[i];
         if (row && isBatchEligible(row, answers)) {
           next.add(getTriageItemId(row));
         }
@@ -343,6 +385,7 @@
     if (!selectedItem || !channel || !canRule || busy || !snapshot) return;
     busy = true;
     const cid = getTriageItemId(selectedItem);
+    const order = snapshotOrder();
     const res = await channel.submitRule({
       client_id: cid,
       packet_id: snapshot.packet_id,
@@ -359,7 +402,7 @@
       const nextBatch = new Set(batchSelected);
       nextBatch.delete(cid);
       batchSelected = nextBatch;
-      advanceToNextOpen(cid);
+      advanceFrom(order, cid);
     }
   }
 
@@ -422,10 +465,11 @@
     if (!selectedItem || !canRule || busy) return;
     const item = selectedItem;
     const cid = getTriageItemId(item);
+    const order = snapshotOrder();
     const nextSkipped = new Set(localSkipped);
     nextSkipped.add(cid);
     localSkipped = nextSkipped;
-    advanceToNextOpen(cid);
+    advanceFrom(order, cid);
 
     if (channel && canRule && snapshot && !busy) {
       busy = true;
@@ -481,7 +525,7 @@
     }
     if (ev.key === "/") {
       ev.preventDefault();
-      searchInputEl?.focus();
+      void focusSearch();
       return;
     }
     if (ev.key === "j" || ev.key === "ArrowDown") {
@@ -590,12 +634,15 @@
 <div class="wb-root" data-epistemic-mode="triage">
   <header class="wb-topbar">
     <div class="wb-title-group">
-      <h1 class="wb-title">Triage & Audit Workbench</h1>
+      <h1 class="wb-title">{packetTitle ?? "Triage & Audit Workbench"}</h1>
       <span class="wb-mode-badge triage">Triage Mode</span>
       {#if snapshot}
-        <span class="wb-muted">
-          Showing {items.length} of {snapshot.total_open_count} items{typeof snapshot.still_open_count === "number" ? ` · ${snapshot.still_open_count} open` : ""}
-        </span>
+        <span class="wb-open-count">{openCount} to rule</span>
+        {#if snapshot.remaining_count > 0}
+          <span class="wb-muted">
+            Showing {items.length} of {snapshot.total_open_count} items{typeof snapshot.still_open_count === "number" ? ` · ${snapshot.still_open_count} open` : ""}
+          </span>
+        {/if}
       {/if}
     </div>
     <div class="wb-status-group">
@@ -628,7 +675,9 @@
     <div class="wb-banner" role="status">{editorHint}</div>
   {/if}
 
-  <section class="wb-filters" aria-label="Triage queue filters">
+  <details class="wb-filters" bind:open={filtersOpen}>
+    <summary class="wb-filters-summary">Search and filters{activeFilterCount > 0 ? ` (${activeFilterCount} active)` : ""}</summary>
+    <div class="wb-filters-body">
     <input
       bind:this={searchInputEl}
       type="search"
@@ -680,7 +729,8 @@
       <option value="probe">probe</option>
       <option value="finding">finding</option>
     </select>
-  </section>
+    </div>
+  </details>
 
   {#if batchSelected.size > 0}
     <section class="wb-batch-bar" aria-label="Safe batch actions">
@@ -727,7 +777,7 @@
   {/if}
 
   <div class="wb-split">
-    <aside class="wb-queue-pane" aria-label="Triage queue">
+    <aside class="wb-queue-pane" aria-label="Queue">
       <div class="wb-queue-head">
         <span>Queue ({filteredItems.length})</span>
         <span>{selectedIndex >= 0 ? `${selectedIndex + 1} / ${filteredItems.length}` : "0 / 0"}</span>
@@ -735,10 +785,13 @@
       {#if filteredItems.length === 0}
         <p class="wb-muted" style="padding: 14px;">No items match the current filters.</p>
       {:else}
-        <ul class="wb-queue-list">
-          {#each filteredItems as item, idx (getTriageItemId(item))}
+        <div class="wb-queue-groups">
+        {#each queueGroups as group (group.key)}
+          <h2 class="wb-queue-group-title">{group.title} ({group.items.length})</h2>
+          <ul class="wb-queue-list">
+          {#each group.items as item (getTriageItemId(item))}
             {@const id = getTriageItemId(item)}
-            {@const ansStatus = getTriageAnswerStatus(item, answers, localSkipped)}
+            {@const idx = displayIndex.get(id) ?? 0}
             {@const wfStatus = getTriageWorkflowStatus(item, answers)}
             {@const meta = getTriageMeta(item)}
             {@const eligible = isBatchEligible(item, answers)}
@@ -763,12 +816,13 @@
                 onclick={() => selectItemById(id)}
               >
                 <div class="wb-queue-row-meta">
-                  <span class={`wb-chip ${wfStatus === "conflict" ? "bad" : wfStatus === "confirmed" ? "ok" : "warn"}`}>
-                    {wfStatus}
-                  </span>
-                  <span class="wb-chip">{ansStatus}</span>
+                  {#if wfStatus === "conflict" || wfStatus === "relayed"}
+                    <span class={`wb-chip ${wfStatus === "conflict" ? "bad" : "warn"}`}>
+                      {wfStatus}
+                    </span>
+                  {/if}
                   {#if chosenRaw !== null}
-                    <span class="wb-chip accent" data-chosen={chosenRaw}>{chosenLabel(item.answer, answers[id])}</span>
+                    <span class="wb-chip ok" data-chosen={chosenRaw}>{chosenLabel(item.answer, answers[id])}</span>
                   {/if}
                   {#if meta?.tag}<span class="wb-chip accent">{meta.tag}</span>{/if}
                   {#if meta?.severity}
@@ -792,11 +846,13 @@
               </button>
             </li>
           {/each}
-        </ul>
+          </ul>
+        {/each}
+        </div>
       {/if}
     </aside>
 
-    <section class="wb-detail-pane" aria-label="Triage detail">
+    <section class="wb-detail-pane" aria-label="This item">
       {#if !selectedItem}
         <p class="wb-muted">Select an item from the queue to triage.</p>
       {:else}
@@ -856,8 +912,10 @@
           targetWidthPx={selectedItem.show.target_width_px}
         />
 
-        {#if selectedMeta}
-          <div class="wb-triage-drawer" aria-label="Diagnostic triage context">
+        {#if selectedMeta && (selectedMeta.quote || selectedMeta.reason || selectedMeta.suggestion || selectedMeta.detector_rules?.length || selectedMeta.pattern_cluster)}
+          <details class="wb-meta-details">
+            <summary>Details</summary>
+            <div class="wb-triage-drawer" aria-label="Diagnostic triage context">
             {#if selectedMeta.quote}
               <div><strong>Judge quote:</strong> <code>{selectedMeta.quote}</code></div>
             {/if}
@@ -881,6 +939,11 @@
                 {#if typeof pc.cohort_share === "number"} · share={(pc.cohort_share * 100).toFixed(1)}%{/if}
               </div>
             {/if}
+            </div>
+          </details>
+        {/if}
+        {#if selectedMeta}
+          <div class="wb-triage-drawer wb-warnings">
             {#if selectedMeta.source_freshness}
               {@const sf = selectedMeta.source_freshness}
               <div class="wb-freshness-detail" data-freshness-state={sf.state}>
@@ -970,6 +1033,8 @@
           </div>
         {/if}
 
+        <section class="wb-ruling" aria-label="Your ruling">
+        <h2 class="wb-region-title">Your ruling</h2>
         {#if selectedItem.answer.kind === "tags" || selectedItem.answer.kind === "conflict_choice"}
           <div class="wb-controls">
             <div class="wb-action-row">
@@ -983,7 +1048,7 @@
                 Fine (no defect) [f]
               </button>
               <button type="button" class="wb-btn" disabled={!canRule || busy} onclick={skipCurrent}>
-                Skip [s]
+                Decide later [s]
               </button>
             </div>
             <div class="wb-dim-list" role="group" aria-label="Rubric tags">
@@ -1042,7 +1107,7 @@
               </button>
             {/each}
             <button type="button" class="wb-btn" disabled={!canRule || busy} onclick={skipCurrent}>
-              Can't tell (skip) [s]
+              Decide later [s]
             </button>
           </div>
         {:else if selectedItem.answer.kind === "ack"}
@@ -1227,6 +1292,7 @@
             </div>
           {/if}
         {/if}
+        </section>
 
         <WaiversPreview waivers={allWaivers} />
       {/if}

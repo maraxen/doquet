@@ -281,6 +281,7 @@ export interface RulingPacket {
   shell_mode?: "runtime" | "static";
   packet_v?: 1 | 2;
   packet_id: string;
+  title?: string;
   created_at: string;
   epistemic_mode: EpistemicMode;
   read_only?: boolean;

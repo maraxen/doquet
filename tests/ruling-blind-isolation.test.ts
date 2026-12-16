@@ -479,3 +479,53 @@ test("A2: BlindWorkbench shows the chosen binary label in the queue row and move
   expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*>\s*No, absent \[n\]\s*<\/button>/);
   expect(html).not.toMatch(/\btag\b/i);
 });
+
+// --- A3: grouped queue and separate page areas ---------------------------------------------
+
+test("A3: assertBlindSafePacket keeps a string packet title and drops nothing else", () => {
+  const kept = assertBlindSafePacket(blindPacket({ title: "Ideas to triage" })) as unknown as Record<string, unknown>;
+  expect(kept.title).toBe("Ideas to triage");
+  expect(() => assertBlindSafePacket(blindPacket({ title: "ok" }))).not.toThrow();
+});
+
+test("A3: blind queue groups under headings, has the three regions, and labels skip Decide later", async () => {
+  const { default: BlindWorkbench } = await import(
+    "../src/ruling/components/BlindWorkbench.svelte"
+  );
+  const binary = { kind: "binary", positive: "present", negative: "absent" } as const;
+  const items = [
+    makeBlindItem({ client_id: "blind_open_a3", answer: binary }),
+    makeBlindItem({ client_id: "blind_done_a3", answer: binary }),
+    makeBlindItem({ client_id: "blind_later_a3", answer: binary }),
+  ];
+  const html = render(BlindWorkbench, {
+    props: {
+      initialSnapshot: {
+        packet_v: 2,
+        packet_id: "pkt-blind-a3",
+        epistemic_mode: "blind",
+        read_only: false,
+        total_open_count: 3,
+        remaining_count: 0,
+        items,
+        revs: {},
+        answers: {
+          blind_done_a3: { answer: { value: "present" }, rev: 1 },
+          blind_later_a3: { answer: { skipped: true }, skipped: true, rev: 1 },
+        },
+      } as WorkbenchSnapshot,
+    },
+  }).body;
+
+  expect(html).toMatch(/<h2[^>]*>To rule \(1\)<\/h2>/);
+  expect(html).toMatch(/<h2[^>]*>Decide later \(1\)<\/h2>/);
+  expect(html).toMatch(/<h2[^>]*>Done \(1\)<\/h2>/);
+  expect(html).toContain('aria-label="Queue"');
+  expect(html).toContain('aria-label="This item"');
+  expect(html).toContain('aria-label="Your ruling"');
+  expect(html).toContain("1 to rule");
+  expect(html).toContain("Decide later [s]");
+  expect(html).not.toContain("(skip) [s]");
+  expect(html).not.toMatch(/class="wb-chip">ruled<\/span>/);
+  expect(html).not.toMatch(/\btag\b/i);
+});
