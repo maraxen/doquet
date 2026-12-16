@@ -823,3 +823,52 @@ test("A2: binary shows the chosen value in the queue and moves aria-pressed", as
   expect(pressedOf(html, "No, absent [n]")).toBe("true");
   expect(pressedOf(html, "Yes, defect present [y]")).toBe("false");
 });
+
+// --- A2 fix round 1: a pressed verdict stays distinguishable on primary buttons -----------
+
+/** Declarations of the rule whose selector is exactly `selector`, or undefined. */
+function cssRuleBody(css: string, selector: string): string | undefined {
+  // The selector may be the first of a comma list, as with the existing pressed rule.
+  const head = new RegExp(`(^|\\})\\s*${escapeRe(selector)}\\s*(,[^{]*)?\\{`, "m").exec(css);
+  if (!head) return undefined;
+  const open = head.index + head[0].length;
+  return css.slice(open, css.indexOf("}", open));
+}
+
+/** The value of `property` in a declaration block, or undefined. */
+function cssDecl(body: string | undefined, property: string): string | undefined {
+  const m = body?.match(new RegExp(`(?:^|[\\s;])${property}:\\s*([^;]+);`));
+  return m?.[1]?.trim();
+}
+
+test("A2 fix 1: a chosen verdict is visible among primary buttons", () => {
+  const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
+  const pressed = cssRuleBody(css, `.wb-btn[aria-pressed="true"]`);
+  const unchosenPrimary = cssRuleBody(
+    css,
+    `.wb-action-row:has(.wb-btn[aria-pressed="true"]) .wb-btn.primary[aria-pressed="false"]`,
+  );
+  const unchosenHover = cssRuleBody(
+    css,
+    `.wb-action-row:has(.wb-btn[aria-pressed="true"]) .wb-btn.primary[aria-pressed="false"]:hover:not(:disabled)`,
+  );
+  const checkMark = cssRuleBody(css, `.wb-action-row .wb-btn[aria-pressed="true"]::before`);
+
+  expect(pressed).toBeDefined();
+  expect(unchosenPrimary).toBeDefined();
+  expect(unchosenHover).toBeDefined();
+  expect(checkMark).toBeDefined();
+
+  // The unchosen primary must not share the pressed fill.
+  expect(cssDecl(unchosenPrimary, "background")).toBe("var(--bg)");
+  expect(cssDecl(pressed, "background")).toBe("var(--accent)");
+  expect(cssDecl(unchosenPrimary, "background")).not.toBe(cssDecl(pressed, "background"));
+  expect(cssDecl(unchosenPrimary, "color")).toBe("var(--fg)");
+  expect(cssDecl(unchosenPrimary, "border-color")).toBe("var(--rule-strong)");
+
+  // Hover still shows the accent border on those buttons.
+  expect(cssDecl(unchosenHover, "border-color")).toBe("var(--accent)");
+
+  // The check mark gives the pressed state a non-colour cue.
+  expect(checkMark).toContain(`content: "✓ "`);
+});

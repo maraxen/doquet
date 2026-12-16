@@ -344,6 +344,23 @@ main:has(.wb-root) {
   color: var(--on-accent);
 }
 
+/* A chosen verdict keeps its fill; the other primary buttons in the same row lose theirs. */
+.wb-action-row:has(.wb-btn[aria-pressed="true"]) .wb-btn.primary[aria-pressed="false"] {
+  background: var(--bg);
+  border-color: var(--rule-strong);
+  color: var(--fg);
+}
+
+.wb-action-row:has(.wb-btn[aria-pressed="true"]) .wb-btn.primary[aria-pressed="false"]:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+/* A pressed verdict also shows a check mark, so the state does not rely on colour alone. */
+.wb-action-row .wb-btn[aria-pressed="true"]::before {
+  content: "✓ ";
+  content: "✓ " / "";
+}
+
 .wb-dim-list {
   display: flex;
   flex-direction: column;
