@@ -133,6 +133,21 @@
             "kind": {
               "type": "string",
               "enum": ["tags", "binary", "conflict_choice", "ack", "approve", "classify", "preview"]
+            },
+            "labels": {
+              "type": "object",
+              "additionalProperties": { "type": "string" }
+            },
+            "swipe": {
+              "type": "object",
+              "properties": {
+                "left": { "type": "string" },
+                "right": { "type": "string" }
+              }
+            },
+            "irreversible": {
+              "type": "array",
+              "items": { "type": "string" }
             }
           }
         },

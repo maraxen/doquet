@@ -34,7 +34,14 @@ export interface RulingShow {
   [key: string]: unknown;
 }
 
-export interface TagsAnswerSpec {
+/** Display-only answer fields, shared by every answer spec except preview. Values are raw ids. */
+export interface AnswerDisplay {
+  labels?: Record<string, string>; // raw value -> button text
+  swipe?: { left?: string; right?: string }; // raw values (used in slice C)
+  irreversible?: string[]; // raw values (used in slice C)
+}
+
+export interface TagsAnswerSpec extends AnswerDisplay {
   kind: "tags";
   tags: string[];
   severities: string[];
@@ -43,13 +50,13 @@ export interface TagsAnswerSpec {
   default_rewrite?: string | null;
 }
 
-export interface BinaryAnswerSpec {
+export interface BinaryAnswerSpec extends AnswerDisplay {
   kind: "binary";
   positive: string;
   negative: string;
 }
 
-export interface ConflictChoiceAnswerSpec {
+export interface ConflictChoiceAnswerSpec extends AnswerDisplay {
   kind: "conflict_choice";
   tags?: string[];
   severities?: string[];
@@ -58,7 +65,7 @@ export interface ConflictChoiceAnswerSpec {
   default_rewrite?: string | null;
 }
 
-export interface AckAnswerSpec {
+export interface AckAnswerSpec extends AnswerDisplay {
   kind: "ack";
   actions?: string[];
   feedback_kind?: "general" | "algedonic";
@@ -71,14 +78,14 @@ export interface AckAnswerSpec {
   require_note?: boolean;
 }
 
-export interface ApproveAnswerSpec {
+export interface ApproveAnswerSpec extends AnswerDisplay {
   kind: "approve";
   actions?: string[];
   candidates?: Array<{ figure_id: string; path?: string; title?: string }>;
   allow_dismiss?: boolean;
 }
 
-export interface ClassifyAnswerSpec {
+export interface ClassifyAnswerSpec extends AnswerDisplay {
   kind: "classify";
   options?: string[];
 }
