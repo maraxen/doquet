@@ -16,6 +16,7 @@
     getTriageWorkflowStatus,
     isBatchEligible,
   } from "../triage-filter";
+  import { choicesFor, chosenLabel, chosenValue } from "../choices";
   import type {
     AnswerStatus,
     ChannelStatus,
@@ -743,6 +744,7 @@
             {@const eligible = isBatchEligible(item, answers)}
             {@const deck = getTriageDeck(item)}
             {@const surface = getTriageSurface(item)}
+            {@const chosenRaw = choicesFor(item.answer).length > 0 ? chosenValue(answers[id]) : null}
             <li class="wb-queue-row">
               <div class="wb-checkbox-cell">
                 <input
@@ -765,6 +767,9 @@
                     {wfStatus}
                   </span>
                   <span class="wb-chip">{ansStatus}</span>
+                  {#if chosenRaw !== null}
+                    <span class="wb-chip accent" data-chosen={chosenRaw}>{chosenLabel(item.answer, answers[id])}</span>
+                  {/if}
                   {#if meta?.tag}<span class="wb-chip accent">{meta.tag}</span>{/if}
                   {#if meta?.severity}
                     <span class={`wb-chip ${meta.severity === "clear" ? "bad" : "warn"}`}>
@@ -1023,32 +1028,19 @@
             </div>
           </div>
         {:else if selectedItem.answer.kind === "binary"}
-          {@const savedVal = answers[itemId]?.answer?.value}
+          {@const savedVal = chosenValue(answers[itemId])}
           <div class="wb-action-row">
-            <button
-              type="button"
-              class="wb-btn"
-              aria-pressed={savedVal === selectedItem.answer.positive}
-              disabled={!canRule || busy}
-              onclick={() =>
-                void submitAnswer({
-                  value: selectedItem.answer.kind === "binary" ? selectedItem.answer.positive : "present",
-                })}
-            >
-              Yes, defect present [y]
-            </button>
-            <button
-              type="button"
-              class="wb-btn"
-              aria-pressed={savedVal === selectedItem.answer.negative}
-              disabled={!canRule || busy}
-              onclick={() =>
-                void submitAnswer({
-                  value: selectedItem.answer.kind === "binary" ? selectedItem.answer.negative : "absent",
-                })}
-            >
-              No, absent [n]
-            </button>
+            {#each choicesFor(selectedItem.answer) as choice, i (choice.value)}
+              <button
+                type="button"
+                class="wb-btn"
+                aria-pressed={savedVal === choice.value ? "true" : "false"}
+                disabled={!canRule || busy}
+                onclick={() => void submitAnswer(choice.payload)}
+              >
+                {choice.label} [{i === 0 ? "y" : "n"}]
+              </button>
+            {/each}
             <button type="button" class="wb-btn" disabled={!canRule || busy} onclick={skipCurrent}>
               Can't tell (skip) [s]
             </button>
@@ -1079,19 +1071,20 @@
               disabled={!canRule || busy}
             ></textarea>
             <div class="wb-action-row">
-              {#each ackActions as act (act)}
+              {#each choicesFor(selectedItem.answer) as choice (choice.value)}
                 <button
                   type="button"
                   class="wb-btn primary"
+                  aria-pressed={chosenValue(answers[itemId]) === choice.value ? "true" : "false"}
                   disabled={!canRule || busy}
                   onclick={() =>
                     void submitAnswer({
-                      action: act,
+                      ...choice.payload,
                       note: noteDraft.trim() || null,
                       ...(quoteDraft.trim() ? { quote: quoteDraft.trim() } : {}),
                     })}
                 >
-                  {act}
+                  {choice.label}
                 </button>
               {/each}
             </div>
@@ -1158,21 +1151,22 @@
               </div>
             {/if}
             <div class="wb-action-row">
-              {#each approveActions as act (act)}
+              {#each choicesFor(selectedItem.answer) as choice (choice.value)}
                 <button
                   type="button"
-                  class={`wb-btn ${act !== "dismiss" && act !== "dismiss_request" ? "primary" : ""}`.trim()}
-                  disabled={!canRule || busy || (act === "graduate_to_figure" && !selectedFigureId)}
+                  class={`wb-btn ${choice.value !== "dismiss" && choice.value !== "dismiss_request" ? "primary" : ""}`.trim()}
+                  aria-pressed={chosenValue(answers[itemId]) === choice.value ? "true" : "false"}
+                  disabled={!canRule || busy || (choice.value === "graduate_to_figure" && !selectedFigureId)}
                   onclick={() =>
                     void submitAnswer({
-                      action: act,
+                      ...choice.payload,
                       ...(selectedFigureId ? { figure_id: selectedFigureId } : {}),
                       ...(quoteDraft.trim() ? { quote: quoteDraft.trim() } : {}),
                       ...(reviewedDraft.trim() ? { reviewed: reviewedDraft.trim() } : {}),
                       ...(candidateDraft.trim() ? { candidate: candidateDraft.trim() } : {}),
                     })}
                 >
-                  {act}
+                  {choice.label}
                 </button>
               {/each}
             </div>
@@ -1192,14 +1186,15 @@
               </div>
             {/if}
             <div class="wb-action-row">
-              {#each selectedItem.answer.options ?? ["fixed", "false_positive", "accepted"] as opt (opt)}
+              {#each choicesFor(selectedItem.answer) as choice (choice.value)}
                 <button
                   type="button"
                   class="wb-btn"
+                  aria-pressed={chosenValue(answers[itemId]) === choice.value ? "true" : "false"}
                   disabled={!canRule || busy}
-                  onclick={() => void submitAnswer({ classification: opt })}
+                  onclick={() => void submitAnswer(choice.payload)}
                 >
-                  {opt}
+                  {choice.label}
                 </button>
               {/each}
             </div>

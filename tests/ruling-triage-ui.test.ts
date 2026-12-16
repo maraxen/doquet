@@ -711,3 +711,115 @@ test("M-1: a skipped triage entry is not confirmed", () => {
   expect(getTriageWorkflowStatus(item, { [id]: { answer: { skipped: true } } })).toBe(open);
   expect(getTriageWorkflowStatus(item, { [id]: { answer: { tags: {} } } })).toBe("confirmed");
 });
+
+// --- A2: the chosen verdict shows in the queue and on the buttons -------------------------
+
+function escapeRe(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** aria-pressed of the action button whose visible text is `text`, or undefined. */
+function pressedOf(html: string, text: string): string | undefined {
+  const m = html.match(
+    new RegExp(`<button[^>]*aria-pressed="(true|false)"[^>]*>\\s*${escapeRe(text)}\\s*</button>`),
+  );
+  return m?.[1];
+}
+
+/** The data-chosen value of the queue chip whose text is `text`, or undefined. */
+function chosenChipOf(html: string, text: string): string | undefined {
+  const m = html.match(new RegExp(`data-chosen="([^"]+)"[^>]*>\\s*${escapeRe(text)}\\s*<`));
+  return m?.[1];
+}
+
+function a2Item(answer: Record<string, unknown>): TriageRulingItem {
+  return {
+    client_id: "a2_item",
+    item_id: "a2|1",
+    feature: "a2",
+    adapter: "prose.feedback",
+    inputs_sha256: "7".repeat(64),
+    answer,
+    show: { text: "Sample sentence." },
+  } as unknown as TriageRulingItem;
+}
+
+async function renderA2(item: TriageRulingItem, entry?: { answer: Record<string, unknown>; rev: number }) {
+  const { default: TriageWorkbench } = await import(
+    "../src/ruling/components/TriageWorkbench.svelte"
+  );
+  const id = item.client_id!;
+  return render(TriageWorkbench, {
+    props: {
+      initialSnapshot: {
+        packet_v: 2,
+        packet_id: "p-a2",
+        epistemic_mode: "triage",
+        read_only: false,
+        total_open_count: 1,
+        remaining_count: 0,
+        items: [item],
+        revs: entry ? { [id]: entry.rev } : {},
+        answers: entry ? { [id]: entry } : {},
+      } as WorkbenchSnapshot,
+    },
+  }).body;
+}
+
+test("A2: ack shows the chosen action in the queue and moves aria-pressed", async () => {
+  const item = a2Item({
+    kind: "ack",
+    actions: ["ack", "dismiss"],
+    labels: { dismiss: "Dismiss it" },
+  });
+  const unruled = await renderA2(item);
+  expect(unruled).not.toContain("data-chosen");
+
+  const dismissed = await renderA2(item, { answer: { action: "dismiss" }, rev: 3 });
+  expect(chosenChipOf(dismissed, "Dismiss it")).toBe("dismiss");
+  expect(pressedOf(dismissed, "Dismiss it")).toBe("true");
+  expect(pressedOf(dismissed, "Ack")).toBe("false");
+
+  const acked = await renderA2(item, { answer: { action: "ack" }, rev: 4 });
+  expect(chosenChipOf(acked, "Ack")).toBe("ack");
+  expect(pressedOf(acked, "Ack")).toBe("true");
+  expect(pressedOf(acked, "Dismiss it")).toBe("false");
+});
+
+test("A2: approve shows the chosen action and keeps primary on non-dismiss buttons", async () => {
+  const item = a2Item({
+    kind: "approve",
+    actions: ["approve", "dismiss"],
+    labels: { approve: "Approve it" },
+  });
+  const html = await renderA2(item, { answer: { action: "approve" }, rev: 2 });
+  expect(chosenChipOf(html, "Approve it")).toBe("approve");
+  expect(pressedOf(html, "Approve it")).toBe("true");
+  expect(pressedOf(html, "Dismiss")).toBe("false");
+  expect(html).toMatch(/class="wb-btn primary"[^>]*aria-pressed="true"[^>]*>\s*Approve it/);
+
+  const moved = await renderA2(item, { answer: { action: "dismiss" }, rev: 3 });
+  expect(chosenChipOf(moved, "Dismiss")).toBe("dismiss");
+  expect(pressedOf(moved, "Dismiss")).toBe("true");
+  expect(pressedOf(moved, "Approve it")).toBe("false");
+});
+
+test("A2: classify shows the chosen classification in the queue and on buttons", async () => {
+  const item = a2Item({
+    kind: "classify",
+    options: ["fixed", "false_positive"],
+    labels: { fixed: "Fixed in source" },
+  });
+  const html = await renderA2(item, { answer: { classification: "fixed" }, rev: 2 });
+  expect(chosenChipOf(html, "Fixed in source")).toBe("fixed");
+  expect(pressedOf(html, "Fixed in source")).toBe("true");
+  expect(pressedOf(html, "False positive")).toBe("false");
+});
+
+test("A2: binary shows the chosen value in the queue and moves aria-pressed", async () => {
+  const item = a2Item({ kind: "binary", positive: "present", negative: "absent" });
+  const html = await renderA2(item, { answer: { value: "absent" }, rev: 2 });
+  expect(chosenChipOf(html, "No, absent")).toBe("absent");
+  expect(pressedOf(html, "No, absent [n]")).toBe("true");
+  expect(pressedOf(html, "Yes, defect present [y]")).toBe("false");
+});

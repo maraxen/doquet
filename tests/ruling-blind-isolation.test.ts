@@ -445,3 +445,37 @@ test("M-3: blind refuses top-level client_id_map, packet_salt and seed", () => {
   }
   expect(() => assertBlindSafePacket(blindPacket({ seed: null }))).not.toThrow();
 });
+
+// --- A2: a blind binary answer shows its chosen label in the queue ------------------------
+
+test("A2: BlindWorkbench shows the chosen binary label in the queue row and moves aria-pressed", async () => {
+  const { default: BlindWorkbench } = await import(
+    "../src/ruling/components/BlindWorkbench.svelte"
+  );
+  const item = makeBlindItem({
+    client_id: "blind_binary_a2",
+    answer: { kind: "binary", positive: "present", negative: "absent" },
+  });
+  const render1 = (answers: WorkbenchSnapshot["answers"]) =>
+    render(BlindWorkbench, {
+      props: {
+        initialSnapshot: {
+          packet_v: 2,
+          packet_id: "pkt-blind-a2",
+          epistemic_mode: "blind",
+          read_only: false,
+          total_open_count: 1,
+          remaining_count: 0,
+          items: [item],
+          revs: {},
+          answers,
+        } as WorkbenchSnapshot,
+      },
+    }).body;
+
+  const html = render1({ blind_binary_a2: { answer: { value: "present" }, rev: 2 } });
+  expect(html).toMatch(/data-chosen="present"[^>]*>\s*Yes, defect present\s*</);
+  expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>\s*Yes, defect present \[y\]\s*<\/button>/);
+  expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*>\s*No, absent \[n\]\s*<\/button>/);
+  expect(html).not.toMatch(/\btag\b/i);
+});

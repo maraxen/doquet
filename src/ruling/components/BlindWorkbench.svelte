@@ -7,6 +7,7 @@
     getBlindDeck,
     getBlindSurface,
   } from "../blind-filter";
+  import { choicesFor, chosenLabel, chosenValue } from "../choices";
   import { createRulingChannelForRuntime } from "../channel-factory";
   import { savedEntryIsFine } from "../draft-state";
   import { severityForKey } from "../severity-keys";
@@ -511,6 +512,7 @@
             {@const ansStatus = getBlindAnswerStatus(item, answers, localSkipped)}
             {@const deck = getBlindDeck(item)}
             {@const surface = getBlindSurface(item)}
+            {@const chosenRaw = choicesFor(item.answer).length > 0 ? chosenValue(answers[item.client_id]) : null}
             <li class="wb-queue-row">
               <button
                 type="button"
@@ -526,6 +528,9 @@
                   >
                     {ansStatus}
                   </span>
+                  {#if chosenRaw !== null}
+                    <span class="wb-chip accent" data-chosen={chosenRaw}>{chosenLabel(item.answer, answers[item.client_id])}</span>
+                  {/if}
                   {#if deck}
                     <span>{deck}</span>
                   {/if}
@@ -642,26 +647,19 @@
             </div>
           </div>
         {:else if selectedItem.answer.kind === "binary"}
-          {@const savedVal = answers[selectedItem.client_id]?.answer?.value}
+          {@const savedVal = chosenValue(answers[selectedItem.client_id])}
           <div class="wb-action-row">
-            <button
-              type="button"
-              class="wb-btn"
-              aria-pressed={savedVal === selectedItem.answer.positive}
-              disabled={!canRule || busy}
-              onclick={() => void submitBinary(selectedItem.answer.kind === "binary" ? selectedItem.answer.positive : "present")}
-            >
-              Yes, defect present [y]
-            </button>
-            <button
-              type="button"
-              class="wb-btn"
-              aria-pressed={savedVal === selectedItem.answer.negative}
-              disabled={!canRule || busy}
-              onclick={() => void submitBinary(selectedItem.answer.kind === "binary" ? selectedItem.answer.negative : "absent")}
-            >
-              No, absent [n]
-            </button>
+            {#each choicesFor(selectedItem.answer) as choice, i (choice.value)}
+              <button
+                type="button"
+                class="wb-btn"
+                aria-pressed={savedVal === choice.value ? "true" : "false"}
+                disabled={!canRule || busy}
+                onclick={() => void submitBinary(choice.value)}
+              >
+                {choice.label} [{i === 0 ? "y" : "n"}]
+              </button>
+            {/each}
             <button
               type="button"
               class="wb-btn"
