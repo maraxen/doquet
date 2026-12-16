@@ -60,3 +60,30 @@ export function nextOpenId(
   }
   return null;
 }
+
+/**
+ * Ids for a shift-click range, read from the order as it is now. The anchor is an item id, not a
+ * position, so ruling or regrouping cannot move it onto a different row. Returns only the target
+ * when there is no anchor or the anchor is no longer displayed.
+ */
+export function rangeIds(
+  orderIds: readonly string[],
+  anchorId: string | null,
+  targetId: string,
+): string[] {
+  if (anchorId === null) return [targetId];
+  const a = orderIds.indexOf(anchorId);
+  const t = orderIds.indexOf(targetId);
+  if (a < 0 || t < 0) return [targetId];
+  const lo = Math.min(a, t);
+  const hi = Math.max(a, t);
+  return orderIds.slice(lo, hi + 1);
+}
+
+/**
+ * Whether the item being shown is not the selected item, so the page must select it (which syncs
+ * its drafts). Shown is null when the list is empty: nothing to sync.
+ */
+export function needsSelectionSync(shownId: string | null, selectedId: string): boolean {
+  return shownId !== null && shownId !== selectedId;
+}

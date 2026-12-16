@@ -26,7 +26,7 @@
       </div>
       <table class="wb-shortcuts-table">
         <tbody>
-          <tr><td><kbd>j</kbd> / <kbd>k</kbd> or <kbd>↓</kbd> / <kbd>↑</kbd></td><td>Next / previous item in filtered list</td></tr>
+          <tr><td><kbd>j</kbd> / <kbd>k</kbd> or <kbd>↓</kbd> / <kbd>↑</kbd></td><td>Next / previous item, in the order the queue shows</td></tr>
           <tr><td><kbd>/</kbd></td><td>Focus search box</td></tr>
           <tr><td><kbd>f</kbd></td><td>Toggle "Fine (no defect)"</td></tr>
           <tr><td><kbd>1</kbd>..<kbd>9</kbd></td><td>Cycle rubric dimension (unset → clear → mild → unset)</td></tr>

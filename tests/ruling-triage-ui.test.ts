@@ -993,3 +993,44 @@ test("A3: skip is labelled Decide later [s]", async () => {
   expect(html).toContain("Decide later [s]");
   expect(html).not.toContain("(skip) [s]");
 });
+
+// --- A3 fix round 1 ------------------------------------------------------------------------
+
+test("A3 fix 3: no empty warnings box when the item has no warnings", async () => {
+  const html = await renderA3([a3Item("open_1", a3Binary, { triage_meta: { reason: "plain" } })]);
+  expect(html).not.toContain("wb-warnings");
+});
+
+test("A3 fix 3: the warnings box renders when a source is stale", async () => {
+  const html = await renderA3([
+    a3Item("open_1", a3Binary, {
+      triage_meta: { source_freshness: { state: "stale", figure_id: "fig_x", errors: [] } },
+    }),
+  ]);
+  expect(html).toContain("wb-warnings");
+});
+
+test("A3 fix 4: the filters and Details summaries carry a disclosure marker that changes when open", () => {
+  const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
+  expect(css).toMatch(/\.wb-filters-summary::before,\s*\.wb-meta-details > summary::before\s*\{\s*content:\s*"▸"/);
+  expect(css).toMatch(/\.wb-filters\[open\] > \.wb-filters-summary::before,\s*\.wb-meta-details\[open\] > summary::before\s*\{\s*content:\s*"▾"/);
+});
+
+test("A3 fix 5: ack, approve and classify rows end with a plain Decide later button", async () => {
+  const ack = await renderA3([a3Item("ack_1", { kind: "ack", actions: ["ack", "dismiss"] } as TriageRulingItem["answer"])]);
+  expect(ack).toMatch(/<button[^>]*class="wb-btn"[^>]*>\s*Decide later \[s\]\s*<\/button>\s*<\/div>/);
+  const approve = await renderA3([
+    a3Item("approve_1", { kind: "approve", actions: ["approve", "dismiss"] } as TriageRulingItem["answer"]),
+  ]);
+  expect(approve).toMatch(/<button[^>]*class="wb-btn"[^>]*>\s*Decide later \[s\]\s*<\/button>\s*<\/div>/);
+  const classify = await renderA3([
+    a3Item("classify_1", { kind: "classify", options: ["fixed", "false_positive"] } as TriageRulingItem["answer"]),
+  ]);
+  expect(classify).toMatch(/<button[^>]*class="wb-btn"[^>]*>\s*Decide later \[s\]\s*<\/button>\s*<\/div>/);
+});
+
+test("A3 fix 7: the keyboard legend describes the displayed order, not the filtered list", () => {
+  const legend = readFileSync(root + "/src/ruling/components/KeyboardLegend.svelte", "utf8");
+  expect(legend).not.toContain("in filtered list");
+  expect(legend).toContain("in the order the queue shows");
+});

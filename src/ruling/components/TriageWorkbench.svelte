@@ -2,7 +2,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { createRulingChannelForRuntime } from "../channel-factory";
   import { savedEntryIsFine } from "../draft-state";
-  import { groupQueue, nextOpenId } from "../queue-groups";
+  import { groupQueue, needsSelectionSync, nextOpenId, rangeIds } from "../queue-groups";
   import { severityForKey } from "../severity-keys";
   import {
     collectTriageFacetOptions,
@@ -104,7 +104,7 @@
   );
   let localSkipped = $state<Set<string>>(new Set());
   let batchSelected = $state<Set<string>>(new Set());
-  let lastCheckedIndex = $state<number | null>(null);
+  let lastCheckedId = $state<string | null>(null);
 
   let fineDraft = $state(false);
   let tagDraft = $state<Record<string, string>>({});
@@ -316,27 +316,36 @@
     searchInputEl?.focus();
   }
 
-  function toggleBatchSelect(item: TriageRulingItem, idx: number, shiftKey = false): void {
+  function toggleBatchSelect(item: TriageRulingItem, shiftKey = false): void {
     if (!isBatchEligible(item, answers)) return;
     const next = new Set(batchSelected);
     const id = getTriageItemId(item);
-    if (shiftKey && lastCheckedIndex !== null) {
-      const lo = Math.min(lastCheckedIndex, idx);
-      const hi = Math.max(lastCheckedIndex, idx);
-      for (let i = lo; i <= hi; i++) {
-        const row = displayOrder[i];
-        if (row && isBatchEligible(row, answers)) {
-          next.add(getTriageItemId(row));
-        }
+    if (shiftKey && lastCheckedId !== null) {
+      // The anchor is an id, resolved against the order as it is now.
+      const orderIds = displayOrder.map((it) => getTriageItemId(it));
+      for (const rid of rangeIds(orderIds, lastCheckedId, id)) {
+        const row = displayOrder[displayIndex.get(rid) ?? -1];
+        if (row && isBatchEligible(row, answers)) next.add(rid);
       }
     } else if (next.has(id)) {
       next.delete(id);
     } else {
       next.add(id);
     }
-    lastCheckedIndex = idx;
+    lastCheckedId = id;
     batchSelected = next;
   }
+
+  // The item on screen must be the selected item, so its drafts belong to it. selectedItem falls
+  // back to row 0 when the selected id leaves the list; selecting it here syncs every draft from
+  // that item. Once selectedId matches, the effect does nothing, so it cannot loop. An empty list
+  // shows nothing and syncs nothing.
+  $effect(() => {
+    const shownId = selectedItem ? getTriageItemId(selectedItem) : null;
+    if (needsSelectionSync(shownId, selectedId)) {
+      untrack(() => selectItemById(shownId!));
+    }
+  });
 
   function toggleFine(): void {
     fineDraft = !fineDraft;
@@ -551,7 +560,7 @@
     if (!selectedItem) return;
     if (ev.key === "x") {
       ev.preventDefault();
-      if (selectedIndex >= 0) toggleBatchSelect(selectedItem, selectedIndex, ev.shiftKey);
+      if (selectedIndex >= 0) toggleBatchSelect(selectedItem, ev.shiftKey);
       return;
     }
     if (ev.key === "o") {
@@ -791,7 +800,6 @@
           <ul class="wb-queue-list">
           {#each group.items as item (getTriageItemId(item))}
             {@const id = getTriageItemId(item)}
-            {@const idx = displayIndex.get(id) ?? 0}
             {@const wfStatus = getTriageWorkflowStatus(item, answers)}
             {@const meta = getTriageMeta(item)}
             {@const eligible = isBatchEligible(item, answers)}
@@ -806,7 +814,7 @@
                   disabled={!eligible}
                   aria-label={`Select ${id} for batch action`}
                   title={eligible ? "Select for batch action (x)" : "Batch disabled for conflicts or non-batchable items"}
-                  onclick={(e) => toggleBatchSelect(item, idx, (e as MouseEvent).shiftKey)}
+                  onclick={(e) => toggleBatchSelect(item, (e as MouseEvent).shiftKey)}
                 />
               </div>
               <button
@@ -942,7 +950,7 @@
             </div>
           </details>
         {/if}
-        {#if selectedMeta}
+        {#if selectedMeta && (selectedMeta.source_freshness || selectedMeta.relayed_candidates?.length)}
           <div class="wb-triage-drawer wb-warnings">
             {#if selectedMeta.source_freshness}
               {@const sf = selectedMeta.source_freshness}
@@ -1152,6 +1160,9 @@
                   {choice.label}
                 </button>
               {/each}
+              <button type="button" class="wb-btn" disabled={!canRule || busy} onclick={skipCurrent}>
+                Decide later [s]
+              </button>
             </div>
           </div>
         {:else if selectedItem.answer.kind === "approve"}
@@ -1234,6 +1245,9 @@
                   {choice.label}
                 </button>
               {/each}
+              <button type="button" class="wb-btn" disabled={!canRule || busy} onclick={skipCurrent}>
+                Decide later [s]
+              </button>
             </div>
           </div>
         {:else if selectedItem.answer.kind === "classify"}
@@ -1262,6 +1276,9 @@
                   {choice.label}
                 </button>
               {/each}
+              <button type="button" class="wb-btn" disabled={!canRule || busy} onclick={skipCurrent}>
+                Decide later [s]
+              </button>
             </div>
           </div>
         {:else if selectedItem.answer.kind === "preview"}

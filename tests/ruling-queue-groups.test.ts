@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { groupQueue, nextOpenId } from "../src/ruling/queue-groups";
+import {
+  groupQueue,
+  needsSelectionSync,
+  nextOpenId,
+  rangeIds,
+} from "../src/ruling/queue-groups";
 import type { AnswerStatus } from "../src/ruling/types";
 
 type Row = { id: string; status: AnswerStatus };
@@ -76,4 +81,31 @@ test("nextOpenId returns null when no other item is open", () => {
 test("nextOpenId starts from the front when the current id is not in the order", () => {
   const o = order(["a", "ruled"], ["b", "unruled"]);
   expect(nextOpenId(o, "zz")).toBe("b");
+});
+
+test("rangeIds: forward range from the anchor to the target, inclusive", () => {
+  expect(rangeIds(["a", "b", "c", "d"], "b", "d")).toEqual(["b", "c", "d"]);
+});
+
+test("rangeIds: backward range from the anchor to the target, inclusive", () => {
+  expect(rangeIds(["a", "b", "c", "d"], "d", "b")).toEqual(["b", "c", "d"]);
+});
+
+test("rangeIds: a null anchor returns only the target", () => {
+  expect(rangeIds(["a", "b", "c"], null, "b")).toEqual(["b"]);
+});
+
+test("rangeIds: an anchor that is no longer displayed returns only the target", () => {
+  expect(rangeIds(["a", "b", "c"], "zz", "b")).toEqual(["b"]);
+});
+
+test("rangeIds: uses the order as it is now, not the order when the anchor was set", () => {
+  // Anchor "a" was set when the order was a,b,c,d; ruling and regrouping moved c to the front.
+  expect(rangeIds(["c", "a", "b", "d"], "a", "d")).toEqual(["a", "b", "d"]);
+});
+
+test("needsSelectionSync: only when the shown item is not the selected id", () => {
+  expect(needsSelectionSync("a", "b")).toBe(true);
+  expect(needsSelectionSync("a", "a")).toBe(false);
+  expect(needsSelectionSync(null, "b")).toBe(false);
 });

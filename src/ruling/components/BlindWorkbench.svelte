@@ -10,7 +10,7 @@
   import { choicesFor, chosenLabel, chosenValue } from "../choices";
   import { createRulingChannelForRuntime } from "../channel-factory";
   import { savedEntryIsFine } from "../draft-state";
-  import { groupQueue, nextOpenId } from "../queue-groups";
+  import { groupQueue, needsSelectionSync, nextOpenId } from "../queue-groups";
   import { severityForKey } from "../severity-keys";
   import type {
     AnswerStatus,
@@ -199,6 +199,17 @@
     await tick();
     searchInputEl?.focus();
   }
+
+  // The item on screen must be the selected item, so its drafts belong to it. selectedItem falls
+  // back to row 0 when the selected id leaves the list; selecting it here syncs the drafts from
+  // that item. Once selectedId matches, the effect does nothing, so it cannot loop. An empty list
+  // shows nothing and syncs nothing.
+  $effect(() => {
+    const shownId = selectedItem ? selectedItem.client_id : null;
+    if (needsSelectionSync(shownId, selectedId)) {
+      untrack(() => selectItemById(shownId!));
+    }
+  });
 
   function toggleFine(): void {
     fineDraft = !fineDraft;
