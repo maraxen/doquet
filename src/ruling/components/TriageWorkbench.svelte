@@ -4,6 +4,7 @@
   import {
     hasSavedAnswer,
     isFirstSavedAnswerReport,
+    packetPrefill,
     restoredDrafts,
     savedEntryIsFine,
   } from "../draft-state";
@@ -26,6 +27,7 @@
     isBatchEligible,
   } from "../triage-filter";
   import { choicesFor, chosenLabel, chosenValue } from "../choices";
+  import { dialogClosesOn } from "../dialog-focus";
   import type {
     AnswerStatus,
     AnyRulingItem,
@@ -124,6 +126,7 @@
   let reviewedDraft = $state("");
   let candidateDraft = $state("");
   let selectedFigureId = $state("");
+  let unavailableFigureId = $state("");
   let batchClassification = $state("fixed");
   let focusedTagIndex = $state(0);
   let busy = $state(false);
@@ -242,6 +245,7 @@
       reviewedDraft = "";
       candidateDraft = "";
       selectedFigureId = "";
+      unavailableFigureId = "";
       focusedTagIndex = 0;
       return;
     }
@@ -286,12 +290,24 @@
       saved,
       "candidates" in item.answer ? item.answer.candidates : undefined,
     );
-    quoteDraft = restored.quote ?? String(item.show.quote ?? meta?.quote ?? "");
-    reviewedDraft = restored.reviewed ?? String(item.show.reviewed ?? meta?.reviewed ?? "");
-    candidateDraft = restored.candidate ?? String(item.show.candidate ?? meta?.candidate ?? "");
+    // A saved, non-skipped answer keeps the fields it holds; a field it lacks stays empty rather
+    // than taking the packet's text. Packet defaults apply only with no saved answer, or a skip.
+    quoteDraft =
+      restored.quote ?? packetPrefill(saved, String(item.show.quote ?? meta?.quote ?? ""));
+    reviewedDraft =
+      restored.reviewed ?? packetPrefill(saved, String(item.show.reviewed ?? meta?.reviewed ?? ""));
+    candidateDraft =
+      restored.candidate ?? packetPrefill(saved, String(item.show.candidate ?? meta?.candidate ?? ""));
+    // A saved figure that is no longer a candidate is shown as unavailable and never replaced by
+    // the first candidate, so a click cannot store a different figure.
+    unavailableFigureId = restored.unavailableFigureId ?? "";
     if (restored.figureId !== undefined) {
       selectedFigureId = restored.figureId;
-    } else if (item.answer.kind === "approve" && item.answer.candidates?.length) {
+    } else if (
+      restored.unavailableFigureId === undefined &&
+      item.answer.kind === "approve" &&
+      item.answer.candidates?.length
+    ) {
       selectedFigureId = item.answer.candidates[0]!.figure_id;
     } else {
       selectedFigureId = "";
@@ -555,12 +571,17 @@
         target.tagName === "TEXTAREA" ||
         target.tagName === "SELECT");
 
-    if (ev.key === "Escape") {
-      if (showShortcuts) {
-        showShortcuts = false;
+    // While the shortcuts dialog is open, only Escape and ? act (they close it); every other
+    // shortcut does nothing. Tab stays inside the dialog (KeyboardLegend traps it).
+    if (showShortcuts) {
+      if (dialogClosesOn(ev.key)) {
         ev.preventDefault();
-        return;
+        showShortcuts = false;
       }
+      return;
+    }
+
+    if (ev.key === "Escape") {
       if (inInput) {
         target.blur();
         ev.preventDefault();
@@ -1236,7 +1257,7 @@
           {@const repinOutput = selectedItem.show.output_path ?? selectedMeta?.output_path}
           {@const repinSha = selectedItem.show.sha256 ?? selectedMeta?.sha256}
           {@const repinFresh = selectedItem.show.fresh ?? selectedMeta?.fresh}
-          {@const approveActions = selectedItem.answer.actions ?? ["approve", "dismiss"]}
+          {@const approveActions = selectedItem.answer.actions?.length ? selectedItem.answer.actions : ["approve", "dismiss"]}
           {@const isFlowLock = getTriageMeta(selectedItem)?.flow_lock === true || approveActions.some((a) => a.startsWith("lock_") || a === "reapprove")}
           <div class="wb-controls">
             {#if repinRunId || repinOutput || repinSha}
@@ -1252,6 +1273,9 @@
             {#if selectedItem.answer.candidates?.length}
               <label class="wb-pane-label" for="wb-fig-picker">Target figure (.figure.toml)</label>
               <select id="wb-fig-picker" class="wb-select" bind:value={selectedFigureId}>
+                {#if unavailableFigureId}
+                  <option value="" disabled>{unavailableFigureId} (no longer available)</option>
+                {/if}
                 {#each selectedItem.answer.candidates as cand (cand.figure_id)}
                   <option value={cand.figure_id}>{cand.figure_id}{cand.title ? ` — ${cand.title}` : ""}</option>
                 {/each}

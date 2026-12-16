@@ -9,6 +9,7 @@
   } from "../blind-filter";
   import { choicesFor, chosenLabel, chosenValue } from "../choices";
   import { createRulingChannelForRuntime } from "../channel-factory";
+  import { dialogClosesOn } from "../dialog-focus";
   import {
     hasSavedAnswer,
     isFirstSavedAnswerReport,
@@ -374,12 +375,17 @@
         target.tagName === "TEXTAREA" ||
         target.tagName === "SELECT");
 
-    if (ev.key === "Escape") {
-      if (showShortcuts) {
-        showShortcuts = false;
+    // While the shortcuts dialog is open, only Escape and ? act (they close it); every other
+    // shortcut does nothing. Tab stays inside the dialog (KeyboardLegend traps it).
+    if (showShortcuts) {
+      if (dialogClosesOn(ev.key)) {
         ev.preventDefault();
-        return;
+        showShortcuts = false;
       }
+      return;
+    }
+
+    if (ev.key === "Escape") {
       if (inInput) {
         target.blur();
         ev.preventDefault();

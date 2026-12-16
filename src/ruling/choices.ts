@@ -1,3 +1,4 @@
+import { isSavedSkip } from "./draft-state";
 import type { AnswerDisplay, RulingAnswerSpec, SavedAnswerEntry } from "./types";
 
 /**
@@ -13,6 +14,11 @@ export interface Choice {
 const DEFAULT_ACK_ACTIONS = ["ack"];
 const DEFAULT_APPROVE_ACTIONS = ["approve", "dismiss"];
 const DEFAULT_CLASSIFY_OPTIONS = ["fixed", "false_positive", "accepted"];
+
+/** A missing or empty list falls back to the defaults, so an item always has a button to rule with. */
+function orDefault(list: readonly string[] | undefined, fallback: readonly string[]): readonly string[] {
+  return list && list.length > 0 ? list : fallback;
+}
 
 /** Raw id to display text: underscores become spaces, first letter capitalised. */
 function humanise(value: string): string {
@@ -48,11 +54,15 @@ export function choicesFor(spec: RulingAnswerSpec): Choice[] {
         choice(spec, spec.negative, { value: spec.negative }),
       ];
     case "ack":
-      return (spec.actions ?? DEFAULT_ACK_ACTIONS).map((action) => choice(spec, action, { action }));
+      return orDefault(spec.actions, DEFAULT_ACK_ACTIONS).map((action) =>
+        choice(spec, action, { action }),
+      );
     case "approve":
-      return (spec.actions ?? DEFAULT_APPROVE_ACTIONS).map((action) => choice(spec, action, { action }));
+      return orDefault(spec.actions, DEFAULT_APPROVE_ACTIONS).map((action) =>
+        choice(spec, action, { action }),
+      );
     case "classify":
-      return (spec.options ?? DEFAULT_CLASSIFY_OPTIONS).map((classification) =>
+      return orDefault(spec.options, DEFAULT_CLASSIFY_OPTIONS).map((classification) =>
         choice(spec, classification, { classification }),
       );
     default:
@@ -62,7 +72,7 @@ export function choicesFor(spec: RulingAnswerSpec): Choice[] {
 
 /** The raw value a saved entry chose (binary value, ack/approve action, or classification). */
 export function chosenValue(entry: SavedAnswerEntry | undefined): string | null {
-  if (!entry || entry.skipped) return null;
+  if (!entry || isSavedSkip(entry)) return null;
   for (const key of ["value", "action", "classification"]) {
     const candidate = entry.answer?.[key];
     if (typeof candidate === "string" && candidate !== "") return candidate;

@@ -1,9 +1,23 @@
+import { isSavedSkip } from "./draft-state";
 import type {
   AnswerStatus,
   BlindRulingItem,
   RulingPacket,
   SavedAnswerEntry,
 } from "./types";
+
+/** The one sentence a reviewer sees when a blind packet is refused. It names no key and no path. */
+export const BLIND_REFUSAL_TEXT =
+  "This page can't be shown because its data failed the calibration check.";
+
+/**
+ * The banner text for an error that reached the reviewer. A refused blind packet shows the fixed
+ * sentence; the reason and path stay on the error object. Other errors keep their own text.
+ */
+export function refusalText(err: unknown): string {
+  if (err instanceof BlindIsolationError) return BLIND_REFUSAL_TEXT;
+  return err instanceof Error ? err.message : String(err);
+}
 
 /**
  * Extended FORBIDDEN_SHOW_KEYS matching spec §2.2.1.
@@ -69,10 +83,25 @@ export class BlindIsolationError extends Error {
   }
 }
 
-function findForbiddenKeyRecursive(value: unknown, path = ""): string | null {
+/**
+ * Identity keys refused at any depth inside a blind item, sheet item or saved answer, in any casing
+ * and with any value (null included). Kept apart from FORBIDDEN_SHOW_KEYS. `seed` is not here: it is
+ * refused at the top level of a packet only. Mirrors python/doquet/shell.py.
+ */
+const BLIND_IDENTITY_KEYS: ReadonlySet<string> = new Set([
+  "subject_key",
+  "client_id_map",
+  "packet_salt",
+]);
+
+function findKeyRecursive(
+  value: unknown,
+  path: string,
+  keys: ReadonlySet<string>,
+): string | null {
   if (Array.isArray(value)) {
     for (let i = 0; i < value.length; i++) {
-      const hit = findForbiddenKeyRecursive(value[i], `${path}[${i}]`);
+      const hit = findKeyRecursive(value[i], `${path}[${i}]`, keys);
       if (hit) return hit;
     }
     return null;
@@ -80,14 +109,18 @@ function findForbiddenKeyRecursive(value: unknown, path = ""): string | null {
   if (value !== null && typeof value === "object") {
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
       const lower = k.toLowerCase();
-      if (FORBIDDEN_SHOW_KEYS.has(lower)) {
+      if (keys.has(lower)) {
         return path ? `${path}.${k}` : k;
       }
-      const nested = findForbiddenKeyRecursive(v, path ? `${path}.${k}` : k);
+      const nested = findKeyRecursive(v, path ? `${path}.${k}` : k, keys);
       if (nested) return nested;
     }
   }
   return null;
+}
+
+function findForbiddenKeyRecursive(value: unknown, path = ""): string | null {
+  return findKeyRecursive(value, path, FORBIDDEN_SHOW_KEYS);
 }
 
 const BLIND_ITEM_KEYS_REFUSED: ReadonlySet<string> = new Set(["is_probe", "subject_key"]);
@@ -158,6 +191,8 @@ export function projectBlindItem(raw: Record<string, unknown>): BlindRulingItem 
   }
   const leakedAnywhere = findForbiddenKeyRecursive(scanned, "");
   if (leakedAnywhere) throw forbiddenKey(leakedAnywhere);
+  const identityAnywhere = findKeyRecursive(scanned, "", BLIND_IDENTITY_KEYS);
+  if (identityAnywhere) throw forbiddenKey(identityAnywhere);
 
   const clientId =
     typeof raw.client_id === "string" && raw.client_id
@@ -262,6 +297,8 @@ export function assertBlindSafePacket(packet: unknown): RulingPacket {
       }
       const hit = findForbiddenKeyRecursive(entry, `answers.${cid}`);
       if (hit) throw forbiddenKey(hit);
+      const identity = findKeyRecursive(entry, `answers.${cid}`, BLIND_IDENTITY_KEYS);
+      if (identity) throw forbiddenKey(identity);
     }
   }
   for (const [k, v] of Object.entries(rec)) {
@@ -309,7 +346,7 @@ export function getBlindAnswerStatus(
   if (localSkipped.has(id)) return "skipped";
   const saved = answers[id];
   if (saved) {
-    return saved.skipped || saved.ruling_id?.startsWith("skip_") ? "skipped" : "ruled";
+    return isSavedSkip(saved) || saved.ruling_id?.startsWith("skip_") ? "skipped" : "ruled";
   }
   return item.answer_status ?? "unruled";
 }

@@ -359,7 +359,11 @@ test("H1: shell shows banner on bad blind item", async () => {
     const { default: RulingShell } = await import("../src/ruling/components/RulingShell.svelte");
     const html = render(RulingShell, { props: {} }).body;
     expect(html).toContain('role="alert"');
-    expect(html).toContain("triage_meta");
+    expect(html).toContain(
+      "This page can't be shown because its data failed the calibration check.",
+    );
+    expect(html).not.toContain("triage_meta");
+    expect(html).not.toContain("items[0]");
     expect(html).not.toContain("data-epistemic-mode");
     expect(html).not.toContain("Blind Calibration");
   } finally {

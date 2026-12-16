@@ -590,6 +590,10 @@ main:has(.wb-root) {
   gap: 6px;
 }
 
+.wb-zoom-btns .wb-btn-sm {
+  min-width: 44px;
+}
+
 .wb-image-scroll {
   overflow: auto;
   max-height: 60vh;

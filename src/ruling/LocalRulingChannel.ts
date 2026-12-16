@@ -1,4 +1,4 @@
-import { assertBlindSafePacket } from "./blind-filter";
+import { assertBlindSafePacket, refusalText } from "./blind-filter";
 import type {
   BatchResult,
   BatchSubmission,
@@ -217,7 +217,7 @@ export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}
     } catch (err) {
       status = "error";
       readOnly = true;
-      lastError = err instanceof Error ? err.message : String(err);
+      lastError = refusalText(err);
       accessNote = lastError;
     }
     notify();
@@ -242,7 +242,7 @@ export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}
           const parsed = JSON.parse(ev.data) as WorkbenchSnapshot;
           applySnapshot(parsed);
         } catch (err) {
-          lastError = err instanceof Error ? err.message : String(err);
+          lastError = refusalText(err);
           notify();
         }
       };
@@ -320,7 +320,7 @@ export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}
       }
     } catch (err) {
       if (destroyed) return;
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = refusalText(err);
       status = msg.includes("epistemic_mode_mismatch") ? "error" : "unreachable";
       readOnly = true;
       lastError = msg;
@@ -417,7 +417,7 @@ export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}
             typeof body.still_open_count === "number" ? body.still_open_count : undefined,
         };
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = refusalText(err);
         lastError = msg;
         notify();
         return { ok: false, reason: "network_error", error: msg };
@@ -471,7 +471,7 @@ export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}
             typeof body.still_open_count === "number" ? body.still_open_count : undefined,
         };
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = refusalText(err);
         lastError = msg;
         notify();
         return { ok: false, reason: "network_error", error: msg };
@@ -495,7 +495,7 @@ export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}
         applySnapshot(nextSnap);
         return true;
       } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
+        lastError = refusalText(err);
         notify();
         return false;
       }

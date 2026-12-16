@@ -31,7 +31,7 @@ The JSON is escaped so it cannot close the tag: `<`, `>` and `&` are written as 
 
 A packet has an `epistemic_mode`:
 
-- `blind`: the reviewer rules without seeing any prior judgement. The packet may not contain judge fields (the `FORBIDDEN_SHOW_KEYS` set); `assert_blind_safe` refuses one that does. The schema requires `triage_meta` to be null on blind items, so the flags below never reach a blind packet.
+- `blind`: the reviewer rules without seeing any prior judgement. The packet may not contain judge fields (the `FORBIDDEN_SHOW_KEYS` set); `assert_blind_safe` refuses one that does. On blind packets `subject_key`, `client_id_map` and `packet_salt` are refused at any depth of `items`, `sheet_items` and `answers`, in any casing. The schema requires `triage_meta` to be null on blind items, so the flags below never reach a blind packet.
 - `triage`: the reviewer sees prior findings and acts on them. Extra display and behaviour data goes in each item's `triage_meta`.
 
 Three optional `triage_meta` flags control behaviour. `adapter` is display and filter text only and never changes behaviour.
@@ -89,6 +89,7 @@ Run each file once; do not run a whole suite at once.
     bun test tests/ruling-queue-groups.test.ts
     bun test tests/ruling-triage-ui.test.ts
     bun test tests/ruling-blind-isolation.test.ts
+    bun test tests/ruling-review-fixes.test.ts
     bun test tests/shell-build.test.ts
 
 `tests/shell-build.test.ts` rebuilds the shells and compares them with the committed ones, so it needs write access to `node_modules/.vite-temp` (outside a sandbox). After changing `src/`, run `bun run build:shell` to refresh `python/doquet/shell/`.
@@ -114,6 +115,9 @@ Python:
 - Fixed: focus stayed on the previous item's button after moving to another item, so Enter acted on the wrong item.
 - Fixed: re-ruling restores the saved quote, reviewed and candidate text and the chosen figure.
 - Fixed: items ruled in a batch stayed under Decide later; preview items no longer count in "N to rule".
+- Blind packets with `subject_key`, `client_id_map` or `packet_salt` at any depth are refused, in both the Python and browser gates.
+- A refused blind packet shows one neutral sentence in the banner; the key and path are no longer shown.
+- A saved figure that is no longer a candidate is shown as unavailable and is not replaced by another figure.
 - Fixed: the title was dropped on the local-server blind page.
 - Fixed: a half-written note could be saved on a different item after a search or filter change.
 - Fixed: shift-click range selection after a ruling.
