@@ -359,7 +359,11 @@ test("H1: shell shows banner on bad blind item", async () => {
     const { default: RulingShell } = await import("../src/ruling/components/RulingShell.svelte");
     const html = render(RulingShell, { props: {} }).body;
     expect(html).toContain('role="alert"');
-    expect(html).toContain("triage_meta");
+    expect(html).toContain(
+      "This page can't be shown because its data failed the calibration check.",
+    );
+    expect(html).not.toContain("triage_meta");
+    expect(html).not.toContain("items[0]");
     expect(html).not.toContain("data-epistemic-mode");
     expect(html).not.toContain("Blind Calibration");
   } finally {
@@ -444,4 +448,140 @@ test("M-3: blind refuses top-level client_id_map, packet_salt and seed", () => {
     );
   }
   expect(() => assertBlindSafePacket(blindPacket({ seed: null }))).not.toThrow();
+});
+
+// --- A2: a blind binary answer shows its chosen label in the queue ------------------------
+
+test("A2: BlindWorkbench shows the chosen binary label in the queue row and moves aria-pressed", async () => {
+  const { default: BlindWorkbench } = await import(
+    "../src/ruling/components/BlindWorkbench.svelte"
+  );
+  const item = makeBlindItem({
+    client_id: "blind_binary_a2",
+    answer: { kind: "binary", positive: "present", negative: "absent" },
+  });
+  const render1 = (answers: WorkbenchSnapshot["answers"]) =>
+    render(BlindWorkbench, {
+      props: {
+        initialSnapshot: {
+          packet_v: 2,
+          packet_id: "pkt-blind-a2",
+          epistemic_mode: "blind",
+          read_only: false,
+          total_open_count: 1,
+          remaining_count: 0,
+          items: [item],
+          revs: {},
+          answers,
+        } as WorkbenchSnapshot,
+      },
+    }).body;
+
+  const html = render1({ blind_binary_a2: { answer: { value: "present" }, rev: 2 } });
+  expect(html).toMatch(/data-chosen="present"[^>]*>\s*Yes, defect present\s*</);
+  expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>\s*Yes, defect present \[y\]\s*<\/button>/);
+  expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*>\s*No, absent \[n\]\s*<\/button>/);
+  expect(html).not.toMatch(/\btag\b/i);
+});
+
+// --- A3: grouped queue and separate page areas ---------------------------------------------
+
+test("A3: assertBlindSafePacket keeps a string packet title and drops nothing else", () => {
+  const kept = assertBlindSafePacket(blindPacket({ title: "Ideas to triage" })) as unknown as Record<string, unknown>;
+  expect(kept.title).toBe("Ideas to triage");
+  expect(() => assertBlindSafePacket(blindPacket({ title: "ok" }))).not.toThrow();
+});
+
+test("A3: blind queue groups under headings, has the three regions, and labels skip Decide later", async () => {
+  const { default: BlindWorkbench } = await import(
+    "../src/ruling/components/BlindWorkbench.svelte"
+  );
+  const binary = { kind: "binary", positive: "present", negative: "absent" } as const;
+  const items = [
+    makeBlindItem({ client_id: "blind_open_a3", answer: binary }),
+    makeBlindItem({ client_id: "blind_done_a3", answer: binary }),
+    makeBlindItem({ client_id: "blind_later_a3", answer: binary }),
+  ];
+  const html = render(BlindWorkbench, {
+    props: {
+      initialSnapshot: {
+        packet_v: 2,
+        packet_id: "pkt-blind-a3",
+        epistemic_mode: "blind",
+        read_only: false,
+        total_open_count: 3,
+        remaining_count: 0,
+        items,
+        revs: {},
+        answers: {
+          blind_done_a3: { answer: { value: "present" }, rev: 1 },
+          blind_later_a3: { answer: { skipped: true }, skipped: true, rev: 1 },
+        },
+      } as WorkbenchSnapshot,
+    },
+  }).body;
+
+  expect(html).toMatch(/<h2[^>]*>To rule \(1\)<\/h2>/);
+  expect(html).toMatch(/<h2[^>]*>Decide later \(1\)<\/h2>/);
+  expect(html).toMatch(/<h2[^>]*>Done \(1\)<\/h2>/);
+  expect(html).toContain('aria-label="Queue"');
+  expect(html).toContain('aria-label="This item"');
+  expect(html).toContain('aria-label="Your ruling"');
+  expect(html).toContain("1 to rule");
+  expect(html).toContain("Decide later [s]");
+  expect(html).not.toContain("(skip) [s]");
+  expect(html).not.toMatch(/class="wb-chip">ruled<\/span>/);
+  expect(html).not.toMatch(/\btag\b/i);
+});
+
+// --- A4: sheet-only items on the blind page: text only, no ids, nothing selectable -------
+
+test("A4: blind page lists sheet-only items as plain text with no ids and no tag words", async () => {
+  const { default: BlindWorkbench } = await import(
+    "../src/ruling/components/BlindWorkbench.svelte"
+  );
+  const packet = assertBlindSafePacket(
+    blindPacket({
+      items: [makeBlindItem({ client_id: "blind_a4_main" })],
+      sheet_only: ["blind_a4_sheet_one", "blind_a4_sheet_two"],
+      sheet_items: [
+        makeBlindItem({ client_id: "blind_a4_sheet_one", show: { text: "Sheet claim about scope." } }),
+        makeBlindItem({ client_id: "blind_a4_sheet_two", show: {} }),
+      ],
+    }),
+  );
+  const html = render(BlindWorkbench, {
+    props: {
+      initialSnapshot: {
+        packet_v: 2,
+        packet_id: "pkt-blind-a4",
+        epistemic_mode: "blind",
+        read_only: false,
+        total_open_count: 1,
+        remaining_count: 0,
+        items: packet.items,
+        revs: {},
+        answers: {},
+        packet,
+      } as unknown as WorkbenchSnapshot,
+    },
+  }).body;
+
+  expect(html).toContain("2 items need the offline sheet");
+  expect(html).toContain("Sheet claim about scope.");
+  expect(html).toContain("(figure)");
+  expect(html).not.toContain("blind_a4_main");
+  expect(html).not.toContain("blind_a4_sheet_one");
+  expect(html).not.toContain("blind_a4_sheet_two");
+  expect(html).not.toMatch(/\btag\b/i);
+  expect(html).not.toMatch(/-tag-/);
+});
+
+test("A4: SheetOnlyList imports only types, so the blind page takes nothing triage-side", () => {
+  const src = readFileSync(join(root, "src/ruling/components/SheetOnlyList.svelte"), "utf8");
+  const imports = src.match(/^\s*import\b.*$/gm) ?? [];
+  expect(imports.length).toBeGreaterThan(0);
+  for (const line of imports) {
+    expect(line).toMatch(/^\s*import type\b/);
+  }
 });

@@ -711,3 +711,428 @@ test("M-1: a skipped triage entry is not confirmed", () => {
   expect(getTriageWorkflowStatus(item, { [id]: { answer: { skipped: true } } })).toBe(open);
   expect(getTriageWorkflowStatus(item, { [id]: { answer: { tags: {} } } })).toBe("confirmed");
 });
+
+// --- A2: the chosen verdict shows in the queue and on the buttons -------------------------
+
+function escapeRe(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** aria-pressed of the action button whose visible text is `text`, or undefined. */
+function pressedOf(html: string, text: string): string | undefined {
+  const m = html.match(
+    new RegExp(`<button[^>]*aria-pressed="(true|false)"[^>]*>\\s*${escapeRe(text)}\\s*</button>`),
+  );
+  return m?.[1];
+}
+
+/** The data-chosen value of the queue chip whose text is `text`, or undefined. */
+function chosenChipOf(html: string, text: string): string | undefined {
+  const m = html.match(new RegExp(`data-chosen="([^"]+)"[^>]*>\\s*${escapeRe(text)}\\s*<`));
+  return m?.[1];
+}
+
+function a2Item(answer: Record<string, unknown>): TriageRulingItem {
+  return {
+    client_id: "a2_item",
+    item_id: "a2|1",
+    feature: "a2",
+    adapter: "prose.feedback",
+    inputs_sha256: "7".repeat(64),
+    answer,
+    show: { text: "Sample sentence." },
+  } as unknown as TriageRulingItem;
+}
+
+async function renderA2(item: TriageRulingItem, entry?: { answer: Record<string, unknown>; rev: number }) {
+  const { default: TriageWorkbench } = await import(
+    "../src/ruling/components/TriageWorkbench.svelte"
+  );
+  const id = item.client_id!;
+  return render(TriageWorkbench, {
+    props: {
+      initialSnapshot: {
+        packet_v: 2,
+        packet_id: "p-a2",
+        epistemic_mode: "triage",
+        read_only: false,
+        total_open_count: 1,
+        remaining_count: 0,
+        items: [item],
+        revs: entry ? { [id]: entry.rev } : {},
+        answers: entry ? { [id]: entry } : {},
+      } as WorkbenchSnapshot,
+    },
+  }).body;
+}
+
+test("A2: ack shows the chosen action in the queue and moves aria-pressed", async () => {
+  const item = a2Item({
+    kind: "ack",
+    actions: ["ack", "dismiss"],
+    labels: { dismiss: "Dismiss it" },
+  });
+  const unruled = await renderA2(item);
+  expect(unruled).not.toContain("data-chosen");
+
+  const dismissed = await renderA2(item, { answer: { action: "dismiss" }, rev: 3 });
+  expect(chosenChipOf(dismissed, "Dismiss it")).toBe("dismiss");
+  expect(pressedOf(dismissed, "Dismiss it")).toBe("true");
+  expect(pressedOf(dismissed, "Ack")).toBe("false");
+
+  const acked = await renderA2(item, { answer: { action: "ack" }, rev: 4 });
+  expect(chosenChipOf(acked, "Ack")).toBe("ack");
+  expect(pressedOf(acked, "Ack")).toBe("true");
+  expect(pressedOf(acked, "Dismiss it")).toBe("false");
+});
+
+test("A2: approve shows the chosen action and keeps primary on non-dismiss buttons", async () => {
+  const item = a2Item({
+    kind: "approve",
+    actions: ["approve", "dismiss"],
+    labels: { approve: "Approve it" },
+  });
+  const html = await renderA2(item, { answer: { action: "approve" }, rev: 2 });
+  expect(chosenChipOf(html, "Approve it")).toBe("approve");
+  expect(pressedOf(html, "Approve it")).toBe("true");
+  expect(pressedOf(html, "Dismiss")).toBe("false");
+  expect(html).toMatch(/class="wb-btn primary"[^>]*aria-pressed="true"[^>]*>\s*Approve it/);
+
+  const moved = await renderA2(item, { answer: { action: "dismiss" }, rev: 3 });
+  expect(chosenChipOf(moved, "Dismiss")).toBe("dismiss");
+  expect(pressedOf(moved, "Dismiss")).toBe("true");
+  expect(pressedOf(moved, "Approve it")).toBe("false");
+});
+
+test("A2: classify shows the chosen classification in the queue and on buttons", async () => {
+  const item = a2Item({
+    kind: "classify",
+    options: ["fixed", "false_positive"],
+    labels: { fixed: "Fixed in source" },
+  });
+  const html = await renderA2(item, { answer: { classification: "fixed" }, rev: 2 });
+  expect(chosenChipOf(html, "Fixed in source")).toBe("fixed");
+  expect(pressedOf(html, "Fixed in source")).toBe("true");
+  expect(pressedOf(html, "False positive")).toBe("false");
+});
+
+test("A2: binary shows the chosen value in the queue and moves aria-pressed", async () => {
+  const item = a2Item({ kind: "binary", positive: "present", negative: "absent" });
+  const html = await renderA2(item, { answer: { value: "absent" }, rev: 2 });
+  expect(chosenChipOf(html, "No, absent")).toBe("absent");
+  expect(pressedOf(html, "No, absent [n]")).toBe("true");
+  expect(pressedOf(html, "Yes, defect present [y]")).toBe("false");
+});
+
+// --- A2 fix round 1: a pressed verdict stays distinguishable on primary buttons -----------
+
+/** Declarations of the rule whose selector is exactly `selector`, or undefined. */
+function cssRuleBody(css: string, selector: string): string | undefined {
+  // The selector may be the first of a comma list, as with the existing pressed rule.
+  const head = new RegExp(`(^|\\})\\s*${escapeRe(selector)}\\s*(,[^{]*)?\\{`, "m").exec(css);
+  if (!head) return undefined;
+  const open = head.index + head[0].length;
+  return css.slice(open, css.indexOf("}", open));
+}
+
+/** The value of `property` in a declaration block, or undefined. */
+function cssDecl(body: string | undefined, property: string): string | undefined {
+  const m = body?.match(new RegExp(`(?:^|[\\s;])${property}:\\s*([^;]+);`));
+  return m?.[1]?.trim();
+}
+
+test("A2 fix 1: a chosen verdict is visible among primary buttons", () => {
+  const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
+  const pressed = cssRuleBody(css, `.wb-btn[aria-pressed="true"]`);
+  const unchosenPrimary = cssRuleBody(
+    css,
+    `.wb-action-row:has(.wb-btn[aria-pressed="true"]) .wb-btn.primary[aria-pressed="false"]`,
+  );
+  const unchosenHover = cssRuleBody(
+    css,
+    `.wb-action-row:has(.wb-btn[aria-pressed="true"]) .wb-btn.primary[aria-pressed="false"]:hover:not(:disabled)`,
+  );
+  const checkMark = cssRuleBody(css, `.wb-action-row .wb-btn[aria-pressed="true"]::before`);
+
+  expect(pressed).toBeDefined();
+  expect(unchosenPrimary).toBeDefined();
+  expect(unchosenHover).toBeDefined();
+  expect(checkMark).toBeDefined();
+
+  // The unchosen primary must not share the pressed fill.
+  expect(cssDecl(unchosenPrimary, "background")).toBe("var(--bg)");
+  expect(cssDecl(pressed, "background")).toBe("var(--accent)");
+  expect(cssDecl(unchosenPrimary, "background")).not.toBe(cssDecl(pressed, "background"));
+  expect(cssDecl(unchosenPrimary, "color")).toBe("var(--fg)");
+  expect(cssDecl(unchosenPrimary, "border-color")).toBe("var(--rule-strong)");
+
+  // Hover still shows the accent border on those buttons.
+  expect(cssDecl(unchosenHover, "border-color")).toBe("var(--accent)");
+
+  // The check mark gives the pressed state a non-colour cue.
+  expect(checkMark).toContain(`content: "✓ "`);
+});
+
+// --- A3: grouped queue and separate page areas ---------------------------------------------
+
+function a3Item(id: string, answer: TriageRulingItem["answer"], extra: Record<string, unknown> = {}) {
+  return {
+    client_id: id,
+    item_id: `item|${id}`,
+    feature: "prose.feedback",
+    adapter: "prose.feedback",
+    inputs_sha256: "5".repeat(64),
+    answer,
+    show: { text: `Text of ${id}.` },
+    ...extra,
+  } as unknown as TriageRulingItem;
+}
+
+async function renderA3(
+  items: TriageRulingItem[],
+  answers: WorkbenchSnapshot["answers"] = {},
+  packetExtra: Record<string, unknown> = {},
+): Promise<string> {
+  const { default: TriageWorkbench } = await import(
+    "../src/ruling/components/TriageWorkbench.svelte"
+  );
+  return render(TriageWorkbench, {
+    props: {
+      initialSnapshot: {
+        packet_v: 2,
+        packet_id: "p-a3",
+        epistemic_mode: "triage",
+        read_only: false,
+        total_open_count: items.length,
+        remaining_count: 0,
+        items,
+        revs: {},
+        answers,
+        packet: { packet_id: "p-a3", created_at: "", epistemic_mode: "triage", origin: {}, items, ...packetExtra },
+      } as unknown as WorkbenchSnapshot,
+    },
+  }).body;
+}
+
+const a3Binary = { kind: "binary", positive: "present", negative: "absent" } as const;
+
+test("A3: queue groups sit under real headings with counts of the list", async () => {
+  const items = [
+    a3Item("open_1", a3Binary),
+    a3Item("open_2", a3Binary),
+    a3Item("done_1", a3Binary),
+    a3Item("later_1", a3Binary),
+  ];
+  const html = await renderA3(items, {
+    done_1: { answer: { value: "present" }, rev: 1 },
+    later_1: { answer: { skipped: true }, skipped: true, rev: 1 },
+  });
+  expect(html).toMatch(/<h2[^>]*>To rule \(2\)<\/h2>/);
+  expect(html).toMatch(/<h2[^>]*>Decide later \(1\)<\/h2>/);
+  expect(html).toMatch(/<h2[^>]*>Done \(1\)<\/h2>/);
+  expect(html.indexOf("To rule (2)")).toBeLessThan(html.indexOf("Decide later (1)"));
+  expect(html.indexOf("Decide later (1)")).toBeLessThan(html.indexOf("Done (1)"));
+});
+
+test("A3: search and filters are a closed details with the summary text", async () => {
+  const html = await renderA3([a3Item("open_1", a3Binary)]);
+  expect(html).toMatch(/<details class="wb-filters"(?![^>]*\sopen)[^>]*>\s*<summary[^>]*>Search and filters<\/summary>/);
+});
+
+test("A3: the page has Queue, This item and Your ruling regions", async () => {
+  const html = await renderA3([a3Item("open_1", a3Binary)]);
+  expect(html).toContain('aria-label="Queue"');
+  expect(html).toContain('aria-label="This item"');
+  expect(html).toContain('aria-label="Your ruling"');
+});
+
+test("A3: header shows the title, the open count, the status pill and the mode badge", async () => {
+  const items = [a3Item("open_1", a3Binary), a3Item("open_2", a3Binary), a3Item("done_1", a3Binary)];
+  const html = await renderA3(items, { done_1: { answer: { value: "present" }, rev: 1 } }, { title: "Ideas to triage" });
+  expect(html).toContain("Ideas to triage");
+  expect(html).toContain("2 to rule");
+  expect(html).toContain("wb-status-pill");
+  expect(html).toContain("Triage Mode");
+});
+
+test("A3: without a packet title the header keeps today's title", async () => {
+  const html = await renderA3([a3Item("open_1", a3Binary)]);
+  expect(html).toContain("Triage &amp; Audit Workbench");
+});
+
+test("A3: producer metadata is in a closed Details; warnings stay visible outside it", async () => {
+  const item = a3Item("open_1", a3Binary, {
+    triage_meta: {
+      reason: "REASON_TEXT_A3",
+      severity: "clear",
+      source_freshness: { state: "stale", figure_id: "fig_x", errors: [] },
+    },
+  });
+  const html = await renderA3([item]);
+  const start = html.indexOf('<details class="wb-meta-details"');
+  expect(start).toBeGreaterThan(-1);
+  const end = html.indexOf("</details>", start);
+  const inside = html.slice(start, end);
+  expect(inside).toContain("<summary");
+  expect(inside).toContain("Details");
+  expect(inside).toContain("REASON_TEXT_A3");
+  expect(inside).not.toMatch(/<details[^>]*\sopen/);
+  expect(html.slice(0, start)).toContain("source: stale");
+});
+
+test("A3: queue rows drop the answer-status chip; the chosen chip is ok, not accent", async () => {
+  const html = await renderA3([a3Item("done_1", a3Binary)], {
+    done_1: { answer: { value: "present" }, rev: 1 },
+  });
+  expect(html).not.toMatch(/class="wb-chip">ruled<\/span>/);
+  expect(html).toMatch(/<span class="wb-chip ok" data-chosen="present">/);
+});
+
+test("A3: skip is labelled Decide later [s]", async () => {
+  const html = await renderA3([a3Item("open_1", a3Binary)]);
+  expect(html).toContain("Decide later [s]");
+  expect(html).not.toContain("(skip) [s]");
+});
+
+// --- A3 fix round 1 ------------------------------------------------------------------------
+
+test("A3 fix 3: no empty warnings box when the item has no warnings", async () => {
+  const html = await renderA3([a3Item("open_1", a3Binary, { triage_meta: { reason: "plain" } })]);
+  expect(html).not.toContain("wb-warnings");
+});
+
+test("A3 fix 3: the warnings box renders when a source is stale", async () => {
+  const html = await renderA3([
+    a3Item("open_1", a3Binary, {
+      triage_meta: { source_freshness: { state: "stale", figure_id: "fig_x", errors: [] } },
+    }),
+  ]);
+  expect(html).toContain("wb-warnings");
+});
+
+test("A3 fix 4: the filters and Details summaries carry a disclosure marker that changes when open", () => {
+  const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
+  expect(css).toMatch(/\.wb-filters-summary::before,\s*\.wb-meta-details > summary::before\s*\{\s*content:\s*"▸"/);
+  expect(css).toMatch(/\.wb-filters\[open\] > \.wb-filters-summary::before,\s*\.wb-meta-details\[open\] > summary::before\s*\{\s*content:\s*"▾"/);
+});
+
+test("A3 fix 5: ack, approve and classify rows end with a plain Decide later button", async () => {
+  const ack = await renderA3([a3Item("ack_1", { kind: "ack", actions: ["ack", "dismiss"] } as TriageRulingItem["answer"])]);
+  expect(ack).toMatch(/<button[^>]*class="wb-btn"[^>]*>\s*Decide later \[s\]\s*<\/button>\s*<\/div>/);
+  const approve = await renderA3([
+    a3Item("approve_1", { kind: "approve", actions: ["approve", "dismiss"] } as TriageRulingItem["answer"]),
+  ]);
+  expect(approve).toMatch(/<button[^>]*class="wb-btn"[^>]*>\s*Decide later \[s\]\s*<\/button>\s*<\/div>/);
+  const classify = await renderA3([
+    a3Item("classify_1", { kind: "classify", options: ["fixed", "false_positive"] } as TriageRulingItem["answer"]),
+  ]);
+  expect(classify).toMatch(/<button[^>]*class="wb-btn"[^>]*>\s*Decide later \[s\]\s*<\/button>\s*<\/div>/);
+});
+
+test("A3 fix 7: the keyboard legend describes the displayed order, not the filtered list", () => {
+  const legend = readFileSync(root + "/src/ruling/components/KeyboardLegend.svelte", "utf8");
+  expect(legend).not.toContain("in filtered list");
+  expect(legend).toContain("in the order the queue shows");
+});
+
+// --- A4: sheet-only items are listed, and the labels download is offered offline -----------
+
+type A4Packet = NonNullable<WorkbenchSnapshot["packet"]>;
+
+function a4Item(client_id: string, text: string | undefined): TriageRulingItem {
+  return {
+    client_id,
+    feature: "prose.flow",
+    adapter: "prose.flow",
+    inputs_sha256: "8".repeat(64),
+    answer: { kind: "approve", actions: ["graduate_to_figure"] },
+    show: text === undefined ? {} : { text },
+    triage_meta: {},
+  } as unknown as TriageRulingItem;
+}
+
+function a4Packet(sheet_only: string[], sheet_items: TriageRulingItem[]): A4Packet {
+  return {
+    packet_id: "pkt-a4",
+    created_at: "2026-12-16T00:00:00Z",
+    epistemic_mode: "triage",
+    origin: { host: "local", store_kind: "x", store_path: "y", session_id: "s", task_id: "t" },
+    items: [],
+    sheet_only,
+    sheet_items,
+  } as unknown as A4Packet;
+}
+
+async function renderTriageA4(packet: A4Packet): Promise<string> {
+  const { default: TriageWorkbench } = await import(
+    "../src/ruling/components/TriageWorkbench.svelte"
+  );
+  return render(TriageWorkbench, {
+    props: {
+      initialSnapshot: {
+        packet_v: 2,
+        packet_id: "pkt-a4",
+        epistemic_mode: "triage",
+        read_only: false,
+        total_open_count: 0,
+        remaining_count: 0,
+        items: [],
+        revs: {},
+        answers: {},
+        packet,
+      } as WorkbenchSnapshot,
+    },
+  }).body;
+}
+
+test("A4: triage page lists sheet-only items under a count heading, as plain text, with no ids", async () => {
+  const html = await renderTriageA4(
+    a4Packet(
+      ["sheet_id_a4_one", "sheet_id_a4_two"],
+      [a4Item("sheet_id_a4_one", "First sheet figure"), a4Item("sheet_id_a4_two", undefined)],
+    ),
+  );
+  expect(html).toContain("2 items need the offline sheet");
+  expect(html).toContain("First sheet figure");
+  expect(html).toContain("(figure)");
+  expect(html).not.toContain("sheet_id_a4_one");
+  expect(html).not.toContain("sheet_id_a4_two");
+  // Inside the Queue region, after the queue, and before the detail pane.
+  const queueAt = html.indexOf('aria-label="Queue"');
+  const headingAt = html.indexOf("2 items need the offline sheet");
+  const detailAt = html.indexOf('aria-label="This item"');
+  expect(queueAt).toBeGreaterThan(-1);
+  expect(headingAt).toBeGreaterThan(queueAt);
+  expect(headingAt).toBeLessThan(detailAt);
+});
+
+test("A4: sheet-only heading is singular for one item and escapes item text", async () => {
+  const html = await renderTriageA4(
+    a4Packet(["sheet_id_a4_solo"], [a4Item("sheet_id_a4_solo", "<b>bold</b> claim")]),
+  );
+  expect(html).toContain("1 item needs the offline sheet");
+  expect(html).toContain("&lt;b>bold&lt;/b> claim");
+  expect(html).not.toContain("<b>bold</b>");
+});
+
+test("A4: count heading uses the larger of sheet_only and sheet_items, and shows the rows it has", async () => {
+  const html = await renderTriageA4(
+    a4Packet(["sheet_id_a4_x", "sheet_id_a4_y", "sheet_id_a4_z"], [a4Item("sheet_id_a4_x", "Kept row")]),
+  );
+  expect(html).toContain("3 items need the offline sheet");
+  expect(html).toContain("Kept row");
+  expect(html).not.toContain("sheet_id_a4_");
+});
+
+test("A4: no sheet items means no sheet section, even with an empty queue", async () => {
+  const html = await renderTriageA4(a4Packet([], []));
+  expect(html).not.toContain("need the offline sheet");
+  expect(html).not.toContain("needs the offline sheet");
+});
+
+test("A4: the sheet section stays visible when the queue is empty", async () => {
+  const html = await renderTriageA4(a4Packet(["sheet_id_a4_v"], [a4Item("sheet_id_a4_v", "Visible row")]));
+  expect(html).toContain("No items match the current filters.");
+  expect(html).toContain("1 item needs the offline sheet");
+  expect(html).toContain("Visible row");
+});

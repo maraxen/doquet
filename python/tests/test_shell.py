@@ -196,3 +196,72 @@ def test_license_copies_match():
 
     root = Path(doquet.__file__).resolve().parents[2]
     assert (root / "python" / "LICENSE").read_bytes() == (root / "LICENSE").read_bytes()
+
+
+IDENTITY_KEYS = ["subject_key", "client_id_map", "packet_salt"]
+
+
+@pytest.mark.parametrize("key", IDENTITY_KEYS)
+@pytest.mark.parametrize("cased", ["lower", "upper"])
+def test_blind_refuses_nested_identity_keys_in_items(key, cased):
+    name = key.upper() if cased == "upper" else key
+    placements = [
+        {"show": {"text": "t", name: "x"}},
+        {"facets": {"deck": "d", name: "x"}},
+        {"answer": {"kind": "binary", name: "x"}},
+        {"extra": {"deeper": [{name: "x"}]}},
+        {"show": {"text": "t", name: None}},
+    ]
+    for placed in placements:
+        item = {"client_id": "b1", "show": {"text": "hi"}, "facets": {"deck": "d"}, **placed}
+        with pytest.raises(PacketError):
+            assert_blind_safe(_blind(items=[item]))
+
+
+@pytest.mark.parametrize("key", IDENTITY_KEYS)
+def test_blind_refuses_nested_identity_keys_in_sheet_items_and_answers(key):
+    sheet = {"client_id": "s1", "show": {"text": "t", key: "x"}}
+    with pytest.raises(PacketError):
+        assert_blind_safe(_blind(sheet_items=[sheet]))
+    with pytest.raises(PacketError):
+        assert_blind_safe(_blind(answers={"c1": {"answer": {"action": "ack", key: "x"}}}))
+
+
+def test_blind_refuses_top_level_identity_key_on_item_with_null_value():
+    with pytest.raises(PacketError):
+        assert_blind_safe(_blind(items=[{"client_id": "b1", "subject_key": None}]))
+
+
+def test_blind_refuses_item_without_client_or_item_id():
+    with pytest.raises(PacketError, match="client_id"):
+        assert_blind_safe(_blind(items=[{"show": {"text": "hi"}}]))
+    with pytest.raises(PacketError, match="client_id"):
+        assert_blind_safe(_blind(items=[{"client_id": "", "item_id": "", "show": {"text": "hi"}}]))
+
+
+def test_blind_accepts_item_id_alone():
+    assert_blind_safe(_blind(items=[{"item_id": "i1", "show": {"text": "hi"}}]))
+
+
+def test_blind_clean_nested_packet_passes():
+    assert_blind_safe(_blind())
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        {"c1": [{"packet_salt": "s"}]},
+        [{"packet_salt": "s"}],
+        {"packet_salt": "s"},
+        {"Subject_Key": None},
+    ],
+)
+def test_blind_refuses_identity_keys_in_every_answers_shape(answers):
+    with pytest.raises(PacketError):
+        assert_blind_safe(_blind(answers=answers))
+
+
+def test_blind_accepts_a_normal_saved_answer():
+    assert_blind_safe(
+        _blind(answers={"c1": {"answer": {"action": "ack", "note": "ok"}, "rewrite": None, "rev": 1}})
+    )

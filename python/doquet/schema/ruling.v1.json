@@ -16,6 +16,7 @@
     "shell_mode": { "type": "string", "enum": ["runtime", "static"] },
     "packet_v": { "type": "integer", "enum": [1, 2] },
     "packet_id": { "type": "string", "minLength": 1 },
+    "title": { "type": "string" },
     "created_at": { "type": "string", "minLength": 1 },
     "epistemic_mode": { "type": "string", "enum": ["blind", "triage"] },
     "read_only": { "type": "boolean" },
@@ -133,6 +134,21 @@
             "kind": {
               "type": "string",
               "enum": ["tags", "binary", "conflict_choice", "ack", "approve", "classify", "preview"]
+            },
+            "labels": {
+              "type": "object",
+              "additionalProperties": { "type": "string" }
+            },
+            "swipe": {
+              "type": "object",
+              "properties": {
+                "left": { "type": "string" },
+                "right": { "type": "string" }
+              }
+            },
+            "irreversible": {
+              "type": "array",
+              "items": { "type": "string" }
             }
           }
         },

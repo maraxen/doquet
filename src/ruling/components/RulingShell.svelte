@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { assertBlindSafePacket } from "../blind-filter";
+  import { assertBlindSafePacket, refusalText } from "../blind-filter";
   import { readEmbeddedPacket, readWorkbenchApiMeta } from "../channel-factory";
   import type { EpistemicMode, RulingPacket } from "../types";
 
@@ -29,7 +29,7 @@
       mode = embedded.epistemic_mode;
       return true;
     } catch (err) {
-      errorMsg = err instanceof Error ? err.message : String(err);
+      errorMsg = refusalText(err);
       return true;
     }
   }
@@ -61,7 +61,7 @@
         ActiveComponent = mod.default;
       }
     } catch (err) {
-      errorMsg = err instanceof Error ? err.message : String(err);
+      errorMsg = refusalText(err);
     }
   }
 

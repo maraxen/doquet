@@ -7,6 +7,7 @@ import type {
   TriageRulingItem,
   WorkflowStatus,
 } from "./types";
+import { isSavedSkip } from "./draft-state";
 
 export { computeWordDiff, type DiffToken } from "./word-diff";
 
@@ -38,9 +39,23 @@ export function getTriageAnswerStatus(
   if (localSkipped.has(id)) return "skipped";
   const saved = answers[id];
   if (saved) {
-    return saved.skipped || saved.ruling_id?.startsWith("skip_") ? "skipped" : "ruled";
+    return isSavedSkip(saved) || saved.ruling_id?.startsWith("skip_") ? "skipped" : "ruled";
   }
   return item.answer_status ?? "unruled";
+}
+
+/**
+ * How many items are waiting to be ruled. Preview items are shown but cannot be ruled, so they
+ * never count.
+ */
+export function countToRule(
+  items: readonly TriageRulingItem[],
+  answers: Record<string, SavedAnswerEntry>,
+  localSkipped: ReadonlySet<string>,
+): number {
+  return items.filter(
+    (it) => it.answer.kind !== "preview" && getTriageAnswerStatus(it, answers, localSkipped) === "unruled",
+  ).length;
 }
 
 export function getTriageDeck(item: TriageRulingItem): string {

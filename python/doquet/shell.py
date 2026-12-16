@@ -92,9 +92,28 @@ def find_forbidden_keys(value: Any, *, prefix: str = "") -> list[str]:
 
 
 _BLIND_ITEM_KEYS_REFUSED: frozenset[str] = frozenset({"is_probe", "subject_key"})
+# Refused at any depth inside blind items, sheet items and saved answers, with any value
+# (null included). Kept apart from FORBIDDEN_SHOW_KEYS; `seed` is top-level only.
+_BLIND_IDENTITY_KEYS: frozenset[str] = frozenset({"subject_key", "client_id_map", "packet_salt"})
 _BLIND_ANSWER_ENTRY_KEYS: frozenset[str] = frozenset(
     {"answer", "rewrite", "ruled_at", "rev", "epistemic_mode", "skipped", "ruling_id"}
 )
+
+
+def _find_keys(value: Any, keys: frozenset[str], *, prefix: str) -> list[str]:
+    """Paths of every key whose casefolded name is in ``keys``, at any depth, value unchecked."""
+    hits: list[str] = []
+    if isinstance(value, dict):
+        for k, v in value.items():
+            ks = str(k)
+            path = f"{prefix}.{ks}"
+            if ks.casefold() in keys:
+                hits.append(path)
+            hits.extend(_find_keys(v, keys, prefix=path))
+    elif isinstance(value, list):
+        for idx, elem in enumerate(value):
+            hits.extend(_find_keys(elem, keys, prefix=f"{prefix}[{idx}]"))
+    return hits
 
 
 def assert_blind_safe(packet: dict[str, Any]) -> None:
@@ -132,7 +151,27 @@ def assert_blind_safe(packet: dict[str, Any]) -> None:
                     raise PacketError(
                         f"forbidden_key: $.{key}[{idx}].{item_key} must not be exposed in blind mode"
                     )
+            identity = _find_keys(item, _BLIND_IDENTITY_KEYS, prefix=f"$.{key}[{idx}]")
+            if identity:
+                raise PacketError(
+                    f"forbidden_key: blind item exposes identity keys at {sorted(set(identity))}"
+                )
+            client_id = item.get("client_id")
+            item_id = item.get("item_id")
+            has_client_id = isinstance(client_id, str) and client_id != ""
+            has_item_id = isinstance(item_id, str) and item_id != ""
+            if not (has_client_id or has_item_id):
+                raise PacketError(
+                    f"invalid_item: $.{key}[{idx}] needs a non-empty client_id or item_id in blind mode"
+                )
     answers = packet.get("answers")
+    if answers is not None:
+        # Whole value, whatever its type: property names, lists and non-dict entries included.
+        identity = _find_keys(answers, _BLIND_IDENTITY_KEYS, prefix="$.answers")
+        if identity:
+            raise PacketError(
+                f"forbidden_key: blind answers expose identity keys at {sorted(set(identity))}"
+            )
     if isinstance(answers, dict):
         for cid, entry in answers.items():
             if not isinstance(entry, dict):

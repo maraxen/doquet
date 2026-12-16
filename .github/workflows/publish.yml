@@ -31,5 +31,7 @@ jobs:
             exit 1
           fi
           echo "Tag $TAG matches package version $VERSION"
+      - name: Check package.json and uv.lock match python/pyproject.toml
+        run: python3 scripts/check-release-versions.py
       - run: rm -rf dist && uv build python --wheel --sdist -o dist
       - run: uv publish dist/*

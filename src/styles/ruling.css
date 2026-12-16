@@ -106,14 +106,88 @@ main:has(.wb-root) {
 }
 
 .wb-filters {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+
+.wb-filters-summary,
+.wb-meta-details > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+  font-size: 0.88rem;
+  font-weight: 500;
+  list-style: none;
+}
+
+.wb-filters-summary::-webkit-details-marker,
+.wb-meta-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* A disclosure marker: a right triangle when closed, a down triangle when open. */
+.wb-filters-summary::before,
+.wb-meta-details > summary::before {
+  content: "▸";
+  flex: none;
+  width: 1em;
+  color: var(--muted);
+}
+
+.wb-filters[open] > .wb-filters-summary::before,
+.wb-meta-details[open] > summary::before {
+  content: "▾";
+}
+
+.wb-filters[open] > .wb-filters-summary {
+  border-bottom: 1px solid var(--rule);
+}
+
+.wb-filters-body {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
   padding: 10px 12px;
-  background: var(--surface);
-  border: 1px solid var(--rule);
+}
+
+.wb-open-count {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.wb-region-title {
+  margin: 0;
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.wb-ruling {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+
+.wb-meta-details {
+  border: 1px solid var(--rule-strong);
   border-radius: 6px;
+  background: var(--bg);
+}
+
+.wb-meta-details > .wb-triage-drawer {
+  border: none;
+  border-top: 1px solid var(--rule);
+  border-radius: 0 0 6px 6px;
 }
 
 .wb-input,
@@ -165,12 +239,27 @@ main:has(.wb-root) {
   color: var(--muted);
 }
 
+.wb-queue-groups {
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.wb-queue-group-title {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  background: var(--bg);
+  border-bottom: 1px solid var(--rule);
+}
+
 .wb-queue-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 70vh;
-  overflow-y: auto;
 }
 
 .wb-queue-row {
@@ -344,6 +433,23 @@ main:has(.wb-root) {
   color: var(--on-accent);
 }
 
+/* A chosen verdict keeps its fill; the other primary buttons in the same row lose theirs. */
+.wb-action-row:has(.wb-btn[aria-pressed="true"]) .wb-btn.primary[aria-pressed="false"] {
+  background: var(--bg);
+  border-color: var(--rule-strong);
+  color: var(--fg);
+}
+
+.wb-action-row:has(.wb-btn[aria-pressed="true"]) .wb-btn.primary[aria-pressed="false"]:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+/* A pressed verdict also shows a check mark, so the state does not rely on colour alone. */
+.wb-action-row .wb-btn[aria-pressed="true"]::before {
+  content: "✓ ";
+  content: "✓ " / "";
+}
+
 .wb-dim-list {
   display: flex;
   flex-direction: column;
@@ -484,6 +590,10 @@ main:has(.wb-root) {
   gap: 6px;
 }
 
+.wb-zoom-btns .wb-btn-sm {
+  min-width: 44px;
+}
+
 .wb-image-scroll {
   overflow: auto;
   max-height: 60vh;
@@ -612,4 +722,26 @@ kbd {
   border: 1px solid var(--rule-strong);
   border-radius: 3px;
   background: var(--bg);
+}
+
+.wb-sheet-only {
+  border-top: 1px solid var(--rule);
+}
+
+.wb-sheet-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.wb-sheet-row {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.wb-sheet-row:last-child {
+  border-bottom: none;
 }

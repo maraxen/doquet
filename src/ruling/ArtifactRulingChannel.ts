@@ -1,4 +1,4 @@
-import { assertBlindSafePacket } from "./blind-filter";
+import { assertBlindSafePacket, refusalText } from "./blind-filter";
 import type {
   ChannelStatus,
   EpistemicMode,
@@ -183,7 +183,7 @@ export function createArtifactRulingChannel(
     epistemicMode = snapshot.epistemic_mode;
   } catch (err) {
     status = "error";
-    lastError = err instanceof Error ? err.message : String(err);
+    lastError = refusalText(err);
     accessNote = lastError;
   }
 
@@ -337,7 +337,7 @@ export function createArtifactRulingChannel(
       }
       status = "unreachable";
       readOnly = true;
-      lastError = err instanceof Error ? err.message : String(err);
+      lastError = refusalText(err);
       accessNote = lastError;
       notify();
     }
@@ -437,7 +437,7 @@ export function createArtifactRulingChannel(
         notify();
         return { ok: true, new_rev: newRev };
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = refusalText(err);
         lastError = `Failed to save ruling (${msg})`;
         notify();
         return { ok: false, reason: "artifact_write_failed", error: msg };
@@ -482,7 +482,7 @@ export function createOfflineSheetChannel(
     snapshot = restoreOffline(snapshot, storageKey);
   } catch (err) {
     status = "error";
-    lastError = err instanceof Error ? err.message : String(err);
+    lastError = refusalText(err);
     accessNote = lastError;
   }
 

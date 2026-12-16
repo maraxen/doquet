@@ -15,11 +15,11 @@ Fonts live in `public/assets/fonts/` (OFL, see `OFL.txt`). Fixtures for the test
 
 JavaScript:
 
-    bun add git+https://github.com/maraxen/doquet.git#v0.1.0
+    bun add git+https://github.com/maraxen/doquet.git#v0.1.1
 
 Python:
 
-    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.1.0#subdirectory=python"
+    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.1.1#subdirectory=python"
 
 ## Packet contract
 
@@ -31,7 +31,7 @@ The JSON is escaped so it cannot close the tag: `<`, `>` and `&` are written as 
 
 A packet has an `epistemic_mode`:
 
-- `blind`: the reviewer rules without seeing any prior judgement. The packet may not contain judge fields (the `FORBIDDEN_SHOW_KEYS` set); `assert_blind_safe` refuses one that does. The schema requires `triage_meta` to be null on blind items, so the flags below never reach a blind packet.
+- `blind`: the reviewer rules without seeing any prior judgement. The packet may not contain judge fields (the `FORBIDDEN_SHOW_KEYS` set); `assert_blind_safe` refuses one that does. On blind packets `subject_key`, `client_id_map` and `packet_salt` are refused at any depth of `items`, `sheet_items` and `answers`, in any casing. The schema requires `triage_meta` to be null on blind items, so the flags below never reach a blind packet.
 - `triage`: the reviewer sees prior findings and acts on them. Extra display and behaviour data goes in each item's `triage_meta`.
 
 Three optional `triage_meta` flags control behaviour. `adapter` is display and filter text only and never changes behaviour.
@@ -39,6 +39,27 @@ Three optional `triage_meta` flags control behaviour. `adapter` is display and f
 - `batch_kind`: `"promote_relayed"`, `"ack"` or `"classify"`. Without it the item cannot be batched. `promote_relayed` allows an ack, or a relayed item with exactly one candidate; `ack` allows an ack; `classify` allows a classify answer.
 - `needs_quote`: show the verbatim-quote control.
 - `flow_lock`: show the lock controls (quote, reviewed, candidate).
+
+### Optional display fields
+
+These change only what the reader sees. None of them changes what is submitted.
+
+- `title` (packet): the page heading. Without it the page uses its default heading ("Calibration Workbench" on blind pages, "Triage & Audit Workbench" on triage pages). Blind pages show `title` and `labels` as written, so neither may give away a prior judgement.
+- `labels` (on an answer): raw value to button text. The submitted value is always the raw one. Without a label, the button shows the raw id with underscores as spaces and a capital first letter. A binary answer of exactly `present` and `absent` keeps its built-in wording ("Yes, defect present", "No, absent"). `labels` has no effect on tags and conflict_choice answers.
+- `sheet_items` and `sheet_only` (on the packet): listed under the queue as text, never ruled on the page.
+- `swipe` and `irreversible` (on an answer) are reserved. The schema accepts them, but they have no effect yet.
+
+An ack answer with one label and one unlabelled action:
+
+```json
+{
+  "kind": "ack",
+  "actions": ["ack", "promote_to_spec"],
+  "labels": { "ack": "Seen, no action" }
+}
+```
+
+The first button reads "Seen, no action". The second reads "Promote to spec", from its raw id.
 
 ## Python API
 
@@ -64,8 +85,11 @@ Run each file once; do not run a whole suite at once.
 
     bun install
     bun test tests/ruling-channels.test.ts
+    bun test tests/ruling-choices.test.ts
+    bun test tests/ruling-queue-groups.test.ts
     bun test tests/ruling-triage-ui.test.ts
     bun test tests/ruling-blind-isolation.test.ts
+    bun test tests/ruling-review-fixes.test.ts
     bun test tests/shell-build.test.ts
 
 `tests/shell-build.test.ts` rebuilds the shells and compares them with the committed ones, so it needs write access to `node_modules/.vite-temp` (outside a sandbox). After changing `src/`, run `bun run build:shell` to refresh `python/doquet/shell/`.
@@ -73,3 +97,31 @@ Run each file once; do not run a whole suite at once.
 Python:
 
     cd python && .venv/bin/python -m pytest tests/test_shell.py -q -p no:cacheprovider
+
+## Changes
+
+### 0.1.1
+
+- The chosen verdict shows in the queue and on the answer buttons.
+- Button text is readable. `labels` sets it per answer, and a raw id with no label is humanised.
+- The queue is grouped into To rule, Decide later and Done.
+- The page is split into separate areas, and the filters can be folded away.
+- Sheet-only items are listed under the queue.
+- The offline triage page offers a `labels.json` download.
+- "Skip" and "Can't tell (skip)" now read "Decide later".
+- Binary answers other than `present` and `absent` show their own value or label, not "Yes, defect present".
+- Fixed: Enter on a focused button, summary or link saved the ruling instead of using that control.
+- Fixed: a saved answer was not shown after the page was reopened.
+- Fixed: focus stayed on the previous item's button after moving to another item, so Enter acted on the wrong item.
+- Fixed: re-ruling restores the saved quote, reviewed and candidate text and the chosen figure.
+- Fixed: items ruled in a batch stayed under Decide later; preview items no longer count in "N to rule".
+- Blind packets with `subject_key`, `client_id_map` or `packet_salt` at any depth are refused, in both the Python and browser gates.
+- A blind packet refused for a judge key, identity key or leak shows one neutral sentence in the banner, with no key or path. A malformed item, a malformed packet or a mode mismatch still shows its own message.
+- A saved figure that is no longer a candidate is shown as unavailable and is not replaced by another figure.
+- Fixed: the title was dropped on the local-server blind page.
+- Fixed: a half-written note could be saved on a different item after a search or filter change.
+- Fixed: shift-click range selection after a ruling.
+
+### 0.1.0
+
+- First release.

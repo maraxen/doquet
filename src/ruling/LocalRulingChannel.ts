@@ -1,4 +1,4 @@
-import { assertBlindSafePacket } from "./blind-filter";
+import { assertBlindSafePacket, refusalText } from "./blind-filter";
 import type {
   BatchResult,
   BatchSubmission,
@@ -102,7 +102,10 @@ function sanitizeSnapshotForMode(
     return {
       ...snap,
       items: safePacket.items,
-      packet: safePacket,
+      packet: {
+        ...safePacket,
+        ...(typeof snap.packet?.title === "string" ? { title: snap.packet.title } : {}),
+      },
       waivers: undefined,
     };
   }
@@ -127,6 +130,14 @@ function snapshotFromPacket(packet: RulingPacket): WorkbenchSnapshot {
     packet,
     waivers: packet.epistemic_mode === "triage" ? packet.waivers : undefined,
   };
+}
+
+/**
+ * Channel status for a refusal raised while loading: a mode mismatch is an error (the page cannot
+ * be used in this mode); anything else means the server could not be reached.
+ */
+export function statusForRefusal(msg: string): "error" | "unreachable" {
+  return msg.includes("epistemic_mode_mismatch") ? "error" : "unreachable";
 }
 
 export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}): RulingChannel {
@@ -214,7 +225,7 @@ export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}
     } catch (err) {
       status = "error";
       readOnly = true;
-      lastError = err instanceof Error ? err.message : String(err);
+      lastError = refusalText(err);
       accessNote = lastError;
     }
     notify();
@@ -239,7 +250,7 @@ export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}
           const parsed = JSON.parse(ev.data) as WorkbenchSnapshot;
           applySnapshot(parsed);
         } catch (err) {
-          lastError = err instanceof Error ? err.message : String(err);
+          lastError = refusalText(err);
           notify();
         }
       };
@@ -317,8 +328,8 @@ export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}
       }
     } catch (err) {
       if (destroyed) return;
-      const msg = err instanceof Error ? err.message : String(err);
-      status = msg.includes("epistemic_mode_mismatch") ? "error" : "unreachable";
+      const msg = refusalText(err);
+      status = statusForRefusal(msg);
       readOnly = true;
       lastError = msg;
       accessNote = msg;
@@ -414,7 +425,7 @@ export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}
             typeof body.still_open_count === "number" ? body.still_open_count : undefined,
         };
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = refusalText(err);
         lastError = msg;
         notify();
         return { ok: false, reason: "network_error", error: msg };
@@ -468,7 +479,7 @@ export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}
             typeof body.still_open_count === "number" ? body.still_open_count : undefined,
         };
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = refusalText(err);
         lastError = msg;
         notify();
         return { ok: false, reason: "network_error", error: msg };
@@ -492,7 +503,7 @@ export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}
         applySnapshot(nextSnap);
         return true;
       } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
+        lastError = refusalText(err);
         notify();
         return false;
       }
