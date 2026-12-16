@@ -1034,3 +1034,105 @@ test("A3 fix 7: the keyboard legend describes the displayed order, not the filte
   expect(legend).not.toContain("in filtered list");
   expect(legend).toContain("in the order the queue shows");
 });
+
+// --- A4: sheet-only items are listed, and the labels download is offered offline -----------
+
+type A4Packet = NonNullable<WorkbenchSnapshot["packet"]>;
+
+function a4Item(client_id: string, text: string | undefined): TriageRulingItem {
+  return {
+    client_id,
+    feature: "prose.flow",
+    adapter: "prose.flow",
+    inputs_sha256: "8".repeat(64),
+    answer: { kind: "approve", actions: ["graduate_to_figure"] },
+    show: text === undefined ? {} : { text },
+    triage_meta: {},
+  } as unknown as TriageRulingItem;
+}
+
+function a4Packet(sheet_only: string[], sheet_items: TriageRulingItem[]): A4Packet {
+  return {
+    packet_id: "pkt-a4",
+    created_at: "2026-12-16T00:00:00Z",
+    epistemic_mode: "triage",
+    origin: { host: "local", store_kind: "x", store_path: "y", session_id: "s", task_id: "t" },
+    items: [],
+    sheet_only,
+    sheet_items,
+  } as unknown as A4Packet;
+}
+
+async function renderTriageA4(packet: A4Packet): Promise<string> {
+  const { default: TriageWorkbench } = await import(
+    "../src/ruling/components/TriageWorkbench.svelte"
+  );
+  return render(TriageWorkbench, {
+    props: {
+      initialSnapshot: {
+        packet_v: 2,
+        packet_id: "pkt-a4",
+        epistemic_mode: "triage",
+        read_only: false,
+        total_open_count: 0,
+        remaining_count: 0,
+        items: [],
+        revs: {},
+        answers: {},
+        packet,
+      } as WorkbenchSnapshot,
+    },
+  }).body;
+}
+
+test("A4: triage page lists sheet-only items under a count heading, as plain text, with no ids", async () => {
+  const html = await renderTriageA4(
+    a4Packet(
+      ["sheet_id_a4_one", "sheet_id_a4_two"],
+      [a4Item("sheet_id_a4_one", "First sheet figure"), a4Item("sheet_id_a4_two", undefined)],
+    ),
+  );
+  expect(html).toContain("2 items need the offline sheet");
+  expect(html).toContain("First sheet figure");
+  expect(html).toContain("(figure)");
+  expect(html).not.toContain("sheet_id_a4_one");
+  expect(html).not.toContain("sheet_id_a4_two");
+  // Inside the Queue region, after the queue, and before the detail pane.
+  const queueAt = html.indexOf('aria-label="Queue"');
+  const headingAt = html.indexOf("2 items need the offline sheet");
+  const detailAt = html.indexOf('aria-label="This item"');
+  expect(queueAt).toBeGreaterThan(-1);
+  expect(headingAt).toBeGreaterThan(queueAt);
+  expect(headingAt).toBeLessThan(detailAt);
+});
+
+test("A4: sheet-only heading is singular for one item and escapes item text", async () => {
+  const html = await renderTriageA4(
+    a4Packet(["sheet_id_a4_solo"], [a4Item("sheet_id_a4_solo", "<b>bold</b> claim")]),
+  );
+  expect(html).toContain("1 item needs the offline sheet");
+  expect(html).toContain("&lt;b>bold&lt;/b> claim");
+  expect(html).not.toContain("<b>bold</b>");
+});
+
+test("A4: count heading uses the larger of sheet_only and sheet_items, and shows the rows it has", async () => {
+  const html = await renderTriageA4(
+    a4Packet(["sheet_id_a4_x", "sheet_id_a4_y", "sheet_id_a4_z"], [a4Item("sheet_id_a4_x", "Kept row")]),
+  );
+  expect(html).toContain("3 items need the offline sheet");
+  expect(html).toContain("Kept row");
+  expect(html).not.toContain("sheet_id_a4_");
+});
+
+test("A4: no sheet items means no sheet section, even with an empty queue", async () => {
+  const html = await renderTriageA4(a4Packet([], []));
+  expect(html).not.toContain("need the offline sheet");
+  expect(html).not.toContain("needs the offline sheet");
+});
+
+test("A4: the sheet section stays visible when the queue is empty", async () => {
+  const html = await renderTriageA4(a4Packet(["sheet_id_a4_v"], [a4Item("sheet_id_a4_v", "Visible row")]));
+  expect(html).toContain("No items match the current filters.");
+  expect(html).toContain("1 item needs the offline sheet");
+  expect(html).toContain("Visible row");
+});

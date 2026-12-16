@@ -2,6 +2,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { createRulingChannelForRuntime } from "../channel-factory";
   import { savedEntryIsFine } from "../draft-state";
+  import { canDownloadLabels } from "../labels-download";
   import { groupQueue, needsSelectionSync, nextOpenId, rangeIds } from "../queue-groups";
   import { severityForKey } from "../severity-keys";
   import {
@@ -20,6 +21,7 @@
   import { choicesFor, chosenLabel, chosenValue } from "../choices";
   import type {
     AnswerStatus,
+    AnyRulingItem,
     ChannelStatus,
     RelayedCandidate,
     RulingChannel,
@@ -32,6 +34,7 @@
   import ImageViewer from "./ImageViewer.svelte";
   import KeyboardLegend from "./KeyboardLegend.svelte";
   import ProseDiffEditor from "./ProseDiffEditor.svelte";
+  import SheetOnlyList from "./SheetOnlyList.svelte";
   import WaiversPreview from "./WaiversPreview.svelte";
 
   interface Props {
@@ -130,6 +133,8 @@
   const answers = $derived<Record<string, SavedAnswerEntry>>(snapshot?.answers ?? {});
   const revs = $derived<Record<string, number>>(snapshot?.revs ?? {});
   const facetOpts = $derived(collectTriageFacetOptions(items));
+  const sheetItems = $derived<AnyRulingItem[]>(snapshot?.packet?.sheet_items ?? []);
+  const sheetOnlyCount = $derived(snapshot?.packet?.sheet_only?.length ?? 0);
 
   const packetTitle = $derived.by(() => {
     const t = snapshot?.packet?.title ?? initialPacket?.title;
@@ -664,6 +669,11 @@
           Load next ({snapshot.remaining_count} remaining)
         </button>
       {/if}
+      {#if canDownloadLabels(status, channel)}
+        <button type="button" class="wb-btn-sm" onclick={() => channel?.downloadLabels?.()}>
+          Download labels.json
+        </button>
+      {/if}
       <button type="button" class="wb-btn-sm" onclick={() => (showShortcuts = true)}>
         ? Shortcuts
       </button>
@@ -858,6 +868,7 @@
         {/each}
         </div>
       {/if}
+      <SheetOnlyList items={sheetItems} {sheetOnlyCount} />
     </aside>
 
     <section class="wb-detail-pane" aria-label="This item">

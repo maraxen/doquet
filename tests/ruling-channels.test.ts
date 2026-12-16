@@ -14,6 +14,7 @@ import {
 } from "../src/ruling/LocalRulingChannel";
 import { getBlindAnswerStatus } from "../src/ruling/blind-filter";
 import { readEmbeddedPacket } from "../src/ruling/channel-factory";
+import { canDownloadLabels } from "../src/ruling/labels-download";
 import type { RulingPacket } from "../src/ruling/types";
 
 function makePacket(mode: "blind" | "triage" = "blind"): RulingPacket {
@@ -697,4 +698,29 @@ test("M-4: local channel stores skipped on the saved entry", async () => {
   expect(r.ok).toBe(true);
   expect(ch.snapshot?.answers[cid]?.skipped).toBe(true);
   expect(ch.snapshot?.answers[cid]?.ruling_id).toBe("r1");
+});
+
+// ---- A4: the labels download is offered on the offline sheet only ---------
+
+test("A4: canDownloadLabels is true only for offline status with a downloadLabels method", () => {
+  const withMethod = { downloadLabels: () => {} };
+  expect(canDownloadLabels("offline", withMethod)).toBe(true);
+  for (const status of ["live", "connecting", "unreachable", "read-only", "error"] as const) {
+    expect(canDownloadLabels(status, withMethod)).toBe(false);
+  }
+  expect(canDownloadLabels("offline", {})).toBe(false);
+  expect(canDownloadLabels("offline", null)).toBe(false);
+  expect(canDownloadLabels("offline", undefined)).toBe(false);
+});
+
+test("A4: the real offline channel offers the download; the Artifact channel has no downloadLabels", () => {
+  const offline = createOfflineSheetChannel(makePacket("blind"), "blind");
+  expect(canDownloadLabels(offline.status, offline)).toBe(true);
+  offline.destroy();
+
+  const claude = { use: async () => null } as unknown as ClaudeRulingHost;
+  const artifact = createArtifactRulingChannel(claude, makePacket("blind"));
+  expect(artifact.downloadLabels).toBeUndefined();
+  expect(canDownloadLabels(artifact.status, artifact)).toBe(false);
+  artifact.destroy();
 });

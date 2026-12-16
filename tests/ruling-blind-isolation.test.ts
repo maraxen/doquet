@@ -529,3 +529,55 @@ test("A3: blind queue groups under headings, has the three regions, and labels s
   expect(html).not.toMatch(/class="wb-chip">ruled<\/span>/);
   expect(html).not.toMatch(/\btag\b/i);
 });
+
+// --- A4: sheet-only items on the blind page: text only, no ids, nothing selectable -------
+
+test("A4: blind page lists sheet-only items as plain text with no ids and no tag words", async () => {
+  const { default: BlindWorkbench } = await import(
+    "../src/ruling/components/BlindWorkbench.svelte"
+  );
+  const packet = assertBlindSafePacket(
+    blindPacket({
+      items: [makeBlindItem({ client_id: "blind_a4_main" })],
+      sheet_only: ["blind_a4_sheet_one", "blind_a4_sheet_two"],
+      sheet_items: [
+        makeBlindItem({ client_id: "blind_a4_sheet_one", show: { text: "Sheet claim about scope." } }),
+        makeBlindItem({ client_id: "blind_a4_sheet_two", show: {} }),
+      ],
+    }),
+  );
+  const html = render(BlindWorkbench, {
+    props: {
+      initialSnapshot: {
+        packet_v: 2,
+        packet_id: "pkt-blind-a4",
+        epistemic_mode: "blind",
+        read_only: false,
+        total_open_count: 1,
+        remaining_count: 0,
+        items: packet.items,
+        revs: {},
+        answers: {},
+        packet,
+      } as unknown as WorkbenchSnapshot,
+    },
+  }).body;
+
+  expect(html).toContain("2 items need the offline sheet");
+  expect(html).toContain("Sheet claim about scope.");
+  expect(html).toContain("(figure)");
+  expect(html).not.toContain("blind_a4_main");
+  expect(html).not.toContain("blind_a4_sheet_one");
+  expect(html).not.toContain("blind_a4_sheet_two");
+  expect(html).not.toMatch(/\btag\b/i);
+  expect(html).not.toMatch(/-tag-/);
+});
+
+test("A4: SheetOnlyList imports only types, so the blind page takes nothing triage-side", () => {
+  const src = readFileSync(join(root, "src/ruling/components/SheetOnlyList.svelte"), "utf8");
+  const imports = src.match(/^\s*import\b.*$/gm) ?? [];
+  expect(imports.length).toBeGreaterThan(0);
+  for (const line of imports) {
+    expect(line).toMatch(/^\s*import type\b/);
+  }
+});

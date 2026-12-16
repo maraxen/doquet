@@ -719,3 +719,25 @@ kbd {
   border-radius: 3px;
   background: var(--bg);
 }
+
+.wb-sheet-only {
+  border-top: 1px solid var(--rule);
+}
+
+.wb-sheet-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.wb-sheet-row {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.wb-sheet-row:last-child {
+  border-bottom: none;
+}

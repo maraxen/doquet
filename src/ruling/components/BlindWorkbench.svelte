@@ -10,10 +10,12 @@
   import { choicesFor, chosenLabel, chosenValue } from "../choices";
   import { createRulingChannelForRuntime } from "../channel-factory";
   import { savedEntryIsFine } from "../draft-state";
+  import { canDownloadLabels } from "../labels-download";
   import { groupQueue, needsSelectionSync, nextOpenId } from "../queue-groups";
   import { severityForKey } from "../severity-keys";
   import type {
     AnswerStatus,
+    AnyRulingItem,
     BlindRulingItem,
     ChannelStatus,
     RulingChannel,
@@ -24,6 +26,7 @@
   import ImageViewer from "./ImageViewer.svelte";
   import KeyboardLegend from "./KeyboardLegend.svelte";
   import ProseDiffEditor from "./ProseDiffEditor.svelte";
+  import SheetOnlyList from "./SheetOnlyList.svelte";
 
   interface Props {
     initialPacket?: RulingPacket | null;
@@ -95,6 +98,8 @@
   const answers = $derived<Record<string, SavedAnswerEntry>>(snapshot?.answers ?? {});
   const revs = $derived<Record<string, number>>(snapshot?.revs ?? {});
   const facetOpts = $derived(collectBlindFacetOptions(items));
+  const sheetItems = $derived<AnyRulingItem[]>(snapshot?.packet?.sheet_items ?? []);
+  const sheetOnlyCount = $derived(snapshot?.packet?.sheet_only?.length ?? 0);
 
   const packetTitle = $derived.by(() => {
     const t = snapshot?.packet?.title ?? initialPacket?.title;
@@ -485,7 +490,7 @@
           Load next ({snapshot.remaining_count} remaining)
         </button>
       {/if}
-      {#if status === "offline" && channel?.downloadLabels}
+      {#if canDownloadLabels(status, channel)}
         <button
           type="button"
           class="wb-btn-sm"
@@ -592,6 +597,7 @@
         {/each}
         </div>
       {/if}
+      <SheetOnlyList items={sheetItems} {sheetOnlyCount} />
     </aside>
 
     <section class="wb-detail-pane" aria-label="This item">
