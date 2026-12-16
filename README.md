@@ -116,7 +116,7 @@ Python:
 - Fixed: re-ruling restores the saved quote, reviewed and candidate text and the chosen figure.
 - Fixed: items ruled in a batch stayed under Decide later; preview items no longer count in "N to rule".
 - Blind packets with `subject_key`, `client_id_map` or `packet_salt` at any depth are refused, in both the Python and browser gates.
-- A refused blind packet shows one neutral sentence in the banner; the key and path are no longer shown.
+- A blind packet refused for a judge key, identity key or leak shows one neutral sentence in the banner, with no key or path. A malformed item, a malformed packet or a mode mismatch still shows its own message.
 - A saved figure that is no longer a candidate is shown as unavailable and is not replaced by another figure.
 - Fixed: the title was dropped on the local-server blind page.
 - Fixed: a half-written note could be saved on a different item after a search or filter change.

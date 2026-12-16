@@ -11,11 +11,25 @@ export const BLIND_REFUSAL_TEXT =
   "This page can't be shown because its data failed the calibration check.";
 
 /**
- * The banner text for an error that reached the reviewer. A refused blind packet shows the fixed
- * sentence; the reason and path stay on the error object. Other errors keep their own text.
+ * Refusal reasons that can reveal judgement or identity: the banner shows BLIND_REFUSAL_TEXT for
+ * these, and for any reason not listed in SHOWN_REFUSAL_REASONS.
+ */
+const SHOWN_REFUSAL_REASONS: ReadonlySet<string> = new Set([
+  "invalid_packet",
+  "invalid_item",
+  "epistemic_mode_mismatch",
+]);
+
+/**
+ * The banner text for an error that reached the reviewer. Packet-shape and mode errors show their
+ * own message, since the owner needs it to fix the packet. A key or leakage refusal, or an unknown
+ * reason, shows BLIND_REFUSAL_TEXT. The reason and path stay on the error object. Other errors keep
+ * their own text.
  */
 export function refusalText(err: unknown): string {
-  if (err instanceof BlindIsolationError) return BLIND_REFUSAL_TEXT;
+  if (err instanceof BlindIsolationError) {
+    return SHOWN_REFUSAL_REASONS.has(err.reason) ? err.message : BLIND_REFUSAL_TEXT;
+  }
   return err instanceof Error ? err.message : String(err);
 }
 
@@ -148,7 +162,7 @@ function forbiddenKey(path: string): BlindIsolationError {
  * Validate and project a single item into strict Blind Mode shape.
  * Throws BlindIsolationError if any triage_meta or forbidden key is present.
  */
-export function projectBlindItem(raw: Record<string, unknown>): BlindRulingItem {
+export function projectBlindItem(raw: Record<string, unknown>, label = "item"): BlindRulingItem {
   if (raw.triage_meta !== undefined && raw.triage_meta !== null) {
     throw new BlindIsolationError(
       "blind_mode_leakage",
@@ -201,7 +215,10 @@ export function projectBlindItem(raw: Record<string, unknown>): BlindRulingItem 
         ? raw.item_id
         : "";
   if (!clientId) {
-    throw new BlindIsolationError("invalid_item", "Blind item missing client_id");
+    throw new BlindIsolationError(
+      "invalid_item",
+      `invalid_item: ${label} needs a client_id or item_id`,
+    );
   }
 
   const showObj = (show && typeof show === "object" ? show : {}) as Record<string, unknown>;
@@ -247,7 +264,7 @@ function projectNamed(list: string, idx: number, it: unknown): BlindRulingItem {
     );
   }
   try {
-    return projectBlindItem(it as Record<string, unknown>);
+    return projectBlindItem(it as Record<string, unknown>, `${list}[${idx}]`);
   } catch (err) {
     if (err instanceof BlindIsolationError && err.reason === "forbidden_key" && err.path) {
       throw forbiddenKey(`${list}[${idx}].${err.path}`);
@@ -288,6 +305,11 @@ export function assertBlindSafePacket(packet: unknown): RulingPacket {
   const projectedItems = rawItems.map((it, i) => projectNamed("items", i, it));
   const projectedSheetItems = rawSheetItems.map((it, i) => projectNamed("sheet_items", i, it));
 
+  // Whole value, whatever its type: property names, lists and non-object entries included.
+  if (rec.answers !== undefined && rec.answers !== null) {
+    const identity = findKeyRecursive(rec.answers, "answers", BLIND_IDENTITY_KEYS);
+    if (identity) throw forbiddenKey(identity);
+  }
   if (rec.answers && typeof rec.answers === "object") {
     for (const [cid, entry] of Object.entries(rec.answers as Record<string, unknown>)) {
       if (entry && typeof entry === "object" && !Array.isArray(entry)) {
@@ -297,8 +319,6 @@ export function assertBlindSafePacket(packet: unknown): RulingPacket {
       }
       const hit = findForbiddenKeyRecursive(entry, `answers.${cid}`);
       if (hit) throw forbiddenKey(hit);
-      const identity = findKeyRecursive(entry, `answers.${cid}`, BLIND_IDENTITY_KEYS);
-      if (identity) throw forbiddenKey(identity);
     }
   }
   for (const [k, v] of Object.entries(rec)) {

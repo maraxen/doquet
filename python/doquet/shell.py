@@ -165,6 +165,13 @@ def assert_blind_safe(packet: dict[str, Any]) -> None:
                     f"invalid_item: $.{key}[{idx}] needs a non-empty client_id or item_id in blind mode"
                 )
     answers = packet.get("answers")
+    if answers is not None:
+        # Whole value, whatever its type: property names, lists and non-dict entries included.
+        identity = _find_keys(answers, _BLIND_IDENTITY_KEYS, prefix="$.answers")
+        if identity:
+            raise PacketError(
+                f"forbidden_key: blind answers expose identity keys at {sorted(set(identity))}"
+            )
     if isinstance(answers, dict):
         for cid, entry in answers.items():
             if not isinstance(entry, dict):
@@ -174,11 +181,6 @@ def assert_blind_safe(packet: dict[str, Any]) -> None:
                     raise PacketError(
                         f"forbidden_key: $.answers.{cid}.{entry_key} is not an allowed answer key in blind mode"
                     )
-            identity = _find_keys(entry, _BLIND_IDENTITY_KEYS, prefix=f"$.answers.{cid}")
-            if identity:
-                raise PacketError(
-                    f"forbidden_key: blind answer exposes identity keys at {sorted(set(identity))}"
-                )
     # `triage_meta: null` is the prior contract and stays allowed; non-null was refused above.
     scanned = dict(packet)
     for key in ("items", "sheet_items"):

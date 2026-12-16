@@ -245,3 +245,23 @@ def test_blind_accepts_item_id_alone():
 
 def test_blind_clean_nested_packet_passes():
     assert_blind_safe(_blind())
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        {"c1": [{"packet_salt": "s"}]},
+        [{"packet_salt": "s"}],
+        {"packet_salt": "s"},
+        {"Subject_Key": None},
+    ],
+)
+def test_blind_refuses_identity_keys_in_every_answers_shape(answers):
+    with pytest.raises(PacketError):
+        assert_blind_safe(_blind(answers=answers))
+
+
+def test_blind_accepts_a_normal_saved_answer():
+    assert_blind_safe(
+        _blind(answers={"c1": {"answer": {"action": "ack", "note": "ok"}, "rewrite": None, "rev": 1}})
+    )

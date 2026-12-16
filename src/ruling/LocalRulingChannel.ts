@@ -132,6 +132,14 @@ function snapshotFromPacket(packet: RulingPacket): WorkbenchSnapshot {
   };
 }
 
+/**
+ * Channel status for a refusal raised while loading: a mode mismatch is an error (the page cannot
+ * be used in this mode); anything else means the server could not be reached.
+ */
+export function statusForRefusal(msg: string): "error" | "unreachable" {
+  return msg.includes("epistemic_mode_mismatch") ? "error" : "unreachable";
+}
+
 export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}): RulingChannel {
   const apiBase = (options.apiBase ?? "/api/workbench").replace(/\/+$/, "");
   const expectedMode = options.expectedMode;
@@ -321,7 +329,7 @@ export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}
     } catch (err) {
       if (destroyed) return;
       const msg = refusalText(err);
-      status = msg.includes("epistemic_mode_mismatch") ? "error" : "unreachable";
+      status = statusForRefusal(msg);
       readOnly = true;
       lastError = msg;
       accessNote = msg;

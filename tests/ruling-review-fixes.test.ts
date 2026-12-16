@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, existsSync
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { createOfflineSheetChannel } from "../src/ruling/ArtifactRulingChannel";
+import { statusForRefusal } from "../src/ruling/LocalRulingChannel";
 import { spawnSync } from "node:child_process";
 import { plugin } from "bun";
 import { compile } from "svelte/compiler";
@@ -402,4 +403,63 @@ test("A6: each ruling in the offline labels.json has exactly the keys the downlo
     URL.createObjectURL = prevCreate;
     URL.revokeObjectURL = prevRevoke;
   }
+});
+
+// --- Round 2: every answers shape is scanned; the neutral sentence is narrowed -----------
+
+const ANSWER_SHAPES: unknown[] = [
+  { c1: [{ packet_salt: "s" }] },
+  [{ packet_salt: "s" }],
+  { packet_salt: "s" },
+  { Subject_Key: null },
+];
+
+test("R2-1: identity keys are refused in every shape of answers", () => {
+  for (const answers of ANSWER_SHAPES) {
+    expect(() => assertBlindSafePacket(blindPacketWith({}, { answers }))).toThrow(BlindIsolationError);
+  }
+});
+
+test("R2-1: a normal saved answer is still accepted", () => {
+  const answers = {
+    c1: { answer: { action: "ack", note: "ok" }, rewrite: null, ruled_at: "2026-12-03T00:00:00Z", rev: 1 },
+  };
+  expect(() => assertBlindSafePacket(blindPacketWith({}, { answers }))).not.toThrow();
+});
+
+test("R2-2: only the three blind-gate reasons show the neutral sentence", () => {
+  for (const reason of ["forbidden_key", "blind_mode_leakage", "forbidden_blind_filter"]) {
+    expect(refusalText(new BlindIsolationError(reason, `${reason}: detail`, "items[0].x"))).toBe(
+      BLIND_REFUSAL_TEXT,
+    );
+  }
+  for (const reason of ["invalid_packet", "invalid_item", "epistemic_mode_mismatch"]) {
+    expect(refusalText(new BlindIsolationError(reason, `${reason}: own text`))).toBe(`${reason}: own text`);
+  }
+  expect(refusalText(new BlindIsolationError("something_new", "unexpected text"))).toBe(BLIND_REFUSAL_TEXT);
+});
+
+test("R2-2: a missing id names the item by list and index", () => {
+  let caught: unknown;
+  try {
+    assertBlindSafePacket(blindPacketWith({ client_id: "", item_id: "" }));
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught).toBeInstanceOf(BlindIsolationError);
+  expect((caught as Error).message).toBe("invalid_item: items[0] needs a client_id or item_id");
+  expect(refusalText(caught)).toBe("invalid_item: items[0] needs a client_id or item_id");
+});
+
+test("R2-2: a mode mismatch from the gate keeps its text and maps to channel status error", () => {
+  let caught: unknown;
+  try {
+    assertBlindSafePacket({ epistemic_mode: "triage", items: [] });
+  } catch (err) {
+    caught = err;
+  }
+  const text = refusalText(caught);
+  expect(text).toContain("epistemic_mode_mismatch");
+  expect(statusForRefusal(text)).toBe("error");
+  expect(statusForRefusal("Connection refused")).toBe("unreachable");
 });
