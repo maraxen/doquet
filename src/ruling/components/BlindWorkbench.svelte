@@ -9,7 +9,12 @@
   } from "../blind-filter";
   import { choicesFor, chosenLabel, chosenValue } from "../choices";
   import { createRulingChannelForRuntime } from "../channel-factory";
-  import { savedEntryIsFine } from "../draft-state";
+  import {
+    hasSavedAnswer,
+    isFirstSavedAnswerReport,
+    savedEntryIsFine,
+  } from "../draft-state";
+  import { enterSavesTags, isRegionControl } from "../enter-key";
   import { canDownloadLabels } from "../labels-download";
   import { groupQueue, needsSelectionSync, nextOpenId } from "../queue-groups";
   import { severityForKey } from "../severity-keys";
@@ -90,7 +95,11 @@
 
   let searchInputEl = $state<HTMLInputElement | null>(null);
   let rewriteTextareaEl = $state<HTMLTextAreaElement | null>(null);
+  let rootEl = $state<HTMLElement | null>(null);
   let filtersOpen = $state(false);
+  // Whether the saved answers have been loaded into the form; set once, by the first live or
+  // offline snapshot, so later snapshots never overwrite what is being typed.
+  let savedAnswersLoaded = false;
 
   const items = $derived<BlindRulingItem[]>(
     snapshot ? (snapshot.items as BlindRulingItem[]) : [],
@@ -148,7 +157,10 @@
     selectedIndex >= 0 ? displayOrder[selectedIndex]! : null,
   );
 
-  function syncDraftFromItem(item: BlindRulingItem | null): void {
+  function syncDraftFromItem(
+    item: BlindRulingItem | null,
+    savedMap: Record<string, SavedAnswerEntry> = answers,
+  ): void {
     if (!item) {
       fineDraft = false;
       dimDraft = {};
@@ -156,7 +168,7 @@
       focusedDimIndex = 0;
       return;
     }
-    const saved = answers[item.client_id];
+    const saved = savedMap[item.client_id];
     if (saved && saved.answer) {
       const savedDims =
         saved.answer.tags && typeof saved.answer.tags === "object"
@@ -173,10 +185,28 @@
     focusedDimIndex = 0;
   }
 
-  function selectItemById(id: string): void {
+  /**
+   * Select an item and sync its drafts. When the selection moves while a button, summary or link
+   * in the queue or This item had focus, focus follows to the queue row of the new item, so Enter
+   * does not act on the previous item's control. `heldFocus` carries that state from before a save
+   * that disabled the control. Focus in a text field or a filter is never moved.
+   */
+  function selectItemById(id: string, heldFocus = false): void {
+    const moved = id !== selectedId;
+    const active = document.activeElement;
+    const onNothing = active === null || active === document.body;
+    const refocus = moved && (isRegionControl(active) || (heldFocus && onNothing));
     selectedId = id;
     const item = items.find((it) => it.client_id === id) ?? null;
     syncDraftFromItem(item);
+    if (refocus) void focusSelectedRow();
+  }
+
+  async function focusSelectedRow(): Promise<void> {
+    await tick();
+    rootEl
+      ?.querySelector<HTMLElement>(".wb-queue-item-btn[aria-current='true']")
+      ?.focus({ preventScroll: true });
   }
 
   function moveSelection(delta: number): void {
@@ -194,9 +224,13 @@
     }));
   }
 
-  function advanceFrom(order: { id: string; status: AnswerStatus }[], fromId: string): void {
+  function advanceFrom(
+    order: { id: string; status: AnswerStatus }[],
+    fromId: string,
+    heldFocus = false,
+  ): void {
     const nextId = nextOpenId(order, fromId);
-    if (nextId !== null) selectItemById(nextId);
+    if (nextId !== null) selectItemById(nextId, heldFocus);
   }
 
   async function focusSearch(): Promise<void> {
@@ -258,6 +292,7 @@
     if (selectedItem.answer.kind !== "tags") return;
     if (!fineDraft && Object.keys(dimDraft).length === 0) return;
 
+    const heldFocus = isRegionControl(document.activeElement);
     busy = true;
     const cid = selectedItem.client_id;
     const order = snapshotOrder();
@@ -275,13 +310,14 @@
       const nextSkipped = new Set(localSkipped);
       nextSkipped.delete(cid);
       localSkipped = nextSkipped;
-      advanceFrom(order, cid);
+      advanceFrom(order, cid, heldFocus);
     }
   }
 
   async function submitBinary(val: string): Promise<void> {
     if (!selectedItem || !channel || !canRule || busy || !snapshot) return;
     if (selectedItem.answer.kind !== "binary") return;
+    const heldFocus = isRegionControl(document.activeElement);
     busy = true;
     const cid = selectedItem.client_id;
     const order = snapshotOrder();
@@ -297,19 +333,20 @@
       const nextSkipped = new Set(localSkipped);
       nextSkipped.delete(cid);
       localSkipped = nextSkipped;
-      advanceFrom(order, cid);
+      advanceFrom(order, cid, heldFocus);
     }
   }
 
   async function skipCurrent(): Promise<void> {
     if (!selectedItem || !canRule || busy) return;
+    const heldFocus = isRegionControl(document.activeElement);
     const item = selectedItem;
     const cid = item.client_id;
     const order = snapshotOrder();
     const nextSkipped = new Set(localSkipped);
     nextSkipped.add(cid);
     localSkipped = nextSkipped;
-    advanceFrom(order, cid);
+    advanceFrom(order, cid, heldFocus);
 
     if (channel && canRule && snapshot && !busy) {
       busy = true;
@@ -412,6 +449,8 @@
         return;
       }
       if (ev.key === "Enter") {
+        // A focused button, summary or link keeps its own Enter behaviour.
+        if (!enterSavesTags(target)) return;
         ev.preventDefault();
         void saveCurrentProse();
       }
@@ -442,10 +481,18 @@
       lastError = ch.lastError;
       conflictCount = ch.conflicts?.size ?? 0;
       if (ch.snapshot) {
+        const saved = ch.snapshot.answers;
         snapshot = ch.snapshot;
         const curList = ch.snapshot.items as BlindRulingItem[];
         if (!selectedId && curList.length > 0) {
           selectItemById(curList[0]!.client_id);
+        }
+        // The first live or offline report can bring saved answers the embedded packet lacked.
+        // Re-sync the shown draft from them once; never again, so typing is not overwritten.
+        if (isFirstSavedAnswerReport(savedAnswersLoaded, ch.status, true)) {
+          savedAnswersLoaded = true;
+          const shown = curList.find((it) => it.client_id === selectedId);
+          if (shown && hasSavedAnswer(saved, selectedId)) syncDraftFromItem(shown, saved);
         }
       }
     };
@@ -462,7 +509,7 @@
   });
 </script>
 
-<div class="wb-root" data-epistemic-mode="blind">
+<div class="wb-root" data-epistemic-mode="blind" bind:this={rootEl}>
   <header class="wb-topbar">
     <div class="wb-title-group">
       <h1 class="wb-title">{packetTitle ?? "Calibration Workbench"}</h1>
@@ -640,6 +687,7 @@
                 type="button"
                 class="wb-btn"
                 aria-pressed={fineDraft}
+                data-fine=""
                 disabled={!canRule || busy}
                 onclick={toggleFine}
               >

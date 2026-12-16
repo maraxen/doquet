@@ -44,8 +44,8 @@ Three optional `triage_meta` flags control behaviour. `adapter` is display and f
 
 These change only what the reader sees. None of them changes what is submitted.
 
-- `title` (packet): the page heading. Without it the page uses its default heading ("Calibration Workbench" on blind pages, "Triage & Audit Workbench" on triage pages). Blind pages show the title as written, so it must not give away a prior judgement.
-- `labels` (on an answer): raw value to button text. The submitted value is always the raw one. Without a label, the button shows the raw id with underscores as spaces and a capital first letter. A binary answer of exactly `present` and `absent` keeps its built-in wording ("Yes, defect present", "No, absent").
+- `title` (packet): the page heading. Without it the page uses its default heading ("Calibration Workbench" on blind pages, "Triage & Audit Workbench" on triage pages). Blind pages show `title` and `labels` as written, so neither may give away a prior judgement.
+- `labels` (on an answer): raw value to button text. The submitted value is always the raw one. Without a label, the button shows the raw id with underscores as spaces and a capital first letter. A binary answer of exactly `present` and `absent` keeps its built-in wording ("Yes, defect present", "No, absent"). `labels` has no effect on tags and conflict_choice answers.
 - `sheet_items` and `sheet_only` (on the packet): listed under the queue as text, never ruled on the page.
 - `swipe` and `irreversible` (on an answer) are reserved. The schema accepts them, but they have no effect yet.
 
@@ -107,6 +107,14 @@ Python:
 - The page is split into separate areas, and the filters can be folded away.
 - Sheet-only items are listed under the queue.
 - The offline triage page offers a `labels.json` download.
+- "Skip" and "Can't tell (skip)" now read "Decide later".
+- Binary answers other than `present` and `absent` show their own value or label, not "Yes, defect present".
+- Fixed: Enter on a focused button, summary or link saved the ruling instead of using that control.
+- Fixed: a saved answer was not shown after the page was reopened.
+- Fixed: focus stayed on the previous item's button after moving to another item, so Enter acted on the wrong item.
+- Fixed: re-ruling restores the saved quote, reviewed and candidate text and the chosen figure.
+- Fixed: items ruled in a batch stayed under Decide later; preview items no longer count in "N to rule".
+- Fixed: the title was dropped on the local-server blind page.
 - Fixed: a half-written note could be saved on a different item after a search or filter change.
 - Fixed: shift-click range selection after a ruling.
 

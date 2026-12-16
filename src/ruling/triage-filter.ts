@@ -43,6 +43,20 @@ export function getTriageAnswerStatus(
   return item.answer_status ?? "unruled";
 }
 
+/**
+ * How many items are waiting to be ruled. Preview items are shown but cannot be ruled, so they
+ * never count.
+ */
+export function countToRule(
+  items: readonly TriageRulingItem[],
+  answers: Record<string, SavedAnswerEntry>,
+  localSkipped: ReadonlySet<string>,
+): number {
+  return items.filter(
+    (it) => it.answer.kind !== "preview" && getTriageAnswerStatus(it, answers, localSkipped) === "unruled",
+  ).length;
+}
+
 export function getTriageDeck(item: TriageRulingItem): string {
   if (item.facets?.deck) return item.facets.deck;
   const ctx = item.show.context ?? "";

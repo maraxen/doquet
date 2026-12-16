@@ -102,7 +102,10 @@ function sanitizeSnapshotForMode(
     return {
       ...snap,
       items: safePacket.items,
-      packet: safePacket,
+      packet: {
+        ...safePacket,
+        ...(typeof snap.packet?.title === "string" ? { title: snap.packet.title } : {}),
+      },
       waivers: undefined,
     };
   }

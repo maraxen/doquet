@@ -1,12 +1,19 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { createRulingChannelForRuntime } from "../channel-factory";
-  import { savedEntryIsFine } from "../draft-state";
+  import {
+    hasSavedAnswer,
+    isFirstSavedAnswerReport,
+    restoredDrafts,
+    savedEntryIsFine,
+  } from "../draft-state";
+  import { enterSavesTags, isRegionControl } from "../enter-key";
   import { canDownloadLabels } from "../labels-download";
-  import { groupQueue, needsSelectionSync, nextOpenId, rangeIds } from "../queue-groups";
+  import { groupQueue, needsSelectionSync, nextOpenId, rangeIds, withoutIds } from "../queue-groups";
   import { severityForKey } from "../severity-keys";
   import {
     collectTriageFacetOptions,
+    countToRule,
     filterTriageItems,
     formatSeriesAssertionSummary,
     getFreshnessBadgeLabel,
@@ -125,7 +132,11 @@
 
   let searchInputEl = $state<HTMLInputElement | null>(null);
   let rewriteTextareaEl = $state<HTMLTextAreaElement | null>(null);
+  let rootEl = $state<HTMLElement | null>(null);
   let filtersOpen = $state(false);
+  // Whether the saved answers have been loaded into the form; set once, by the first live or
+  // offline snapshot, so later snapshots never overwrite what is being typed.
+  let savedAnswersLoaded = false;
 
   const items = $derived<TriageRulingItem[]>(
     snapshot ? (snapshot.items as TriageRulingItem[]) : [],
@@ -157,9 +168,7 @@
     ].filter(Boolean).length,
   );
 
-  const openCount = $derived(
-    items.filter((it) => getTriageAnswerStatus(it, answers, localSkipped) === "unruled").length,
-  );
+  const openCount = $derived(countToRule(items, answers, localSkipped));
 
   const filteredItems = $derived(
     filterTriageItems(
@@ -271,10 +280,18 @@
           : "";
       noteDraft = "";
     }
-    quoteDraft = String(item.show.quote ?? meta?.quote ?? "");
-    reviewedDraft = String(item.show.reviewed ?? meta?.reviewed ?? "");
-    candidateDraft = String(item.show.candidate ?? meta?.candidate ?? "");
-    if (item.answer.kind === "approve" && item.answer.candidates?.length) {
+    // Defaults first, then whatever the saved answer holds overrides them, so a re-ruling keeps
+    // the text and figure it was saved with.
+    const restored = restoredDrafts(
+      saved,
+      "candidates" in item.answer ? item.answer.candidates : undefined,
+    );
+    quoteDraft = restored.quote ?? String(item.show.quote ?? meta?.quote ?? "");
+    reviewedDraft = restored.reviewed ?? String(item.show.reviewed ?? meta?.reviewed ?? "");
+    candidateDraft = restored.candidate ?? String(item.show.candidate ?? meta?.candidate ?? "");
+    if (restored.figureId !== undefined) {
+      selectedFigureId = restored.figureId;
+    } else if (item.answer.kind === "approve" && item.answer.candidates?.length) {
       selectedFigureId = item.answer.candidates[0]!.figure_id;
     } else {
       selectedFigureId = "";
@@ -289,10 +306,28 @@
     return "";
   }
 
-  function selectItemById(id: string): void {
+  /**
+   * Select an item and sync its drafts. When the selection moves while a button, summary or link
+   * in the queue or This item had focus, focus follows to the queue row of the new item, so Enter
+   * does not act on the previous item's control. `heldFocus` carries that state from before a save
+   * that disabled the control. Focus in a text field or a filter is never moved.
+   */
+  function selectItemById(id: string, heldFocus = false): void {
+    const moved = id !== selectedId;
+    const active = document.activeElement;
+    const onNothing = active === null || active === document.body;
+    const refocus = moved && (isRegionControl(active) || (heldFocus && onNothing));
     selectedId = id;
     const item = items.find((it) => getTriageItemId(it) === id) ?? null;
     syncDraftFromItem(item);
+    if (refocus) void focusSelectedRow();
+  }
+
+  async function focusSelectedRow(): Promise<void> {
+    await tick();
+    rootEl
+      ?.querySelector<HTMLElement>(".wb-queue-item-btn[aria-current='true']")
+      ?.focus({ preventScroll: true });
   }
 
   function moveSelection(delta: number): void {
@@ -310,9 +345,13 @@
     }));
   }
 
-  function advanceFrom(order: { id: string; status: AnswerStatus }[], fromId: string): void {
+  function advanceFrom(
+    order: { id: string; status: AnswerStatus }[],
+    fromId: string,
+    heldFocus = false,
+  ): void {
     const nextId = nextOpenId(order, fromId);
-    if (nextId !== null) selectItemById(nextId);
+    if (nextId !== null) selectItemById(nextId, heldFocus);
   }
 
   async function focusSearch(): Promise<void> {
@@ -397,6 +436,8 @@
     rewriteVal?: string | null,
   ): Promise<void> {
     if (!selectedItem || !channel || !canRule || busy || !snapshot) return;
+    // Read before busy disables the control that holds focus.
+    const heldFocus = isRegionControl(document.activeElement);
     busy = true;
     const cid = getTriageItemId(selectedItem);
     const order = snapshotOrder();
@@ -416,7 +457,7 @@
       const nextBatch = new Set(batchSelected);
       nextBatch.delete(cid);
       batchSelected = nextBatch;
-      advanceFrom(order, cid);
+      advanceFrom(order, cid, heldFocus);
     }
   }
 
@@ -458,6 +499,8 @@
     busy = false;
     if (res.ok) {
       batchSelected = new Set();
+      // Ruled items leave the Decide later set, if they were deferred before.
+      localSkipped = withoutIds(localSkipped, ids);
     }
   }
 
@@ -477,13 +520,14 @@
 
   async function skipCurrent(): Promise<void> {
     if (!selectedItem || !canRule || busy) return;
+    const heldFocus = isRegionControl(document.activeElement);
     const item = selectedItem;
     const cid = getTriageItemId(item);
     const order = snapshotOrder();
     const nextSkipped = new Set(localSkipped);
     nextSkipped.add(cid);
     localSkipped = nextSkipped;
-    advanceFrom(order, cid);
+    advanceFrom(order, cid, heldFocus);
 
     if (channel && canRule && snapshot && !busy) {
       busy = true;
@@ -595,6 +639,8 @@
         return;
       }
       if (ev.key === "Enter") {
+        // A focused button, summary or link keeps its own Enter behaviour.
+        if (!enterSavesTags(target)) return;
         ev.preventDefault();
         void saveCurrentTags();
       }
@@ -625,10 +671,18 @@
       lastError = ch.lastError;
       conflictCount = ch.conflicts?.size ?? 0;
       if (ch.snapshot) {
+        const saved = ch.snapshot.answers;
         snapshot = ch.snapshot;
         const curList = ch.snapshot.items as TriageRulingItem[];
         if (!selectedId && curList.length > 0) {
           selectItemById(getTriageItemId(curList[0]!));
+        }
+        // The first live or offline report can bring saved answers the embedded packet lacked.
+        // Re-sync the shown draft from them once; never again, so typing is not overwritten.
+        if (isFirstSavedAnswerReport(savedAnswersLoaded, ch.status, true)) {
+          savedAnswersLoaded = true;
+          const shown = curList.find((it) => getTriageItemId(it) === selectedId);
+          if (shown && hasSavedAnswer(saved, selectedId)) syncDraftFromItem(shown, saved);
         }
       }
     };
@@ -645,7 +699,7 @@
   });
 </script>
 
-<div class="wb-root" data-epistemic-mode="triage">
+<div class="wb-root" data-epistemic-mode="triage" bind:this={rootEl}>
   <header class="wb-topbar">
     <div class="wb-title-group">
       <h1 class="wb-title">{packetTitle ?? "Triage & Audit Workbench"}</h1>
@@ -1061,6 +1115,7 @@
                 type="button"
                 class="wb-btn"
                 aria-pressed={fineDraft}
+                data-fine=""
                 disabled={!canRule || busy}
                 onclick={toggleFine}
               >

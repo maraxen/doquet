@@ -700,6 +700,61 @@ test("M-4: local channel stores skipped on the saved entry", async () => {
   expect(ch.snapshot?.answers[cid]?.ruling_id).toBe("r1");
 });
 
+// ---- I3: the local blind snapshot keeps the packet title -----------------------------
+
+function localTitleChannel(packetExtra: Record<string, unknown>) {
+  const fakeFetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/session"))
+      return new Response(JSON.stringify({ ok: true, epistemic_mode: "blind", read_only: false }), { status: 200 });
+    if (url.endsWith("/packet"))
+      return new Response(
+        JSON.stringify({
+          packet_v: 2,
+          packet_id: "pkt-chan-1",
+          epistemic_mode: "blind",
+          read_only: false,
+          total_open_count: 1,
+          remaining_count: 0,
+          items: makePacket("blind").items,
+          revs: {},
+          answers: {},
+          ...packetExtra,
+        }),
+        { status: 200 },
+      );
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+  class FakeEs implements LocalEventSource {
+    onerror: ((ev: unknown) => void) | null = null;
+    addEventListener() {}
+    close() {}
+  }
+  return createLocalRulingChannel({
+    expectedMode: "blind",
+    fetchImpl: fakeFetch,
+    EventSourceImpl: FakeEs,
+    locationObj: { origin: "http://127.0.0.1:4123", pathname: "/", search: "", hash: "#mrx_token=t" },
+    historyObj: { replaceState() {} },
+    storageObj: { getItem: () => null, setItem() {} },
+  });
+}
+
+test("I3: LocalRulingChannel passes the packet title through on a blind snapshot", async () => {
+  const ch = localTitleChannel({ packet: { title: "My title" } });
+  await new Promise((r) => setTimeout(r, 20));
+  expect(ch.snapshot?.packet?.title).toBe("My title");
+  ch.destroy();
+});
+
+test("I3: a blind snapshot without a title gets no title key", async () => {
+  const ch = localTitleChannel({ packet: {} });
+  await new Promise((r) => setTimeout(r, 20));
+  expect(ch.snapshot?.packet).toBeDefined();
+  expect("title" in (ch.snapshot?.packet ?? {})).toBe(false);
+  ch.destroy();
+});
+
 // ---- A4: the labels download is offered on the offline sheet only ---------
 
 test("A4: canDownloadLabels is true only for offline status with a downloadLabels method", () => {

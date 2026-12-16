@@ -87,3 +87,13 @@ export function rangeIds(
 export function needsSelectionSync(shownId: string | null, selectedId: string): boolean {
   return shownId !== null && shownId !== selectedId;
 }
+
+/** A copy of `ids` without the given ids. A batch save ruled them, so they leave the deferred set. */
+export function withoutIds(ids: ReadonlySet<string>, drop: readonly string[]): Set<string> {
+  const dropped = new Set(drop);
+  const out = new Set<string>();
+  for (const id of ids) {
+    if (!dropped.has(id)) out.add(id);
+  }
+  return out;
+}

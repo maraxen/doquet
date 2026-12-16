@@ -32,7 +32,7 @@
           <tr><td><kbd>1</kbd>..<kbd>9</kbd></td><td>Cycle rubric dimension (unset → clear → mild → unset)</td></tr>
           <tr><td><kbd>c</kbd> / <kbd>m</kbd></td><td>Set focused dimension to clear / mild</td></tr>
           <tr><td><kbd>y</kbd> / <kbd>n</kbd> / <kbd>s</kbd></td><td>Present / absent / Decide later [s]</td></tr>
-          <tr><td><kbd>r</kbd></td><td>Focus rewrite / note editor (<kbd>Esc</kbd> returns to queue)</td></tr>
+          <tr><td><kbd>r</kbd></td><td>Focus the rewrite box (<kbd>Esc</kbd> returns to queue)</td></tr>
           <tr><td><kbd>Enter</kbd> / <kbd>⌘Enter</kbd></td><td>Save answer and advance to next open item</td></tr>
           {#if mode === "triage"}
             <tr><td><kbd>x</kbd></td><td>Toggle item in batch selection</td></tr>
