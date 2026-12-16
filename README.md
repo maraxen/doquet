@@ -15,11 +15,11 @@ Fonts live in `public/assets/fonts/` (OFL, see `OFL.txt`). Fixtures for the test
 
 JavaScript:
 
-    bun add git+https://github.com/maraxen/doquet.git#v0.1.0
+    bun add git+https://github.com/maraxen/doquet.git#v0.1.1
 
 Python:
 
-    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.1.0#subdirectory=python"
+    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.1.1#subdirectory=python"
 
 ## Packet contract
 
@@ -39,6 +39,27 @@ Three optional `triage_meta` flags control behaviour. `adapter` is display and f
 - `batch_kind`: `"promote_relayed"`, `"ack"` or `"classify"`. Without it the item cannot be batched. `promote_relayed` allows an ack, or a relayed item with exactly one candidate; `ack` allows an ack; `classify` allows a classify answer.
 - `needs_quote`: show the verbatim-quote control.
 - `flow_lock`: show the lock controls (quote, reviewed, candidate).
+
+### Optional display fields
+
+These change only what the reader sees. None of them changes what is submitted.
+
+- `title` (packet): the page heading. Without it the page uses its default heading ("Calibration Workbench" on blind pages, "Triage & Audit Workbench" on triage pages). Blind pages show the title as written, so it must not give away a prior judgement.
+- `labels` (on an answer): raw value to button text. The submitted value is always the raw one. Without a label, the button shows the raw id with underscores as spaces and a capital first letter. A binary answer of exactly `present` and `absent` keeps its built-in wording ("Yes, defect present", "No, absent").
+- `sheet_items` and `sheet_only` (on the packet): listed under the queue as text, never ruled on the page.
+- `swipe` and `irreversible` (on an answer) are reserved. The schema accepts them, but they have no effect yet.
+
+An ack answer with one label and one unlabelled action:
+
+```json
+{
+  "kind": "ack",
+  "actions": ["ack", "promote_to_spec"],
+  "labels": { "ack": "Seen, no action" }
+}
+```
+
+The first button reads "Seen, no action". The second reads "Promote to spec", from its raw id.
 
 ## Python API
 
@@ -64,6 +85,8 @@ Run each file once; do not run a whole suite at once.
 
     bun install
     bun test tests/ruling-channels.test.ts
+    bun test tests/ruling-choices.test.ts
+    bun test tests/ruling-queue-groups.test.ts
     bun test tests/ruling-triage-ui.test.ts
     bun test tests/ruling-blind-isolation.test.ts
     bun test tests/shell-build.test.ts
@@ -73,3 +96,20 @@ Run each file once; do not run a whole suite at once.
 Python:
 
     cd python && .venv/bin/python -m pytest tests/test_shell.py -q -p no:cacheprovider
+
+## Changes
+
+### 0.1.1
+
+- The chosen verdict shows in the queue and on the answer buttons.
+- Button text is readable. `labels` sets it per answer, and a raw id with no label is humanised.
+- The queue is grouped into To rule, Decide later and Done.
+- The page is split into separate areas, and the filters can be folded away.
+- Sheet-only items are listed under the queue.
+- The offline triage page offers a `labels.json` download.
+- Fixed: a half-written note could be saved on a different item after a search or filter change.
+- Fixed: shift-click range selection after a ruling.
+
+### 0.1.0
+
+- First release.
