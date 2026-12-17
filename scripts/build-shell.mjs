@@ -65,9 +65,10 @@ function buildSite(tmp, out) {
   replaceDir(dist, join(out, "site"));
 }
 
-// The standalone page embeds IBM Plex as base64 woff2, so it carries the font licence notice itself.
+// The standalone page embeds Roboto Flex and IBM Plex Mono as base64 woff2, so it carries the font licence notice itself.
 const OFL_NOTICE =
-  "<!-- Embedded fonts: IBM Plex (Sans, Sans Condensed, Mono), Copyright 2017 IBM Corp. All rights reserved.\n" +
+  "<!-- Embedded fonts: Roboto Flex, Copyright 2017 The Roboto Flex Project Authors (https://github.com/googlefonts/roboto-flex);\n" +
+  "     IBM Plex Mono, Copyright 2017 IBM Corp. All rights reserved.\n" +
   "     Licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org);\n" +
   "     full text in OFL.txt in the doquet source repository. -->";
 

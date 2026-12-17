@@ -80,6 +80,15 @@ describe("standalone target", () => {
     expect(count(html, PLACEHOLDER)).toBe(1);
     expect(readdirSync(join(out, "standalone"))).toEqual(["ruling.html"]);
   });
+
+  test("the font licence notice names Roboto Flex and IBM Plex Mono, and no removed Plex Sans", () => {
+    const html = read();
+    expect(html).toContain(
+      "Roboto Flex, Copyright 2017 The Roboto Flex Project Authors (https://github.com/googlefonts/roboto-flex)",
+    );
+    expect(html).toContain("IBM Plex Mono, Copyright 2017 IBM Corp. All rights reserved.");
+    expect(html).not.toContain("IBM Plex Sans");
+  });
 });
 
 test("no built file references Google Fonts", () => {

@@ -111,13 +111,14 @@ function lookup(theme: Map<string, string>, name: string): string {
   return ref ? lookup(theme, ref[1]) : v;
 }
 
-// Every colour literal in a value, in order: hex (3 or 6 digits) or rgb()/rgba().
+// Every colour literal in a value, in order: hex (3, 6 or 8 digits) or rgb()/rgba().
 function colorsIn(value: string): RGBA[] {
   const out: RGBA[] = [];
-  for (const m of value.matchAll(/#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b|rgba?\(([^)]*)\)/g)) {
+  for (const m of value.matchAll(/#([0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b|rgba?\(([^)]*)\)/g)) {
     if (m[1]) {
       const h = m[1].length === 3 ? [...m[1]].map((c) => c + c).join("") : m[1];
-      out.push([parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), 1]);
+      const alpha = h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1;
+      out.push([parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), alpha]);
     } else {
       const p = m[2].split(",").map((s) => parseFloat(s));
       out.push([p[0], p[1], p[2], p.length > 3 ? p[3] : 1]);
@@ -146,11 +147,18 @@ function contrast(a: RGB, b: RGB): number {
 
 // Contrast of fg on bg in one theme. An rgba background is composited over the
 // theme's surface; a gradient background is checked at each of its stops.
+// Throws if the surface, the background or the foreground parses to zero colours,
+// so a value the parser does not understand fails loudly instead of passing empty.
 function pairRatios(theme: Map<string, string>, fgName: string, bgName: string): number[] {
-  const surfaceColour = colorsIn(lookup(theme, "--surface"))[0];
+  const label = `${fgName} on ${bgName}`;
+  const surfaceColours = colorsIn(lookup(theme, "--surface"));
+  if (surfaceColours.length === 0) throw new Error(`${label}: --surface parsed to zero colours`);
+  const surfaceColour = surfaceColours[0];
   const surface: RGB = [surfaceColour[0], surfaceColour[1], surfaceColour[2]];
   const bgs = colorsIn(lookup(theme, bgName)).map((c) => over(c, surface));
+  if (bgs.length === 0) throw new Error(`${label}: ${bgName} parsed to zero colours`);
   const fgs = colorsIn(lookup(theme, fgName));
+  if (fgs.length === 0) throw new Error(`${label}: ${fgName} parsed to zero colours`);
   const ratios: number[] = [];
   for (const bg of bgs) {
     for (const fg of fgs) ratios.push(contrast(over(fg, bg), bg));
@@ -244,6 +252,11 @@ describe("tokens.css", () => {
     const reduced = declarations(roots[1][1]);
     expect(reduced.get("--motion-fast")).toBe("0ms");
     expect(reduced.get("--motion-settle")).toBe("0ms");
+    // The flattened blocks() view drops the @media wrapper, so check the source itself:
+    // the 0ms values must sit inside the prefers-reduced-motion media query.
+    expect(tokens).toMatch(
+      /@media \(prefers-reduced-motion: reduce\)\s*\{\s*:root\s*\{[^}]*--motion-fast:\s*0ms[^}]*--motion-settle:\s*0ms/,
+    );
   });
 });
 
@@ -259,7 +272,22 @@ describe("text contrast, each theme, at least 4.5:1", () => {
   for (const k of ["keep", "neutral", "drop"]) pairs.push([`--on-verdict-${k}`, `--verdict-${k}`]);
   pairs.push(["--on-verdict-primary", "--gradient-primary"]);
 
+  test("the helpers do what they claim (white on black, half-white over black)", () => {
+    expect(contrast([255, 255, 255], [0, 0, 0])).toBeCloseTo(21, 5);
+    expect(over([255, 255, 255, 0.5], [0, 0, 0])).toEqual([127.5, 127.5, 127.5]);
+    expect(colorsIn("#ffffffff")[0][3]).toBeCloseTo(1, 5);
+    expect(colorsIn("#00000080")[0][3]).toBeCloseTo(128 / 255, 5);
+  });
+
   for (const [label, theme] of Object.entries(themes)) {
+    test(`${label}: every pair yields at least one ratio, and the gradient yields three stops`, () => {
+      const empty = pairs
+        .filter(([fg, bg]) => pairRatios(theme, fg, bg).length === 0)
+        .map(([fg, bg]) => `${fg} on ${bg}`);
+      expect(empty).toEqual([]);
+      expect(pairRatios(theme, "--on-verdict-primary", "--gradient-primary").length).toBe(3);
+    });
+
     test(`${label}: every pair reaches 4.5:1`, () => {
       const failing: string[] = [];
       for (const [fg, bg] of pairs) {
