@@ -17,7 +17,7 @@ main:has(.wb-root) {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3) var(--space-5);
-  padding: var(--space-3) 14px;
+  padding: var(--space-3) var(--space-4);
   background: var(--surface);
   border: 1px solid var(--rule);
   border-radius: var(--radius-m);
@@ -65,7 +65,7 @@ main:has(.wb-root) {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  padding: 3px 9px;
+  padding: var(--space-0) var(--space-2);
   border-radius: var(--radius-pill);
   border: 1px solid var(--rule-strong);
   font-size: var(--text-xs);
@@ -278,7 +278,7 @@ main:has(.wb-root) {
   min-height: 44px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-0-5);
   padding: var(--space-3) var(--space-4);
   text-align: left;
   background: transparent;
@@ -392,7 +392,7 @@ main:has(.wb-root) {
 .wb-btn,
 .wb-btn-sm {
   min-height: 44px;
-  padding: var(--space-2) 14px;
+  padding: var(--space-2) var(--space-4);
   border-radius: var(--radius-s);
   border: 1px solid var(--rule-strong);
   background: var(--bg);
@@ -479,7 +479,7 @@ main:has(.wb-root) {
 
 .wb-seg-group {
   display: inline-flex;
-  gap: 4px;
+  gap: var(--space-0-5);
 }
 
 .wb-seg-btn {
@@ -557,13 +557,13 @@ main:has(.wb-root) {
 }
 
 .wb-diff-del {
-  background: color-mix(in srgb, var(--bad) 20%, transparent);
+  background: var(--tint-bad);
   color: var(--bad);
   text-decoration: line-through;
 }
 
 .wb-diff-ins {
-  background: color-mix(in srgb, var(--ok) 20%, transparent);
+  background: var(--tint-ok);
   color: var(--ok);
   text-decoration: none;
 }
@@ -629,7 +629,7 @@ main:has(.wb-root) {
 .wb-checkbox-cell {
   display: flex;
   align-items: center;
-  padding: 0 4px 0 var(--space-3);
+  padding: 0 var(--space-0-5) 0 var(--space-3);
 }
 
 .wb-checkbox-cell input {
@@ -718,7 +718,7 @@ main:has(.wb-root) {
 kbd {
   font-family: var(--mono);
   font-size: var(--text-xs);
-  padding: 1px 5px;
+  padding: 1px var(--space-0-5);
   border: 1px solid var(--rule-strong);
   border-radius: var(--radius-xs);
   background: var(--bg);

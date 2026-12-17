@@ -1,35 +1,13 @@
-/* Self-hosted IBM Plex latin woff2 subsets (OFL-1.1). See ../../public/assets/fonts/manifest.json and OFL.txt. */
+/* Self-hosted latin woff2 subsets: Roboto Flex (variable, OFL-1.1) and IBM Plex Mono (OFL-1.1).
+ * See ../../public/assets/fonts/manifest.json and OFL.txt. */
 
 @font-face {
-  font-family: "IBM Plex Sans";
+  font-family: "Roboto Flex";
   font-style: normal;
-  font-weight: 400;
+  font-weight: 100 1000;
+  font-stretch: 25% 151%;
   font-display: swap;
-  src: url("/assets/fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2");
-}
-
-@font-face {
-  font-family: "IBM Plex Sans";
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url("/assets/fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2");
-}
-
-@font-face {
-  font-family: "IBM Plex Sans";
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url("/assets/fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2");
-}
-
-@font-face {
-  font-family: "IBM Plex Sans Condensed";
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url("/assets/fonts/ibm-plex-sans-condensed-latin-600-normal.woff2") format("woff2");
+  src: url("/assets/fonts/roboto-flex-latin-standard-normal.woff2") format("woff2");
 }
 
 @font-face {
