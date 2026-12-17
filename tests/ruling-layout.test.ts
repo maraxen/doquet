@@ -433,6 +433,10 @@ test("the toolbar tabs fit a narrow screen: nowrap, tight padding, count as a co
   const count = rule(".rl-tabbar-toolbar .rl-tab-count");
   expect(count).toMatch(/position:\s*absolute/);
   expect(count).toMatch(/top:\s*calc\(var\(--space-0-5\) \* -1\)/);
+  expect(count).toMatch(/background:\s*var\(--surface-high\);\s*color:\s*var\(--fg\);\s*border:\s*1px solid var\(--surface\)/);
+  expect(rule('.rl-tabbar-toolbar .rl-tab[aria-pressed="true"] .rl-tab-count')).toMatch(
+    /background:\s*var\(--accent-human\);\s*color:\s*var\(--on-accent-human\)/,
+  );
   expect(rule(".rl-search-btn")).toMatch(/min-width:\s*48px/);
   expect(rule(".rl-toolbar")).toMatch(/left:\s*var\(--space-4\);[^}]*right:\s*var\(--space-4\)/);
 });

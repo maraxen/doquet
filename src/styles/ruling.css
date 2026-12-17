@@ -849,6 +849,15 @@ kbd {
   min-width: var(--space-6);
   font-size: var(--text-2xs);
   line-height: 1.4;
+  /* Opaque in every state: the badge straddles the pill's edge, so it must read on the glass too. */
+  background: var(--surface-high);
+  color: var(--fg);
+  border: 1px solid var(--surface);
+}
+
+.rl-tabbar-toolbar .rl-tab[aria-pressed="true"] .rl-tab-count {
+  background: var(--accent-human);
+  color: var(--on-accent-human);
 }
 
 .rl-tab:hover {
