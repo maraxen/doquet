@@ -15,11 +15,11 @@ Fonts live in `public/assets/fonts/` (OFL, see `OFL.txt`). Fixtures for the test
 
 JavaScript:
 
-    bun add git+https://github.com/maraxen/doquet.git#v0.1.1
+    bun add git+https://github.com/maraxen/doquet.git#v0.1.2
 
 Python:
 
-    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.1.1#subdirectory=python"
+    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.1.2#subdirectory=python"
 
 ## Packet contract
 
@@ -99,6 +99,19 @@ Python:
     cd python && .venv/bin/python -m pytest tests/test_shell.py -q -p no:cacheprovider
 
 ## Changes
+
+### 0.1.2
+
+- A new look in the praxia palette, in light and dark, with Roboto Flex in place of IBM Plex Sans. Every colour, radius, size and motion value is a token, and every text colour passes 4.5:1.
+- On a phone (under 1024 px wide) the page is a feed: a count headline, progress, and the items of one tab, with a floating toolbar for To rule, Later, Done and search. An item opens full screen with a back button.
+- On a wider screen: a floating rail with the tabs, search and page controls, the feed, and the open item.
+- The selected card shows its source and full text, with compact verdict buttons. The open item shows large verdict buttons. When an item's `answer.swipe.right` is set, that verdict is primary and leads in the brand gradient, unless it is irreversible.
+- Items that need more than one tap (tags, a rewrite, a quote, a repin) show Open instead of verdict buttons.
+- Active filters show as a count on the search button while the filters are closed.
+- Ruling an item under Later or Done moves to the next item in that tab.
+- Motion is off under `prefers-reduced-motion`. Touch targets are at least 44 px.
+- The standalone page inlines the variable font, so it is about 240 KB larger.
+- No packet, payload or wire change.
 
 ### 0.1.1
 
