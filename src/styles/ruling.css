@@ -7,7 +7,7 @@ main:has(.wb-root) {
 .wb-root {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-4);
   font-family: var(--body);
 }
 
@@ -207,27 +207,6 @@ main:has(.wb-root) {
   min-width: 180px;
 }
 
-.wb-split {
-  display: grid;
-  grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
-  gap: var(--space-5);
-  align-items: start;
-}
-
-@media (max-width: 1023px) {
-  .wb-split {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.wb-queue-pane,
-.wb-detail-pane {
-  background: var(--surface);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-m);
-  min-width: 0;
-}
-
 .wb-queue-head {
   display: flex;
   justify-content: space-between;
@@ -239,12 +218,7 @@ main:has(.wb-root) {
   color: var(--muted);
 }
 
-.wb-queue-groups {
-  max-height: 70vh;
-  overflow-y: auto;
-}
-
-.wb-queue-group-title {
+.wb-sheet-heading {
   margin: 0;
   padding: var(--space-2) var(--space-4);
   font-size: var(--text-2xs);
@@ -252,26 +226,9 @@ main:has(.wb-root) {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted);
-  background: var(--bg);
-  border-bottom: 1px solid var(--rule);
 }
 
-.wb-queue-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.wb-queue-row {
-  display: flex;
-  align-items: stretch;
-  border-bottom: 1px solid var(--rule);
-}
-
-.wb-queue-row:last-child {
-  border-bottom: none;
-}
-
+/* The select button of a feed card. The card, not the button, carries the shape and the rail. */
 .wb-queue-item-btn {
   flex: 1 1 auto;
   min-width: 0;
@@ -284,18 +241,9 @@ main:has(.wb-root) {
   background: transparent;
   color: var(--fg);
   border: none;
-  border-left: 3px solid transparent;
+  border-radius: inherit;
   cursor: pointer;
   font-family: var(--body);
-}
-
-.wb-queue-item-btn:hover {
-  background: var(--bg);
-}
-
-.wb-queue-item-btn[aria-current="true"] {
-  background: var(--bg);
-  border-left-color: var(--accent);
 }
 
 .wb-queue-row-meta {
@@ -348,6 +296,7 @@ main:has(.wb-root) {
 }
 
 .wb-detail-pane {
+  min-width: 0;
   padding: var(--space-5);
   display: flex;
   flex-direction: column;
@@ -551,7 +500,7 @@ main:has(.wb-root) {
 }
 
 .wb-diff-line {
-  margin: 4px 0 0;
+  margin: var(--space-0-5) 0 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -744,4 +693,371 @@ kbd {
 
 .wb-sheet-row:last-child {
   border-bottom: none;
+}
+
+/* ---- Shared ruling layout (RulingLayout, TabBar) -------------------------------------------
+ * Phone: a feed under floating bottom tabs. Desktop: a rail, a feed and the open item.
+ * Every colour, radius, size and duration is a token. */
+
+.rl-root {
+  min-width: 0;
+  font-family: var(--body);
+}
+
+.rl-wide {
+  display: grid;
+  grid-template-columns: 220px 380px minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.rl-narrow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.rl-feed {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.rl-narrow .rl-feed,
+.rl-narrow .rl-open {
+  /* Room for the floating toolbar, so it never covers the last card. */
+  padding-bottom: calc(var(--space-7) * 4 + env(safe-area-inset-bottom));
+}
+
+/* Headline and progress */
+
+.rl-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.rl-title-line {
+  margin: 0;
+  font-size: var(--text-s);
+  color: var(--muted);
+}
+
+.rl-headline {
+  margin: 0;
+  font-family: var(--display);
+  font-size: var(--text-display);
+  font-weight: var(--display-weight);
+  font-stretch: var(--display-stretch);
+  line-height: 1.05;
+  color: var(--fg);
+}
+
+.rl-progress {
+  height: var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--surface-high);
+  overflow: hidden;
+}
+
+.rl-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--gradient-primary);
+  transition: width var(--motion-settle) var(--ease-settle);
+}
+
+.rl-progress-text {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+/* The rail (desktop) */
+
+.rl-rail {
+  position: sticky;
+  top: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-float);
+}
+
+.rl-rail-title {
+  margin: 0;
+  font-size: var(--text-l);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.rl-rail-tools .wb-filters-body {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0;
+}
+
+.rl-rail-tools .wb-input.search {
+  flex: none;
+  min-width: 0;
+}
+
+.rl-rail-chrome,
+.rl-sheet-chrome {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+/* Tabs, shared by the rail and the toolbar */
+
+.rl-tabbar {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.rl-tabbar-rail {
+  flex-direction: column;
+}
+
+.rl-tabs {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.rl-tabbar-rail .rl-tabs {
+  flex-direction: column;
+}
+
+.rl-tabbar-toolbar .rl-tabs {
+  flex: 1 1 auto;
+}
+
+.rl-tab {
+  min-width: 44px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--body);
+  font-size: var(--text-m);
+  cursor: pointer;
+  transition:
+    background var(--motion-fast) var(--ease-settle),
+    color var(--motion-fast) var(--ease-settle);
+}
+
+.rl-tabbar-toolbar .rl-tabs .rl-tab {
+  flex: 1 1 0;
+  justify-content: center;
+}
+
+.rl-tab:hover {
+  background: var(--surface-high);
+}
+
+.rl-tab[aria-pressed="true"] {
+  background: var(--accent-human);
+  color: var(--on-accent-human);
+}
+
+.rl-tab-count {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+}
+
+.rl-search-btn {
+  justify-content: center;
+}
+
+.rl-tab:focus-visible,
+.rl-card-btn:focus-visible,
+.rl-back:focus-visible,
+.rl-sheet-close:focus-visible {
+  outline: var(--space-0) solid var(--accent);
+  outline-offset: calc(var(--space-0) * -1);
+}
+
+/* The floating toolbar (phone) */
+
+.rl-toolbar {
+  position: fixed;
+  left: var(--space-4);
+  right: var(--space-4);
+  bottom: calc(var(--space-5) + env(safe-area-inset-bottom));
+  z-index: 20;
+  padding: var(--space-1);
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-float);
+}
+
+/* The search sheet (phone) */
+
+.rl-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  padding: 0;
+  border: none;
+  background: var(--backdrop);
+  cursor: pointer;
+}
+
+.rl-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 31;
+  max-height: 85vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-5) calc(var(--space-5) + env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  box-shadow: var(--shadow-float);
+}
+
+.rl-sheet-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.rl-sheet-title {
+  margin: 0;
+  font-size: var(--text-l);
+  font-weight: 600;
+}
+
+.rl-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.rl-sheet-close,
+.rl-back {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface-high);
+  color: var(--fg);
+  font-family: var(--body);
+  font-size: var(--text-l);
+  cursor: pointer;
+}
+
+/* The feed */
+
+.rl-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.rl-card {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  transition:
+    background var(--motion-settle) var(--ease-settle),
+    box-shadow var(--motion-settle) var(--ease-settle);
+}
+
+.rl-card-a {
+  border-radius: var(--radius-l);
+}
+
+.rl-card-b {
+  border-radius: var(--radius-xl);
+}
+
+.rl-card-current {
+  background: var(--surface-high);
+  border-radius: var(--radius-2xl) var(--radius-2xl) var(--radius-2xl) var(--radius-s);
+  outline: 1px solid var(--accent-human);
+  box-shadow: var(--glow-human);
+}
+
+.rl-identity {
+  flex: none;
+  width: var(--space-0-5);
+  background: var(--identity);
+}
+
+.rl-card-action {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+
+.rl-card-btn {
+  min-width: 44px;
+}
+
+.rl-empty {
+  margin: 0;
+  padding: var(--space-5);
+  text-align: center;
+  color: var(--muted);
+  font-size: var(--text-m);
+}
+
+/* The open item */
+
+.rl-open {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.rl-open-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.rl-open-pos {
+  font-size: var(--text-s);
+  color: var(--muted);
+}
+
+.rl-detail {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-xl);
+}
+
+.rl-wide .rl-detail {
+  border-radius: var(--radius-2xl) var(--radius-2xl) var(--radius-2xl) var(--radius-s);
 }

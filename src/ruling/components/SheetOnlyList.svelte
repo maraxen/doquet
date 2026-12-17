@@ -16,7 +16,7 @@
 
 {#if count > 0}
   <section class="wb-sheet-only" aria-label="Items on the offline sheet">
-    <h2 class="wb-queue-group-title">{heading}</h2>
+    <h2 class="wb-sheet-heading">{heading}</h2>
     {#if items.length > 0}
       <ul class="wb-sheet-list">
         {#each items as item, i (i)}

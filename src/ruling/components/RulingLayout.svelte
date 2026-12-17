@@ -1,0 +1,244 @@
+<script lang="ts" generics="T extends { id: string }">
+  // The one layout both workbenches share: on a phone, a feed under floating bottom tabs; on a
+  // desktop, a rail, a feed and the open item. It owns no ruling logic and imports nothing from the
+  // triage or blind modules, so the blind page can use it without pulling triage code in.
+  import { onMount, tick, type Snippet } from "svelte";
+  import { browserMatchMedia, currentItemId, identityIndex, initialNarrow, watchNarrow } from "../layout";
+  import { TAB_ORDER, tabCounts, type QueueGroup, type QueueGroupKey } from "../queue-groups";
+  import TabBar from "./TabBar.svelte";
+
+  interface Props {
+    groups: QueueGroup<T>[];
+    activeTab: QueueGroupKey;
+    onTab: (key: QueueGroupKey) => void;
+    selectedId: string | null;
+    onSelect: (id: string) => void;
+    /** Narrow only: show the full-screen open item instead of the feed. Wide always shows the detail. */
+    open: boolean;
+    onBack: () => void;
+    title: string;
+    progress: { done: number; total: number };
+    /** Overrides the media-query detection; tests pass it. */
+    narrow?: boolean;
+    /** Blind pages: no identity rail and no source line. */
+    blind?: boolean;
+    /** The label an item's identity colour is taken from. Ignored when `blind`. */
+    sourceOf?: (item: T) => string | null;
+    /** The number in the "to rule" headline, when it differs from the tab's item count (previews cannot be ruled). */
+    toRuleCount?: number;
+    /** Whether the search and filters panel (wide) or sheet (narrow) is open. */
+    toolsOpen?: boolean;
+    row: Snippet<[T, { current: boolean }]>;
+    /** A control that sits beside a card's select button, never inside it (a checkbox, say). */
+    rowAction?: Snippet<[T]>;
+    detail: Snippet;
+    tools: Snippet;
+    chrome: Snippet;
+    banners?: Snippet;
+    /** Content under the active tab's cards, inside the feed. */
+    footer?: Snippet;
+  }
+
+  let {
+    groups,
+    activeTab,
+    onTab,
+    selectedId,
+    onSelect,
+    open,
+    onBack,
+    title,
+    progress,
+    narrow: narrowProp,
+    blind = false,
+    sourceOf,
+    toRuleCount,
+    toolsOpen = $bindable(false),
+    row,
+    rowAction,
+    detail,
+    tools,
+    chrome,
+    banners,
+    footer,
+  }: Props = $props();
+
+  let detected = $state(initialNarrow(browserMatchMedia()));
+  const isNarrow = $derived(narrowProp ?? detected);
+
+  onMount(() => {
+    if (narrowProp !== undefined) return;
+    detected = initialNarrow(browserMatchMedia());
+    return watchNarrow((v) => (detected = v));
+  });
+
+  const counts = $derived(tabCounts(groups));
+  const tabs = $derived(TAB_ORDER.map((t) => ({ key: t.key, tab: t.tab, count: counts[t.key] })));
+  const activeItems = $derived(groups.find((g) => g.key === activeTab)?.items ?? []);
+  const curId = $derived(currentItemId(activeItems, selectedId));
+  const curIndex = $derived(activeItems.findIndex((it) => it.id === curId));
+  const activeCount = $derived(counts[activeTab]);
+
+  const headline = $derived(
+    activeTab === "open"
+      ? `${toRuleCount ?? activeCount} to rule`
+      : activeTab === "later"
+        ? `${activeCount} for later`
+        : `${activeCount} done`,
+  );
+  const emptyLine = $derived(
+    activeTab === "open" ? "Nothing to rule." : activeTab === "later" ? "Nothing set aside." : "Nothing ruled yet.",
+  );
+  const percent = $derived(
+    progress.total > 0 ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : 0,
+  );
+
+  function toggleTools(): void {
+    toolsOpen = !toolsOpen;
+  }
+  function closeTools(): void {
+    toolsOpen = false;
+  }
+
+  let sheetEl = $state<HTMLElement | null>(null);
+  const sheetShown = $derived(isNarrow && toolsOpen);
+
+  // Focus the sheet when it opens (unless something inside already took focus) and give focus back
+  // to the control that opened it when it closes.
+  $effect(() => {
+    if (!sheetShown) return;
+    const previous = document.activeElement as HTMLElement | null;
+    void tick().then(() => {
+      if (sheetEl && !sheetEl.contains(document.activeElement)) sheetEl.focus();
+    });
+    return () => previous?.focus?.();
+  });
+
+  function onWindowKeydown(ev: KeyboardEvent): void {
+    if (sheetShown && ev.key === "Escape") {
+      ev.preventDefault();
+      closeTools();
+    }
+  }
+</script>
+
+<svelte:window onkeydown={onWindowKeydown} />
+
+{#snippet head()}
+  <header class="rl-head">
+    {#if isNarrow}
+      <p class="rl-title-line">{title}</p>
+    {/if}
+    <h1 class="rl-headline">{headline}</h1>
+    <div
+      class="rl-progress"
+      role="progressbar"
+      aria-label="Progress"
+      aria-valuemin="0"
+      aria-valuemax={progress.total}
+      aria-valuenow={progress.done}
+    >
+      <span class="rl-progress-fill" style:width={`${percent}%`}></span>
+    </div>
+    <p class="rl-progress-text">{progress.done} of {progress.total} done</p>
+  </header>
+{/snippet}
+
+{#snippet feedList()}
+  {#if activeItems.length === 0}
+    <p class="rl-empty">{emptyLine}</p>
+  {:else}
+    <div class="rl-list wb-queue-groups">
+      {#each activeItems as item, i (item.id)}
+        {@const isCurrent = item.id === curId}
+        <article class={`rl-card ${i % 2 === 0 ? "rl-card-a" : "rl-card-b"}`} class:rl-card-current={isCurrent}>
+          {#if !blind && sourceOf}
+            <span
+              class="rl-identity"
+              style:--identity={`var(--identity-${identityIndex(sourceOf(item) ?? "")})`}
+              aria-hidden="true"
+            ></span>
+          {/if}
+          {#if rowAction}
+            <div class="rl-card-action">{@render rowAction(item)}</div>
+          {/if}
+          <button
+            type="button"
+            class="rl-card-btn wb-queue-item-btn"
+            aria-current={isCurrent ? "true" : undefined}
+            onclick={() => onSelect(item.id)}
+          >
+            {@render row(item, { current: isCurrent })}
+          </button>
+        </article>
+      {/each}
+    </div>
+  {/if}
+  {@render footer?.()}
+{/snippet}
+
+{#if isNarrow}
+  <div class="rl-root rl-narrow">
+    {#if open}
+      <div class="rl-open">
+        <div class="rl-open-top">
+          <button type="button" class="rl-back" aria-label="Back to the feed" onclick={onBack}>
+            <span aria-hidden="true">&larr;</span>
+          </button>
+          <span class="rl-open-pos">{curIndex >= 0 ? curIndex + 1 : 0} of {activeCount}</span>
+        </div>
+        <div class="rl-detail">{@render detail()}</div>
+      </div>
+    {:else}
+      {@render head()}
+      {@render banners?.()}
+      <section class="rl-feed" aria-label="Queue">
+        {@render feedList()}
+      </section>
+    {/if}
+
+    <div class="rl-toolbar">
+      <TabBar {tabs} active={activeTab} {onTab} onSearch={toggleTools} variant="toolbar" />
+    </div>
+
+    {#if toolsOpen}
+      <button type="button" class="rl-backdrop" aria-label="Close search and filters" tabindex="-1" onclick={closeTools}></button>
+      <div
+        class="rl-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Search and filters"
+        tabindex="-1"
+        bind:this={sheetEl}
+      >
+        <div class="rl-sheet-top">
+          <h2 class="rl-sheet-title">Search and filters</h2>
+          <button type="button" class="rl-sheet-close" aria-label="Close" onclick={closeTools}>
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
+        <div class="rl-sheet-body">
+          {@render tools()}
+          <div class="rl-sheet-chrome">{@render chrome()}</div>
+        </div>
+      </div>
+    {/if}
+  </div>
+{:else}
+  <div class="rl-root rl-wide">
+    <aside class="rl-rail">
+      <p class="rl-rail-title">{title}</p>
+      <TabBar {tabs} active={activeTab} {onTab} onSearch={toggleTools} variant="rail" />
+      {#if toolsOpen}
+        <div class="rl-rail-tools">{@render tools()}</div>
+      {/if}
+      <div class="rl-rail-chrome">{@render chrome()}</div>
+    </aside>
+    <section class="rl-feed" aria-label="Queue">
+      {@render head()}
+      {@render banners?.()}
+      {@render feedList()}
+    </section>
+    <div class="rl-detail">{@render detail()}</div>
+  </div>
+{/if}
