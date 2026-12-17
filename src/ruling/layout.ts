@@ -45,6 +45,24 @@ export function currentItemId<T extends { id: string }>(
   return items.length > 0 ? items[0]!.id : null;
 }
 
+/**
+ * The id to move to after ruling or deferring `currentId` on a Later or Done tab: the next id in
+ * that tab's list, or the one before it when the current id is last. Null when there is no other
+ * id (or `currentId` is not in the list); the caller then stays on the current item.
+ */
+export function nextInTab(ids: string[], currentId: string): string | null {
+  const at = ids.indexOf(currentId);
+  if (at < 0 || ids.length < 2) return null;
+  return at + 1 < ids.length ? ids[at + 1]! : ids[at - 1]!;
+}
+
+/** Which of `count` focus stops to move to on Tab (or Shift+Tab); `at` is -1 when focus is outside. */
+export function cycleIndex(count: number, at: number, backwards: boolean): number {
+  if (count <= 0) return -1;
+  if (at < 0) return backwards ? count - 1 : 0;
+  return backwards ? (at - 1 + count) % count : (at + 1) % count;
+}
+
 /** A stable identity colour index (1..8) from a source label. */
 export function identityIndex(label: string): number {
   let h = 5381;

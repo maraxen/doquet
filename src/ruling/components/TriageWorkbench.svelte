@@ -10,7 +10,7 @@
   } from "../draft-state";
   import { enterSavesTags, isRegionControl } from "../enter-key";
   import { canDownloadLabels } from "../labels-download";
-  import { browserMatchMedia, initialNarrow, watchNarrow } from "../layout";
+  import { browserMatchMedia, initialNarrow, nextInTab, watchNarrow } from "../layout";
   import {
     groupQueue,
     needsSelectionSync,
@@ -420,7 +420,14 @@
     fromId: string,
     heldFocus = false,
   ): void {
-    const nextId = nextOpenId(order, fromId);
+    // On To rule, move to the next open item. On Later or Done, stay in that tab's list.
+    const nextId =
+      activeTab === "open"
+        ? nextOpenId(order, fromId)
+        : nextInTab(
+            order.filter((o) => o.status === (activeTab === "later" ? "skipped" : "ruled")).map((o) => o.id),
+            fromId,
+          );
     if (nextId !== null) selectItemById(nextId, heldFocus);
   }
 
@@ -792,6 +799,7 @@
     sourceOf={(entry) => entry.item.adapter}
     toRuleCount={openCount}
     bind:toolsOpen={filtersOpen}
+    {activeFilterCount}
   >
   {#snippet chrome()}
     <span class="wb-mode-badge triage">Triage Mode</span>
@@ -943,7 +951,7 @@
   {#snippet rowAction(entry)}
     {@const id = entry.id}
     {@const eligible = isBatchEligible(entry.item, answers)}
-    <div class="wb-checkbox-cell">
+    <label class="wb-checkbox-cell">
       <input
         type="checkbox"
         checked={batchSelected.has(id)}
@@ -952,7 +960,7 @@
         title={eligible ? "Select for batch action (x)" : "Batch disabled for conflicts or non-batchable items"}
         onclick={(e) => toggleBatchSelect(entry.item, (e as MouseEvent).shiftKey)}
       />
-    </div>
+    </label>
   {/snippet}
 
   {#snippet row(entry)}

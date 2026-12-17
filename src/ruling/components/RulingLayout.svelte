@@ -3,7 +3,14 @@
   // desktop, a rail, a feed and the open item. It owns no ruling logic and imports nothing from the
   // triage or blind modules, so the blind page can use it without pulling triage code in.
   import { onMount, tick, type Snippet } from "svelte";
-  import { browserMatchMedia, currentItemId, identityIndex, initialNarrow, watchNarrow } from "../layout";
+  import {
+    browserMatchMedia,
+    currentItemId,
+    cycleIndex,
+    identityIndex,
+    initialNarrow,
+    watchNarrow,
+  } from "../layout";
   import { TAB_ORDER, tabCounts, type QueueGroup, type QueueGroupKey } from "../queue-groups";
   import TabBar from "./TabBar.svelte";
 
@@ -28,6 +35,8 @@
     toRuleCount?: number;
     /** Whether the search and filters panel (wide) or sheet (narrow) is open. */
     toolsOpen?: boolean;
+    /** How many filters are set, shown on the search button while the tools are closed. */
+    activeFilterCount?: number;
     row: Snippet<[T, { current: boolean }]>;
     /** A control that sits beside a card's select button, never inside it (a checkbox, say). */
     rowAction?: Snippet<[T]>;
@@ -54,6 +63,7 @@
     sourceOf,
     toRuleCount,
     toolsOpen = $bindable(false),
+    activeFilterCount = 0,
     row,
     rowAction,
     detail,
@@ -107,17 +117,33 @@
   // to the control that opened it when it closes.
   $effect(() => {
     if (!sheetShown) return;
-    const previous = document.activeElement as HTMLElement | null;
     void tick().then(() => {
       if (sheetEl && !sheetEl.contains(document.activeElement)) sheetEl.focus();
     });
-    return () => previous?.focus?.();
+    // The search button is the control that opened the sheet (some browsers do not focus a
+    // button on click, so it is looked up rather than remembered).
+    return () => document.querySelector<HTMLElement>(".rl-toolbar .rl-search-btn")?.focus();
   });
 
+  const FOCUSABLE =
+    'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], summary, [tabindex]:not([tabindex="-1"])';
+
   function onWindowKeydown(ev: KeyboardEvent): void {
-    if (sheetShown && ev.key === "Escape") {
+    if (!sheetShown) return;
+    if (ev.key === "Escape") {
       ev.preventDefault();
       closeTools();
+    } else if (ev.key === "Tab" && sheetEl) {
+      // The sheet is modal: Tab and Shift+Tab cycle inside it.
+      const stops = [...sheetEl.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      if (stops.length === 0) {
+        ev.preventDefault();
+        sheetEl.focus();
+        return;
+      }
+      const at = stops.indexOf(document.activeElement as HTMLElement);
+      ev.preventDefault();
+      stops[cycleIndex(stops.length, at, ev.shiftKey)]!.focus();
     }
   }
 </script>
@@ -198,7 +224,7 @@
     {/if}
 
     <div class="rl-toolbar">
-      <TabBar {tabs} active={activeTab} {onTab} onSearch={toggleTools} variant="toolbar" />
+      <TabBar {tabs} active={activeTab} {onTab} onSearch={toggleTools} variant="toolbar" {activeFilterCount} {toolsOpen} />
     </div>
 
     {#if toolsOpen}
@@ -228,7 +254,7 @@
   <div class="rl-root rl-wide">
     <aside class="rl-rail">
       <p class="rl-rail-title">{title}</p>
-      <TabBar {tabs} active={activeTab} {onTab} onSearch={toggleTools} variant="rail" />
+      <TabBar {tabs} active={activeTab} {onTab} onSearch={toggleTools} variant="rail" {activeFilterCount} {toolsOpen} />
       {#if toolsOpen}
         <div class="rl-rail-tools">{@render tools()}</div>
       {/if}

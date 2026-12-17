@@ -5,7 +5,15 @@ import { plugin } from "bun";
 import { compile } from "svelte/compiler";
 import { createRawSnippet } from "svelte";
 import { render } from "svelte/server";
-import { currentItemId, identityIndex, initialNarrow, NARROW_QUERY } from "../src/ruling/layout";
+import { FORBIDDEN_SHOW_KEYS } from "../src/ruling/blind-filter";
+import {
+  currentItemId,
+  cycleIndex,
+  identityIndex,
+  initialNarrow,
+  NARROW_QUERY,
+  nextInTab,
+} from "../src/ruling/layout";
 import { groupQueue, TAB_ORDER, tabCounts } from "../src/ruling/queue-groups";
 import type { AnswerStatus, BlindRulingItem, TriageRulingItem, WorkbenchSnapshot } from "../src/ruling/types";
 
@@ -280,15 +288,11 @@ test("the sheet is a labelled modal dialog with a close button, and it closes on
 
 // --- 6. blind ----------------------------------------------------------------------------
 
+// The forbidden keys come from the blind filter itself, so the list cannot drift. "tag" is a common
+// word and is checked as a whole word below.
 const FORBIDDEN = [
-  "severity",
-  "quote",
-  "prediction",
-  "is_probe",
+  ...[...FORBIDDEN_SHOW_KEYS].filter((k) => k !== "tag"),
   "session_relayed",
-  "triage_meta",
-  "disagreement",
-  "pattern_cluster",
   "open in editor",
   "data-tag",
 ];
@@ -346,6 +350,98 @@ test("exactly the current card carries aria-current", async () => {
   expect(feed[0]).toContain('aria-current="true"');
   expect(feed[1]).not.toContain("aria-current");
   expect((html.match(/aria-current="true"/g) ?? []).length).toBe(1);
+});
+
+// --- fix round 1 -------------------------------------------------------------------------
+
+test("nextInTab: next id, else the one before, else null", () => {
+  expect(nextInTab(["a", "b", "c"], "a")).toBe("b");
+  expect(nextInTab(["a", "b", "c"], "b")).toBe("c");
+  expect(nextInTab(["a", "b", "c"], "c")).toBe("b");
+  expect(nextInTab(["a"], "a")).toBeNull();
+  expect(nextInTab([], "a")).toBeNull();
+  expect(nextInTab(["a", "b"], "zzz")).toBeNull();
+});
+
+test("cycleIndex wraps in both directions and enters from outside", () => {
+  expect(cycleIndex(3, 0, false)).toBe(1);
+  expect(cycleIndex(3, 2, false)).toBe(0);
+  expect(cycleIndex(3, 0, true)).toBe(2);
+  expect(cycleIndex(3, 1, true)).toBe(0);
+  expect(cycleIndex(3, -1, false)).toBe(0);
+  expect(cycleIndex(3, -1, true)).toBe(2);
+  expect(cycleIndex(0, -1, false)).toBe(-1);
+});
+
+async function renderLayoutWithFilters(narrow: boolean, activeFilterCount: number): Promise<string> {
+  const { default: RulingLayout } = await import("../src/ruling/components/RulingLayout.svelte");
+  const snip = (text: string) => createRawSnippet(() => ({ render: () => `<span>${text}</span>` }));
+  return render(RulingLayout as never, {
+    props: {
+      groups: [],
+      activeTab: "open",
+      onTab: () => {},
+      selectedId: null,
+      onSelect: () => {},
+      open: false,
+      onBack: () => {},
+      title: "T",
+      progress: { done: 0, total: 0 },
+      narrow,
+      activeFilterCount,
+      row: snip("row"),
+      detail: snip("detail"),
+      tools: snip("tools"),
+      chrome: snip("chrome"),
+    },
+  }).body;
+}
+
+test("active filters show on the search button while the tools are closed", async () => {
+  const phone = await renderLayoutWithFilters(true, 2);
+  expect(phone).toContain('aria-label="Search and filters (2 active)"');
+  expect(phone).toMatch(/<span class="rl-search-badge">2<\/span>/);
+  expect(phone).toContain("<svg");
+  const desktop = await renderLayoutWithFilters(false, 3);
+  expect(desktop).toContain("Search and filters (3 active)");
+  const none = await renderLayoutWithFilters(true, 0);
+  expect(none).not.toContain("rl-search-badge");
+  expect(none).toContain('aria-label="Search and filters"');
+});
+
+test("the active tab uses the accent, not the rose, and the search button the keep fill", () => {
+  const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
+  expect(css).toMatch(/\.rl-tab\[aria-pressed="true"\]\s*\{\s*background:\s*var\(--accent\);\s*color:\s*var\(--on-accent\);/);
+  expect(css).toMatch(/\.rl-search-btn\s*\{[^}]*background:\s*var\(--verdict-keep\);[^}]*color:\s*var\(--on-verdict-keep\)/);
+  expect(css).toMatch(/\.rl-search-btn\s*\{[^}]*min-width:\s*48px;[^}]*min-height:\s*48px/);
+  expect(css).not.toMatch(/\.wb-(topbar|open-count|filters(?!-body))/);
+});
+
+test("the toolbar tabs fit a narrow screen: nowrap, tight padding, count as a corner badge", () => {
+  const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
+  const rule = (sel: string) => {
+    const m = css.match(new RegExp(`${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`));
+    expect(m).not.toBeNull();
+    return m![1]!;
+  };
+  expect(rule(".rl-tab")).toMatch(/white-space:\s*nowrap/);
+  expect(rule(".rl-tab")).toMatch(/min-height:\s*44px/);
+  const tab = rule(".rl-tabbar-toolbar .rl-tabs .rl-tab");
+  expect(tab).toMatch(/padding:\s*var\(--space-2\);/);
+  expect(tab).toMatch(/flex:\s*1 1 0/);
+  expect(tab).toMatch(/min-width:\s*0/);
+  const count = rule(".rl-tabbar-toolbar .rl-tab-count");
+  expect(count).toMatch(/position:\s*absolute/);
+  expect(count).toMatch(/top:\s*calc\(var\(--space-0-5\) \* -1\)/);
+  expect(rule(".rl-search-btn")).toMatch(/min-width:\s*48px/);
+  expect(rule(".rl-toolbar")).toMatch(/left:\s*var\(--space-4\);[^}]*right:\s*var\(--space-4\)/);
+});
+
+test("the batch checkbox sits in a 44px label", () => {
+  const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
+  expect(css).toMatch(/\.wb-checkbox-cell\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px/);
+  const src = readFileSync(root + "/src/ruling/components/TriageWorkbench.svelte", "utf8");
+  expect(src).toContain('<label class="wb-checkbox-cell">');
 });
 
 test("RulingLayout and TabBar import nothing from triage, blind or the editor link", () => {

@@ -1022,10 +1022,11 @@ test("A3 fix 3: the warnings box renders when a source is stale", async () => {
   expect(html).toContain("wb-warnings");
 });
 
-test("A3 fix 4: the filters and Details summaries carry a disclosure marker that changes when open", () => {
+test("A3 fix 4: the Details summary carries a disclosure marker that changes when open", () => {
   const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
-  expect(css).toMatch(/\.wb-filters-summary::before,\s*\.wb-meta-details > summary::before\s*\{\s*content:\s*"▸"/);
-  expect(css).toMatch(/\.wb-filters\[open\] > \.wb-filters-summary::before,\s*\.wb-meta-details\[open\] > summary::before\s*\{\s*content:\s*"▾"/);
+  expect(css).toMatch(/\.wb-meta-details > summary::before\s*\{\s*content:\s*"▸"/);
+  expect(css).toMatch(/\.wb-meta-details\[open\] > summary::before\s*\{\s*content:\s*"▾"/);
+  expect(css).not.toContain(".wb-filters-summary");
 });
 
 test("A3 fix 5: ack, approve and classify rows end with a plain Decide later button", async () => {

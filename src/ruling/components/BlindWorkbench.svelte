@@ -17,7 +17,7 @@
   } from "../draft-state";
   import { enterSavesTags, isRegionControl } from "../enter-key";
   import { canDownloadLabels } from "../labels-download";
-  import { browserMatchMedia, initialNarrow, watchNarrow } from "../layout";
+  import { browserMatchMedia, initialNarrow, nextInTab, watchNarrow } from "../layout";
   import {
     groupQueue,
     needsSelectionSync,
@@ -282,7 +282,14 @@
     fromId: string,
     heldFocus = false,
   ): void {
-    const nextId = nextOpenId(order, fromId);
+    // On To rule, move to the next open item. On Later or Done, stay in that tab's list.
+    const nextId =
+      activeTab === "open"
+        ? nextOpenId(order, fromId)
+        : nextInTab(
+            order.filter((o) => o.status === (activeTab === "later" ? "skipped" : "ruled")).map((o) => o.id),
+            fromId,
+          );
     if (nextId !== null) selectItemById(nextId, heldFocus);
   }
 
@@ -584,6 +591,7 @@
     narrow={narrow}
     blind
     bind:toolsOpen={filtersOpen}
+    {activeFilterCount}
   >
   {#snippet chrome()}
     <span class="wb-mode-badge">Blind Calibration</span>
