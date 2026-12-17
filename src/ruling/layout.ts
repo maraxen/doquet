@@ -73,6 +73,13 @@ export function canRuleByKey(selectedId: string | null | undefined, tabIds: read
   return selectedId != null && tabIds.includes(selectedId);
 }
 
+const NAV_AND_UI_KEYS: ReadonlySet<string> = new Set(["j", "k", "ArrowDown", "ArrowUp", "/", "?", "Escape", "Tab"]);
+
+/** The keys that still work when the selected item is not in the active tab: navigation and UI only. */
+export function keyAllowedWithoutItem(key: string): boolean {
+  return NAV_AND_UI_KEYS.has(key);
+}
+
 /** A stable identity colour index (1..8) from a source label. */
 export function identityIndex(label: string): number {
   let h = 5381;

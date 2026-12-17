@@ -5,7 +5,7 @@ import { compile } from "svelte/compiler";
 import { render } from "svelte/server";
 import { FORBIDDEN_SHOW_KEYS } from "../src/ruling/blind-filter";
 import { choicesFor, labelFor, type Choice } from "../src/ruling/choices";
-import { canRuleByKey, sheetBlocksKeys } from "../src/ruling/layout";
+import { canRuleByKey, keyAllowedWithoutItem, sheetBlocksKeys } from "../src/ruling/layout";
 import { orderVerdicts, primaryOf, ruleIfSelected, sourceLine } from "../src/ruling/verdicts";
 import type { BlindRulingItem, RulingAnswerSpec, TriageRulingItem, WorkbenchSnapshot } from "../src/ruling/types";
 
@@ -237,6 +237,34 @@ test("both workbenches' key handlers use the sheet and tab guards, and y/n/s are
     expect(s).toContain("canRuleByKey(");
     const yn = handler.slice(handler.indexOf('ev.key === "y"') - 200, handler.indexOf('ev.key === "y"'));
     expect(yn).toContain("canRuleByKey(");
+  }
+});
+
+test("keyAllowedWithoutItem: navigation and UI keys only", () => {
+  for (const k of ["j", "k", "ArrowDown", "ArrowUp", "/", "?", "Escape", "Tab"]) {
+    expect(keyAllowedWithoutItem(k)).toBe(true);
+  }
+  for (const k of ["Enter", "f", "1", "9", "c", "m", "x", "y", "n", "s", "r", "o"]) {
+    expect(keyAllowedWithoutItem(k)).toBe(false);
+  }
+});
+
+test("both key handlers gate on the active-tab selection after the sheet guard and before any edit, save or rule key", () => {
+  for (const f of ["TriageWorkbench.svelte", "BlindWorkbench.svelte"]) {
+    const src = readFileSync(root + "/src/ruling/components/" + f, "utf8");
+    const h = src.slice(src.indexOf("function handleKeydown"), src.indexOf("onMount("));
+    const at = (needle: string) => {
+      const i = h.indexOf(needle);
+      expect(i).toBeGreaterThan(-1);
+      return i;
+    };
+    const gate = at("!keyAllowedWithoutItem(ev.key)");
+    expect(at("showShortcuts")).toBeLessThan(at("sheetBlocksKeys"));
+    expect(at("sheetBlocksKeys")).toBeLessThan(gate);
+    expect(h.slice(gate - 120, gate)).toContain("canRuleByKey(selectedId, tabIds)");
+    for (const needle of ['(ev.metaKey || ev.ctrlKey) && ev.key === "Enter"', 'ev.key === "f"', "/^[1-9]$/", 'ev.key === "c"', 'ev.key === "x"', 'ev.key === "Enter"', 'ev.key === "y"']) {
+      if (h.includes(needle)) expect(gate).toBeLessThan(h.indexOf(needle));
+    }
   }
 });
 

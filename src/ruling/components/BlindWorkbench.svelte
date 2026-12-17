@@ -22,6 +22,7 @@
     browserMatchMedia,
     canRuleByKey,
     initialNarrow,
+    keyAllowedWithoutItem,
     nextInTab,
     sheetBlocksKeys,
     watchNarrow,
@@ -455,6 +456,11 @@
 
     // The narrow search sheet owns the keyboard while it is open (it handles Escape and Tab itself).
     if (sheetBlocksKeys(narrow, filtersOpen)) return;
+
+    // The selection may be outside the active tab (an empty Later or Done tab, or a filter): then
+    // only navigation and UI keys work, and nothing edits, saves or rules the hidden item.
+    const tabIds = tabItems.map((it) => it.client_id);
+    if (!canRuleByKey(selectedId, tabIds) && !keyAllowedWithoutItem(ev.key)) return;
 
     if (ev.key === "Escape") {
       if (inInput) {
