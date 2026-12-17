@@ -8,6 +8,7 @@
     getBlindSurface,
   } from "../blind-filter";
   import { choicesFor, chosenLabel, chosenValue } from "../choices";
+  import { primaryOf, ruleIfSelected } from "../verdicts";
   import { createRulingChannelForRuntime } from "../channel-factory";
   import { dialogClosesOn } from "../dialog-focus";
   import {
@@ -41,6 +42,7 @@
   import ProseDiffEditor from "./ProseDiffEditor.svelte";
   import RulingLayout from "./RulingLayout.svelte";
   import SheetOnlyList from "./SheetOnlyList.svelte";
+  import VerdictGroup from "./VerdictGroup.svelte";
 
   interface Props {
     initialPacket?: RulingPacket | null;
@@ -701,6 +703,29 @@
     <div class="wb-queue-snippet">{item.show.text ?? "(visual item)"}</div>
   {/snippet}
 
+  {#snippet verdicts(entry)}
+    {@const item = entry.item}
+    {#if choicesFor(item.answer).length > 0}
+      <VerdictGroup
+        choices={choicesFor(item.answer)}
+        primary={primaryOf(item.answer)}
+        chosen={chosenValue(answers[item.client_id])}
+        size="compact"
+        disabled={!canRule || busy}
+        irreversible={item.answer.kind === "preview" ? [] : (item.answer.irreversible ?? [])}
+        onChoose={(choice) =>
+          ruleIfSelected(
+            item.client_id,
+            selectedItem ? selectedItem.client_id : null,
+            () => void submitBinary(choice.value),
+            selectFromFeed,
+          )}
+      />
+    {:else}
+      <button type="button" class="wb-btn rl-open-btn" onclick={() => selectFromFeed(item.client_id)}>Open</button>
+    {/if}
+  {/snippet}
+
   {#snippet footer()}
     {#if filteredItems.length === 0}
       <p class="wb-muted">No items match the current filters.</p>
@@ -814,26 +839,26 @@
           </div>
         {:else if selectedItem.answer.kind === "binary"}
           {@const savedVal = chosenValue(answers[selectedItem.client_id])}
-          <div class="wb-action-row">
-            {#each choicesFor(selectedItem.answer) as choice, i (choice.value)}
+          <div class="wb-controls">
+            <VerdictGroup
+              choices={choicesFor(selectedItem.answer)}
+              primary={primaryOf(selectedItem.answer)}
+              chosen={savedVal}
+              size="large"
+              disabled={!canRule || busy}
+              irreversible={selectedItem.answer.irreversible ?? []}
+              onChoose={(choice) => void submitBinary(choice.value)}
+            />
+            <div class="rl-decide">
               <button
                 type="button"
                 class="wb-btn"
-                aria-pressed={savedVal === choice.value ? "true" : "false"}
                 disabled={!canRule || busy}
-                onclick={() => void submitBinary(choice.value)}
+                onclick={skipCurrent}
               >
-                {choice.label} [{i === 0 ? "y" : "n"}]
+                Decide later [s]
               </button>
-            {/each}
-            <button
-              type="button"
-              class="wb-btn"
-              disabled={!canRule || busy}
-              onclick={skipCurrent}
-            >
-              Decide later [s]
-            </button>
+            </div>
           </div>
         {/if}
         </section>

@@ -481,8 +481,8 @@ test("A2: BlindWorkbench shows the chosen binary label in the queue row and move
 
   const html = render1({ blind_binary_a2: { answer: { value: "present" }, rev: 2 } });
   expect(html).toMatch(/data-chosen="present"[^>]*>\s*Yes, defect present\s*</);
-  expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>\s*Yes, defect present \[y\]\s*<\/button>/);
-  expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*>\s*No, absent \[n\]\s*<\/button>/);
+  expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>\s*Yes, defect present\s*<\/button>/);
+  expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*>\s*No, absent\s*<\/button>/);
   expect(html).not.toMatch(/\btag\b/i);
 });
 

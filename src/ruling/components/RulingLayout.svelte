@@ -12,6 +12,7 @@
     watchNarrow,
   } from "../layout";
   import { TAB_ORDER, tabCounts, type QueueGroup, type QueueGroupKey } from "../queue-groups";
+  import FeedCard from "./FeedCard.svelte";
   import TabBar from "./TabBar.svelte";
 
   interface Props {
@@ -40,6 +41,8 @@
     row: Snippet<[T, { current: boolean }]>;
     /** A control that sits beside a card's select button, never inside it (a checkbox, say). */
     rowAction?: Snippet<[T]>;
+    /** The verdict controls on the current feed card; they render after the card's select button. */
+    verdicts?: Snippet<[T]>;
     detail: Snippet;
     tools: Snippet;
     chrome: Snippet;
@@ -66,6 +69,7 @@
     activeFilterCount = 0,
     row,
     rowAction,
+    verdicts: feedVerdicts,
     detail,
     tools,
     chrome,
@@ -177,26 +181,21 @@
     <div class="rl-list wb-queue-groups">
       {#each activeItems as item, i (item.id)}
         {@const isCurrent = item.id === curId}
-        <article class={`rl-card ${i % 2 === 0 ? "rl-card-a" : "rl-card-b"}`} class:rl-card-current={isCurrent}>
-          {#if !blind && sourceOf}
-            <span
-              class="rl-identity"
-              style:--identity={`var(--identity-${identityIndex(sourceOf(item) ?? "")})`}
-              aria-hidden="true"
-            ></span>
-          {/if}
-          {#if rowAction}
-            <div class="rl-card-action">{@render rowAction(item)}</div>
-          {/if}
-          <button
-            type="button"
-            class="rl-card-btn wb-queue-item-btn"
-            aria-current={isCurrent ? "true" : undefined}
-            onclick={() => onSelect(item.id)}
-          >
-            {@render row(item, { current: isCurrent })}
-          </button>
-        </article>
+        {#snippet cardBody()}{@render row(item, { current: isCurrent })}{/snippet}
+        {#snippet cardAction()}{@render rowAction?.(item)}{/snippet}
+        {#snippet cardVerdicts()}{@render feedVerdicts?.(item)}{/snippet}
+        <FeedCard
+          {item}
+          current={isCurrent}
+          {blind}
+          identity={!blind && sourceOf ? `var(--identity-${identityIndex(sourceOf(item) ?? "")})` : null}
+          index={i}
+          onSelect={() => onSelect(item.id)}
+          body={cardBody}
+          action={rowAction ? cardAction : undefined}
+          verdicts={feedVerdicts && item.id === selectedId ? cardVerdicts : undefined}
+        />
+
       {/each}
     </div>
   {/if}

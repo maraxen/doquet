@@ -798,7 +798,7 @@ test("A2: approve shows the chosen action and keeps primary on non-dismiss butto
   expect(chosenChipOf(html, "Approve it")).toBe("approve");
   expect(pressedOf(html, "Approve it")).toBe("true");
   expect(pressedOf(html, "Dismiss")).toBe("false");
-  expect(html).toMatch(/class="wb-btn primary"[^>]*aria-pressed="true"[^>]*>\s*Approve it/);
+  expect(html).toMatch(/class="rl-choice [^"]*"[^>]*aria-pressed="true"[^>]*>\s*Approve it/);
 
   const moved = await renderA2(item, { answer: { action: "dismiss" }, rev: 3 });
   expect(chosenChipOf(moved, "Dismiss")).toBe("dismiss");
@@ -822,8 +822,8 @@ test("A2: binary shows the chosen value in the queue and moves aria-pressed", as
   const item = a2Item({ kind: "binary", positive: "present", negative: "absent" });
   const html = await renderA2(item, { answer: { value: "absent" }, rev: 2 });
   expect(chosenChipOf(html, "No, absent")).toBe("absent");
-  expect(pressedOf(html, "No, absent [n]")).toBe("true");
-  expect(pressedOf(html, "Yes, defect present [y]")).toBe("false");
+  expect(pressedOf(html, "No, absent")).toBe("true");
+  expect(pressedOf(html, "Yes, defect present")).toBe("false");
 });
 
 // --- A2 fix round 1: a pressed verdict stays distinguishable on primary buttons -----------

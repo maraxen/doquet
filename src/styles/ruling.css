@@ -1061,6 +1061,166 @@ kbd {
   min-width: 44px;
 }
 
+.rl-card-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.rl-card-main > .rl-card-btn {
+  flex: 0 0 auto;
+}
+
+.rl-card-choices {
+  padding: 0 var(--space-4) var(--space-4);
+}
+
+.rl-card-choices .rl-open-btn {
+  width: 100%;
+}
+
+/* Verdict buttons. Class names say "choice": the blind page must not carry the other word. */
+
+.rl-choice {
+  min-height: 44px;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-s);
+  font-family: var(--body);
+  font-size: var(--text-m);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-radius var(--motion-settle) var(--ease-settle),
+    opacity var(--motion-fast) var(--ease-settle);
+}
+
+.rl-choice:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.rl-choice:focus-visible {
+  outline: var(--space-0) solid var(--accent);
+  outline-offset: var(--space-0);
+}
+
+.rl-choice-primary {
+  background: var(--verdict-primary);
+  color: var(--on-verdict-primary);
+}
+
+.rl-choice-keep {
+  background: var(--verdict-keep);
+  color: var(--on-verdict-keep);
+}
+
+.rl-choice-neutral {
+  background: var(--verdict-neutral);
+  color: var(--on-verdict-neutral);
+}
+
+.rl-choice-drop {
+  background: var(--verdict-drop);
+  color: var(--on-verdict-drop);
+}
+
+.rl-choice-pill {
+  border-radius: var(--radius-pill);
+}
+
+/* A chosen verdict also shows a check mark, so the state does not rely on colour alone. */
+.rl-choice[aria-pressed="true"]::before {
+  content: "✓ ";
+  content: "✓ " / "";
+}
+
+.rl-choices-compact {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-0-5);
+}
+
+.rl-choices-compact .rl-choice {
+  border-radius: var(--radius-xs);
+}
+
+.rl-choices-compact .rl-choice:first-child {
+  border-top-left-radius: var(--radius-l);
+}
+
+.rl-choices-compact .rl-choice:nth-child(2) {
+  border-top-right-radius: var(--radius-l);
+}
+
+.rl-choices-compact .rl-choice:nth-last-child(2):nth-child(odd) {
+  border-bottom-left-radius: var(--radius-l);
+}
+
+.rl-choices-compact .rl-choice:last-child:nth-child(even) {
+  border-bottom-right-radius: var(--radius-l);
+}
+
+/* An odd last button spans both columns, so it takes both bottom corners (and both top ones when alone). */
+.rl-choices-compact .rl-choice:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+  border-bottom-left-radius: var(--radius-l);
+  border-bottom-right-radius: var(--radius-l);
+}
+
+.rl-choices-compact .rl-choice:first-child:last-child {
+  border-top-right-radius: var(--radius-l);
+}
+
+.rl-choices-compact .rl-choice.rl-choice-pill:nth-child(n) {
+  border-radius: var(--radius-pill);
+}
+
+.rl-choices-large {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.rl-choices-large .rl-choice {
+  border-radius: var(--radius-xl);
+  padding: var(--space-3) var(--space-5);
+}
+
+.rl-choices-large .rl-choice-primary,
+.rl-choices-large .rl-choice-quiet,
+.rl-choices-large .rl-choice-pair:first-child:last-child,
+.rl-choices-large .rl-choice-primary + .rl-choice-pair:last-child {
+  grid-column: 1 / -1;
+}
+
+.rl-choices-large .rl-choice-primary {
+  min-height: calc(var(--space-7) * 2);
+  font-size: var(--text-l);
+}
+
+.rl-choices-large .rl-choice-quiet {
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+
+.rl-choices-large .rl-choice.rl-choice-pill {
+  border-radius: var(--radius-pill);
+}
+
+.rl-decide {
+  margin-top: var(--space-2);
+}
+
+.rl-decide .wb-btn {
+  width: 100%;
+  border-radius: var(--radius-xl);
+  border-color: transparent;
+  background: var(--verdict-neutral);
+  color: var(--on-verdict-neutral);
+}
+
 .rl-empty {
   margin: 0;
   padding: var(--space-5);

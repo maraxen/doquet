@@ -35,7 +35,8 @@
     getTriageWorkflowStatus,
     isBatchEligible,
   } from "../triage-filter";
-  import { choicesFor, chosenLabel, chosenValue } from "../choices";
+  import { choicesFor, chosenLabel, chosenValue, type Choice } from "../choices";
+  import { primaryOf, ruleIfSelected } from "../verdicts";
   import { dialogClosesOn } from "../dialog-focus";
   import type {
     AnswerStatus,
@@ -54,6 +55,7 @@
   import ProseDiffEditor from "./ProseDiffEditor.svelte";
   import RulingLayout from "./RulingLayout.svelte";
   import SheetOnlyList from "./SheetOnlyList.svelte";
+  import VerdictGroup from "./VerdictGroup.svelte";
   import WaiversPreview from "./WaiversPreview.svelte";
 
   interface Props {
@@ -624,6 +626,48 @@
     }
   }
 
+  /** Whether a ruling is one tap on a verdict button: no quote, rewrite, figure or lock fields to fill first. */
+  function isSingleTap(item: TriageRulingItem): boolean {
+    const a = item.answer;
+    if (choicesFor(a).length === 0) return false;
+    if (a.kind === "ack") {
+      const actions = a.actions ?? ["ack"];
+      const needsQuote =
+        getTriageMeta(item)?.needs_quote === true ||
+        actions.includes("dismiss_feedback") ||
+        actions.includes("resolve_feedback");
+      return !needsQuote;
+    }
+    if (a.kind === "approve") {
+      const actions = a.actions?.length ? a.actions : ["approve", "dismiss"];
+      const isFlowLock =
+        getTriageMeta(item)?.flow_lock === true || actions.some((x) => x.startsWith("lock_") || x === "reapprove");
+      return !isFlowLock && !a.candidates?.length && !actions.includes("graduate_to_figure");
+    }
+    return true;
+  }
+
+  /** What a verdict submits for the current item: the choice payload plus the item's draft fields, as before. */
+  function payloadFor(item: TriageRulingItem, choice: Choice): Record<string, unknown> {
+    if (item.answer.kind === "ack") {
+      return {
+        ...choice.payload,
+        note: noteDraft.trim() || null,
+        ...(quoteDraft.trim() ? { quote: quoteDraft.trim() } : {}),
+      };
+    }
+    if (item.answer.kind === "approve") {
+      return {
+        ...choice.payload,
+        ...(selectedFigureId ? { figure_id: selectedFigureId } : {}),
+        ...(quoteDraft.trim() ? { quote: quoteDraft.trim() } : {}),
+        ...(reviewedDraft.trim() ? { reviewed: reviewedDraft.trim() } : {}),
+        ...(candidateDraft.trim() ? { candidate: candidateDraft.trim() } : {}),
+      };
+    }
+    return choice.payload;
+  }
+
   function handleKeydown(ev: KeyboardEvent): void {
     const target = ev.target as HTMLElement | null;
     const inInput =
@@ -1001,6 +1045,29 @@
     <div class="wb-queue-snippet">{item.show.text ?? "(visual/triage item)"}</div>
   {/snippet}
 
+  {#snippet verdicts(entry)}
+    {@const item = entry.item}
+    {#if isSingleTap(item)}
+      <VerdictGroup
+        choices={choicesFor(item.answer)}
+        primary={primaryOf(item.answer)}
+        chosen={chosenValue(answers[entry.id])}
+        size="compact"
+        disabled={!canRule || busy}
+        irreversible={item.answer.kind === "preview" ? [] : (item.answer.irreversible ?? [])}
+        onChoose={(choice) =>
+          ruleIfSelected(
+            entry.id,
+            selectedItem ? getTriageItemId(selectedItem) : null,
+            () => void submitAnswer(payloadFor(item, choice)),
+            selectFromFeed,
+          )}
+      />
+    {:else}
+      <button type="button" class="wb-btn rl-open-btn" onclick={() => selectFromFeed(entry.id)}>Open</button>
+    {/if}
+  {/snippet}
+
   {#snippet footer()}
     {#if filteredItems.length === 0}
       <p class="wb-muted">No items match the current filters.</p>
@@ -1252,21 +1319,21 @@
           </div>
         {:else if selectedItem.answer.kind === "binary"}
           {@const savedVal = chosenValue(answers[itemId])}
-          <div class="wb-action-row">
-            {#each choicesFor(selectedItem.answer) as choice, i (choice.value)}
-              <button
-                type="button"
-                class="wb-btn"
-                aria-pressed={savedVal === choice.value ? "true" : "false"}
-                disabled={!canRule || busy}
-                onclick={() => void submitAnswer(choice.payload)}
-              >
-                {choice.label} [{i === 0 ? "y" : "n"}]
+          <div class="wb-controls">
+            <VerdictGroup
+              choices={choicesFor(selectedItem.answer)}
+              primary={primaryOf(selectedItem.answer)}
+              chosen={savedVal}
+              size="large"
+              disabled={!canRule || busy}
+              irreversible={selectedItem.answer.irreversible ?? []}
+              onChoose={(choice) => void submitAnswer(choice.payload)}
+            />
+            <div class="rl-decide">
+              <button type="button" class="wb-btn" disabled={!canRule || busy} onclick={skipCurrent}>
+                Decide later [s]
               </button>
-            {/each}
-            <button type="button" class="wb-btn" disabled={!canRule || busy} onclick={skipCurrent}>
-              Decide later [s]
-            </button>
+            </div>
           </div>
         {:else if selectedItem.answer.kind === "ack"}
           {@const ackActions = selectedItem.answer.actions ?? ["ack"]}
@@ -1293,23 +1360,16 @@
               placeholder="Optional resolution note…"
               disabled={!canRule || busy}
             ></textarea>
-            <div class="wb-action-row">
-              {#each choicesFor(selectedItem.answer) as choice (choice.value)}
-                <button
-                  type="button"
-                  class="wb-btn primary"
-                  aria-pressed={chosenValue(answers[itemId]) === choice.value ? "true" : "false"}
-                  disabled={!canRule || busy}
-                  onclick={() =>
-                    void submitAnswer({
-                      ...choice.payload,
-                      note: noteDraft.trim() || null,
-                      ...(quoteDraft.trim() ? { quote: quoteDraft.trim() } : {}),
-                    })}
-                >
-                  {choice.label}
-                </button>
-              {/each}
+            <VerdictGroup
+              choices={choicesFor(selectedItem.answer)}
+              primary={primaryOf(selectedItem.answer)}
+              chosen={chosenValue(answers[itemId])}
+              size="large"
+              disabled={!canRule || busy}
+              irreversible={selectedItem.answer.irreversible ?? []}
+              onChoose={(choice) => void submitAnswer(payloadFor(selectedItem!, choice))}
+            />
+            <div class="rl-decide">
               <button type="button" class="wb-btn" disabled={!canRule || busy} onclick={skipCurrent}>
                 Decide later [s]
               </button>
@@ -1379,25 +1439,17 @@
                 </div>
               </div>
             {/if}
-            <div class="wb-action-row">
-              {#each choicesFor(selectedItem.answer) as choice (choice.value)}
-                <button
-                  type="button"
-                  class={`wb-btn ${choice.value !== "dismiss" && choice.value !== "dismiss_request" ? "primary" : ""}`.trim()}
-                  aria-pressed={chosenValue(answers[itemId]) === choice.value ? "true" : "false"}
-                  disabled={!canRule || busy || (choice.value === "graduate_to_figure" && !selectedFigureId)}
-                  onclick={() =>
-                    void submitAnswer({
-                      ...choice.payload,
-                      ...(selectedFigureId ? { figure_id: selectedFigureId } : {}),
-                      ...(quoteDraft.trim() ? { quote: quoteDraft.trim() } : {}),
-                      ...(reviewedDraft.trim() ? { reviewed: reviewedDraft.trim() } : {}),
-                      ...(candidateDraft.trim() ? { candidate: candidateDraft.trim() } : {}),
-                    })}
-                >
-                  {choice.label}
-                </button>
-              {/each}
+            <VerdictGroup
+              choices={choicesFor(selectedItem.answer)}
+              primary={primaryOf(selectedItem.answer)}
+              chosen={chosenValue(answers[itemId])}
+              size="large"
+              disabled={!canRule || busy}
+              disabledValues={selectedFigureId ? [] : ["graduate_to_figure"]}
+              irreversible={selectedItem.answer.irreversible ?? []}
+              onChoose={(choice) => void submitAnswer(payloadFor(selectedItem!, choice))}
+            />
+            <div class="rl-decide">
               <button type="button" class="wb-btn" disabled={!canRule || busy} onclick={skipCurrent}>
                 Decide later [s]
               </button>
@@ -1417,18 +1469,16 @@
                 {#if rtPanel}<div><strong>Panel:</strong> <code>{rtPanel}</code></div>{/if}
               </div>
             {/if}
-            <div class="wb-action-row">
-              {#each choicesFor(selectedItem.answer) as choice (choice.value)}
-                <button
-                  type="button"
-                  class="wb-btn"
-                  aria-pressed={chosenValue(answers[itemId]) === choice.value ? "true" : "false"}
-                  disabled={!canRule || busy}
-                  onclick={() => void submitAnswer(choice.payload)}
-                >
-                  {choice.label}
-                </button>
-              {/each}
+            <VerdictGroup
+              choices={choicesFor(selectedItem.answer)}
+              primary={primaryOf(selectedItem.answer)}
+              chosen={chosenValue(answers[itemId])}
+              size="large"
+              disabled={!canRule || busy}
+              irreversible={selectedItem.answer.irreversible ?? []}
+              onChoose={(choice) => void submitAnswer(choice.payload)}
+            />
+            <div class="rl-decide">
               <button type="button" class="wb-btn" disabled={!canRule || busy} onclick={skipCurrent}>
                 Decide later [s]
               </button>
