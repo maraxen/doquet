@@ -134,6 +134,8 @@
 
   function onWindowKeydown(ev: KeyboardEvent): void {
     if (!sheetShown) return;
+    // The shortcuts dialog sits above the sheet: while it is open, its keys are not the sheet's.
+    if (document.querySelector('[aria-labelledby="wb-shortcuts-title"]')) return;
     if (ev.key === "Escape") {
       ev.preventDefault();
       closeTools();

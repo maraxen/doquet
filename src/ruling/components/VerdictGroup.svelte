@@ -16,10 +16,21 @@
     irreversible?: readonly string[];
     /** Raw values that cannot be chosen right now (a figure is needed first, say). */
     disabledValues?: readonly string[];
+    /** Raw value to key hint ("y"), shown after the label as "[y]". */
+    hints?: Readonly<Record<string, string>>;
   }
 
-  let { choices, primary, chosen, size, disabled, onChoose, irreversible = [], disabledValues = [] }: Props =
-    $props();
+  let {
+    choices,
+    primary,
+    chosen,
+    size,
+    disabled,
+    onChoose,
+    irreversible = [],
+    disabledValues = [],
+    hints = {},
+  }: Props = $props();
 
   const DROP_NAMES = ["dismiss", "drop", "reject", "absent"];
   const ordered = $derived(orderVerdicts(choices, primary, size));
@@ -50,6 +61,6 @@
       aria-pressed={chosen === v.value ? "true" : "false"}
       disabled={disabled || disabledValues.includes(v.value)}
       onclick={() => onChoose({ value: v.value, label: v.label, payload: v.payload })}
-    >{v.label}</button>
+    >{hints[v.value] ? `${v.label} [${hints[v.value]}]` : v.label}</button>
   {/each}
 </div>

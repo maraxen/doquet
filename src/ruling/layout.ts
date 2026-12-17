@@ -63,6 +63,16 @@ export function cycleIndex(count: number, at: number, backwards: boolean): numbe
   return backwards ? (at - 1 + count) % count : (at + 1) % count;
 }
 
+/** While the narrow search sheet is open, the ruling and moving keys do nothing; the sheet owns the keyboard. */
+export function sheetBlocksKeys(narrow: boolean, toolsOpen: boolean): boolean {
+  return narrow && toolsOpen;
+}
+
+/** y, n and s rule the selected item only when it is one of the active tab's items. */
+export function canRuleByKey(selectedId: string | null | undefined, tabIds: readonly string[]): boolean {
+  return selectedId != null && tabIds.includes(selectedId);
+}
+
 /** A stable identity colour index (1..8) from a source label. */
 export function identityIndex(label: string): number {
   let h = 5381;

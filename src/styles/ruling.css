@@ -900,7 +900,8 @@ kbd {
 }
 
 .rl-tab[aria-pressed="true"] .rl-tab-count {
-  background: var(--tint-on-accent);
+  background: var(--surface);
+  color: var(--accent);
 }
 
 .rl-search-btn {

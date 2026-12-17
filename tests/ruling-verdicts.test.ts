@@ -5,6 +5,7 @@ import { compile } from "svelte/compiler";
 import { render } from "svelte/server";
 import { FORBIDDEN_SHOW_KEYS } from "../src/ruling/blind-filter";
 import { choicesFor, labelFor, type Choice } from "../src/ruling/choices";
+import { canRuleByKey, sheetBlocksKeys } from "../src/ruling/layout";
 import { orderVerdicts, primaryOf, ruleIfSelected, sourceLine } from "../src/ruling/verdicts";
 import type { BlindRulingItem, RulingAnswerSpec, TriageRulingItem, WorkbenchSnapshot } from "../src/ruling/types";
 
@@ -199,16 +200,55 @@ test("the fallback current card (selection not in the tab) shows Open and no ver
 });
 
 test("sourceLine: file and local id from the last segment; never repeats the adapter", () => {
-  expect(sourceLine("praxia.ideas", "praxia.ideas|ideas.jsonl:idea-003", null)).toBe("ideas.jsonl, idea-003");
-  expect(sourceLine("praxia.ideas", "ideas.jsonl:idea-003", "ignored")).toBe("ideas.jsonl, idea-003");
+  expect(sourceLine("demo.ideas", "demo.ideas|ideas.jsonl:idea-003", null)).toBe("ideas.jsonl, idea-003");
+  expect(sourceLine("demo.ideas", "ideas.jsonl:idea-003", "ignored")).toBe("ideas.jsonl, idea-003");
   expect(sourceLine("prose.feedback", "item_7", null)).toBe("prose.feedback, item_7");
   expect(sourceLine("prose.feedback", "a|b|item_7", "meta.src")).toBe("meta.src, item_7");
-  expect(sourceLine("praxia.ideas", "praxia.ideas|plain", undefined)).toBe("praxia.ideas, plain");
+  expect(sourceLine("demo.ideas", "demo.ideas|plain", undefined)).toBe("demo.ideas, plain");
 });
 
 test("neutral choices on the current card sit on the surface", () => {
   const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
   expect(css).toMatch(/\.rl-card-current \.rl-choice-neutral\s*\{\s*background:\s*var\(--surface\);\s*color:\s*var\(--on-verdict-neutral\);/);
+});
+
+test("sheetBlocksKeys: the ruling keys are inert only while the narrow sheet is open", () => {
+  expect(sheetBlocksKeys(true, true)).toBe(true);
+  expect(sheetBlocksKeys(true, false)).toBe(false);
+  expect(sheetBlocksKeys(false, true)).toBe(false);
+});
+
+test("canRuleByKey: only a selection inside the active tab can be ruled by key", () => {
+  expect(canRuleByKey("a", ["a", "b"])).toBe(true);
+  expect(canRuleByKey("z", ["a", "b"])).toBe(false);
+  expect(canRuleByKey(null, ["a"])).toBe(false);
+  expect(canRuleByKey("a", [])).toBe(false);
+});
+
+test("both workbenches' key handlers use the sheet and tab guards, and y/n/s are behind canRuleByKey", () => {
+  for (const f of ["TriageWorkbench.svelte", "BlindWorkbench.svelte"]) {
+    const src = readFileSync(root + "/src/ruling/components/" + f, "utf8");
+    const handler = src.slice(src.indexOf("function handleKeydown"), src.indexOf("onMount("));
+    expect(handler).toContain("sheetBlocksKeys(narrow, filtersOpen)");
+    // The sheet guard comes before any rule or move key.
+    expect(handler.indexOf("sheetBlocksKeys")).toBeLessThan(handler.indexOf('ev.key === "j"'));
+    expect(handler.indexOf("sheetBlocksKeys")).toBeLessThan(handler.indexOf("saveCurrent"));
+    const s = handler.slice(handler.indexOf('ev.key === "s"'), handler.indexOf('ev.key === "r"'));
+    expect(s).toContain("canRuleByKey(");
+    const yn = handler.slice(handler.indexOf('ev.key === "y"') - 200, handler.indexOf('ev.key === "y"'));
+    expect(yn).toContain("canRuleByKey(");
+  }
+});
+
+test("large binary verdicts show [y] and [n] by value; compact and non-binary do not", async () => {
+  const choices = choicesFor(binary);
+  const large = await renderGroup({ choices, size: "large", hints: { present: "y", absent: "n" } });
+  expect(buttons(large).map((b) => b.text)).toEqual(["Yes, defect present [y]", "No, absent [n]"]);
+  // The hints follow the value, not the position: a primary that moves absent first keeps [n].
+  const moved = await renderGroup({ choices, size: "large", primary: "absent", hints: { present: "y", absent: "n" } });
+  expect(buttons(moved).map((b) => b.text)).toEqual(["No, absent [n]", "Yes, defect present [y]"]);
+  const compact = await renderGroup({ choices, size: "compact" });
+  expect(buttons(compact).map((b) => b.text)).toEqual(["Yes, defect present", "No, absent"]);
 });
 
 test("disabled opacity is a token", () => {

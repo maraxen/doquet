@@ -271,6 +271,14 @@ describe("text contrast, each theme, at least 4.5:1", () => {
   pairs.push(["--on-accent", "--accent"], ["--on-accent-human", "--accent-human"]);
   for (const k of ["keep", "neutral", "drop"]) pairs.push([`--on-verdict-${k}`, `--verdict-${k}`]);
   pairs.push(["--on-verdict-primary", "--gradient-primary"]);
+  // The rail's pressed-tab count: --accent text on a --surface badge.
+  pairs.push(["--accent", "--surface"]);
+  test("the rail's pressed tab count uses exactly that pair", () => {
+    const m = ruling.match(/^\.rl-tab\[aria-pressed="true"\] \.rl-tab-count\s*\{([^}]*)\}/m);
+    expect(m).not.toBeNull();
+    expect(m![1]).toMatch(/background:\s*var\(--surface\);/);
+    expect(m![1]).toMatch(/color:\s*var\(--accent\);/);
+  });
   // Neutral choices on the current card sit on --surface (the card itself is --surface-high).
   pairs.push(["--on-verdict-neutral", "--surface"]);
 

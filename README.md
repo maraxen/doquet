@@ -102,7 +102,7 @@ Python:
 
 ### 0.1.2
 
-- A new look in the praxia palette, in light and dark, with Roboto Flex in place of IBM Plex Sans. Every colour, radius, size and motion value is a token, and every text colour passes 4.5:1.
+- A new look in a new palette, in light and dark, with Roboto Flex in place of IBM Plex Sans. Every colour, radius, size and motion value is a token, and every text colour passes 4.5:1.
 - On a phone (under 1024 px wide) the page is a feed: a count headline, progress, and the items of one tab, with a floating toolbar for To rule, Later, Done and search. An item opens full screen with a back button.
 - On a wider screen: a floating rail with the tabs, search and page controls, the feed, and the open item.
 - The selected card shows its source and full text, with compact verdict buttons. The open item shows large verdict buttons. When an item's `answer.swipe.right` is set, that verdict is primary and leads in the brand gradient, unless it is irreversible.

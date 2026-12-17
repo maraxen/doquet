@@ -70,7 +70,8 @@ const OFL_NOTICE =
   "<!-- Embedded fonts: Roboto Flex, Copyright 2017 The Roboto Flex Project Authors (https://github.com/googlefonts/roboto-flex);\n" +
   "     IBM Plex Mono, Copyright 2017 IBM Corp. All rights reserved.\n" +
   "     Licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org);\n" +
-  "     full text in OFL.txt in the doquet source repository. -->";
+  "     the next comment carries the full OFL text, with runs of hyphens spaced out so it stays a valid comment;\n" +
+  "     OFL.txt is also in the doquet source repository. -->";
 
 function buildStandalone(tmp, out) {
   const dist = join(tmp, "standalone-dist");
@@ -105,7 +106,11 @@ function buildStandalone(tmp, out) {
   if (/\bfrom\s*["']\.\.?\//.test(html)) problems.push("standalone: relative static import left");
   if (problems.length) fail(problems);
 
-  html = html.replace(/^<!DOCTYPE html>/, `<!DOCTYPE html>\n${OFL_NOTICE}`);
+  // The full licence text follows the notice, as a second comment. "--" cannot appear inside an
+  // HTML comment, so each run of hyphens gets a space between its characters.
+  const oflText = readFileSync(join(FONT_DIR, "OFL.txt"), "utf8").replace(/-(?=-)/g, "- ");
+  const oflComment = `<!--\n${oflText.trimEnd()}\n-->`;
+  html = html.replace(/^<!DOCTYPE html>/, `<!DOCTYPE html>\n${OFL_NOTICE}\n${oflComment}`);
 
   const stage = join(tmp, "standalone-stage");
   mkdirSync(stage, { recursive: true });

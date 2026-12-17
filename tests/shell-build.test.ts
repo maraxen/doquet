@@ -81,6 +81,30 @@ describe("standalone target", () => {
     expect(readdirSync(join(out, "standalone"))).toEqual(["ruling.html"]);
   });
 
+  test("carries the full font licence text in a head comment", () => {
+    const html = read();
+    expect(html).toContain("SIL OPEN FONT LICENSE");
+    // The leading comments, in order: the notice, then the full licence. Each must be a valid
+    // comment: no "--" in its body, and the first "-->" after it opens is the one that closes it.
+    const comments: string[] = [];
+    let rest = html.slice("<!DOCTYPE html>".length);
+    for (;;) {
+      const m = rest.match(/^\s*<!--/);
+      if (!m) break;
+      const bodyStart = m[0].length;
+      const end = rest.indexOf("-->", bodyStart);
+      expect(end).toBeGreaterThan(-1);
+      comments.push(rest.slice(bodyStart, end));
+      rest = rest.slice(end + 3);
+    }
+    expect(comments).toHaveLength(2);
+    for (const body of comments) expect(body).not.toContain("--");
+    expect(comments[1]).toContain("SIL OPEN FONT LICENSE");
+    // The licence comment ends exactly at its own terminator: the page continues with markup, not licence text.
+    expect(rest.trimStart().startsWith("<")).toBe(true);
+    expect(rest).not.toContain("SIL OPEN FONT LICENSE");
+  });
+
   test("the font licence notice names Roboto Flex and IBM Plex Mono, and no removed Plex Sans", () => {
     const html = read();
     expect(html).toContain(

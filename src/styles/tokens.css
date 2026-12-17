@@ -1,7 +1,7 @@
 /* The one tokens file. Colors are defined here and nowhere else; components use var(--token).
  * Light on bare :root, dark twice (OS preference, unless forced light, and forced dark), as the
  * artifact page contract requires. A token that is the same in both themes lives on bare :root only.
- * Palette: praxia (D-18). */
+ * Palette: soft rose and blue on violet-grey neutrals. */
 :root {
   --bg: #f4f2f8;
   --bg-image: none;
@@ -13,7 +13,6 @@
   --rule-strong: #b9b3c9;
   --accent: #2f6680;
   --on-accent: #ffffff;
-  --tint-on-accent: rgba(255,255,255,.22);
   --accent-human: #b0325a;
   --on-accent-human: #ffffff;
   --ok: #1b7047;
@@ -96,7 +95,6 @@
     --rule-strong: #45455c;
     --accent: #73a9c2;
     --on-accent: #0f1a20;
-    --tint-on-accent: rgba(15,26,32,.18);
     --accent-human: #ed7a9b;
     --on-accent-human: #2a0d18;
     --ok: #4ade80;
@@ -129,7 +127,6 @@
   --rule-strong: #45455c;
   --accent: #73a9c2;
   --on-accent: #0f1a20;
-  --tint-on-accent: rgba(15,26,32,.18);
   --accent-human: #ed7a9b;
   --on-accent-human: #2a0d18;
   --ok: #4ade80;

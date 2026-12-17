@@ -18,7 +18,14 @@
   } from "../draft-state";
   import { enterSavesTags, isRegionControl } from "../enter-key";
   import { canDownloadLabels } from "../labels-download";
-  import { browserMatchMedia, initialNarrow, nextInTab, watchNarrow } from "../layout";
+  import {
+    browserMatchMedia,
+    canRuleByKey,
+    initialNarrow,
+    nextInTab,
+    sheetBlocksKeys,
+    watchNarrow,
+  } from "../layout";
   import {
     groupQueue,
     needsSelectionSync,
@@ -446,6 +453,9 @@
       return;
     }
 
+    // The narrow search sheet owns the keyboard while it is open (it handles Escape and Tab itself).
+    if (sheetBlocksKeys(narrow, filtersOpen)) return;
+
     if (ev.key === "Escape") {
       if (inInput) {
         target.blur();
@@ -484,7 +494,8 @@
     }
     if (ev.key === "s") {
       ev.preventDefault();
-      void skipCurrent();
+      // Only an item in the active tab can be deferred by key (a filter may have hidden the selection).
+      if (canRuleByKey(selectedId, tabItems.map((it) => it.client_id))) void skipCurrent();
       return;
     }
     if (ev.key === "r") {
@@ -522,6 +533,7 @@
         void saveCurrentProse();
       }
     } else if (selectedItem.answer.kind === "binary") {
+      if (!canRuleByKey(selectedId, tabItems.map((it) => it.client_id))) return;
       if (ev.key === "y") {
         ev.preventDefault();
         void submitBinary(selectedItem.answer.positive);
@@ -847,6 +859,7 @@
               primary={primaryOf(selectedItem.answer)}
               chosen={savedVal}
               size="large"
+              hints={{ [selectedItem.answer.positive]: "y", [selectedItem.answer.negative]: "n" }}
               disabled={!canRule || busy}
               irreversible={selectedItem.answer.irreversible ?? []}
               onChoose={(choice) => void submitBinary(choice.value)}
