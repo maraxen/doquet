@@ -1,22 +1,23 @@
 {
   "packages": {
+    "@fontsource-variable/roboto-flex": {
+      "version": "5.3.2",
+      "license": "OFL-1.1",
+      "tarball": "https://registry.npmjs.org/@fontsource-variable/roboto-flex/-/roboto-flex-5.3.2.tgz"
+    },
     "@fontsource/ibm-plex-mono": {
       "version": "5.3.2",
       "license": "OFL-1.1",
       "tarball": "https://registry.npmjs.org/@fontsource/ibm-plex-mono/-/ibm-plex-mono-5.3.2.tgz"
-    },
-    "@fontsource/ibm-plex-sans": {
-      "version": "5.3.1",
-      "license": "OFL-1.1",
-      "tarball": "https://registry.npmjs.org/@fontsource/ibm-plex-sans/-/ibm-plex-sans-5.3.1.tgz"
-    },
-    "@fontsource/ibm-plex-sans-condensed": {
-      "version": "5.3.1",
-      "license": "OFL-1.1",
-      "tarball": "https://registry.npmjs.org/@fontsource/ibm-plex-sans-condensed/-/ibm-plex-sans-condensed-5.3.1.tgz"
     }
   },
   "files": {
+    "roboto-flex-latin-standard-normal.woff2": {
+      "package": "@fontsource-variable/roboto-flex",
+      "version": "5.3.2",
+      "bytes": 249760,
+      "sha256": "b4fb4b55b6f195be26e77d428a3ac8bbc590503042d6b61fffe7d3b49135f097"
+    },
     "ibm-plex-mono-latin-400-normal.woff2": {
       "package": "@fontsource/ibm-plex-mono",
       "version": "5.3.2",
@@ -28,30 +29,6 @@
       "version": "5.3.2",
       "bytes": 15588,
       "sha256": "cecb8f0bc58b996a828bc0a23e2814e4acec33f0f531adf565c0248e242061e1"
-    },
-    "ibm-plex-sans-latin-400-normal.woff2": {
-      "package": "@fontsource/ibm-plex-sans",
-      "version": "5.3.1",
-      "bytes": 22588,
-      "sha256": "3b646991d30055a93a4ecc499713d4347953a74a947ecab435ab72070cbdab0e"
-    },
-    "ibm-plex-sans-latin-500-normal.woff2": {
-      "package": "@fontsource/ibm-plex-sans",
-      "version": "5.3.1",
-      "bytes": 24184,
-      "sha256": "0717336fb31fcdcde4b8deb3675bb4a0f7f6d484864afcd6751ac29975962203"
-    },
-    "ibm-plex-sans-latin-600-normal.woff2": {
-      "package": "@fontsource/ibm-plex-sans",
-      "version": "5.3.1",
-      "bytes": 24252,
-      "sha256": "8960851d691c054ed38e259bdcf1a6190d157b4203ed5bb32c632a863fb8ec2f"
-    },
-    "ibm-plex-sans-condensed-latin-600-normal.woff2": {
-      "package": "@fontsource/ibm-plex-sans-condensed",
-      "version": "5.3.1",
-      "bytes": 19816,
-      "sha256": "3d72a0923c5830358b0a8e25b258aecadbecbf542b6ee9a25f387803e37d56b9"
     }
   }
 }

@@ -751,6 +751,8 @@ async function renderA2(item: TriageRulingItem, entry?: { answer: Record<string,
   const id = item.client_id!;
   return render(TriageWorkbench, {
     props: {
+      // A ruled item is listed on the Done tab, so show that tab to see its chosen chip.
+      initialTab: entry ? "done" : "open",
       initialSnapshot: {
         packet_v: 2,
         packet_id: "p-a2",
@@ -786,7 +788,7 @@ test("A2: ack shows the chosen action in the queue and moves aria-pressed", asyn
   expect(pressedOf(acked, "Dismiss it")).toBe("false");
 });
 
-test("A2: approve shows the chosen action and keeps primary on non-dismiss buttons", async () => {
+test("A2: approve shows the chosen action and moves aria-pressed", async () => {
   const item = a2Item({
     kind: "approve",
     actions: ["approve", "dismiss"],
@@ -796,7 +798,7 @@ test("A2: approve shows the chosen action and keeps primary on non-dismiss butto
   expect(chosenChipOf(html, "Approve it")).toBe("approve");
   expect(pressedOf(html, "Approve it")).toBe("true");
   expect(pressedOf(html, "Dismiss")).toBe("false");
-  expect(html).toMatch(/class="wb-btn primary"[^>]*aria-pressed="true"[^>]*>\s*Approve it/);
+  expect(html).toMatch(/class="rl-choice [^"]*"[^>]*aria-pressed="true"[^>]*>\s*Approve it/);
 
   const moved = await renderA2(item, { answer: { action: "dismiss" }, rev: 3 });
   expect(chosenChipOf(moved, "Dismiss")).toBe("dismiss");
@@ -820,8 +822,8 @@ test("A2: binary shows the chosen value in the queue and moves aria-pressed", as
   const item = a2Item({ kind: "binary", positive: "present", negative: "absent" });
   const html = await renderA2(item, { answer: { value: "absent" }, rev: 2 });
   expect(chosenChipOf(html, "No, absent")).toBe("absent");
-  expect(pressedOf(html, "No, absent [n]")).toBe("true");
-  expect(pressedOf(html, "Yes, defect present [y]")).toBe("false");
+  expect(pressedOf(html, "No, absent")).toBe("true");
+  expect(pressedOf(html, "Yes, defect present")).toBe("false");
 });
 
 // --- A2 fix round 1: a pressed verdict stays distinguishable on primary buttons -----------
@@ -892,12 +894,14 @@ async function renderA3(
   items: TriageRulingItem[],
   answers: WorkbenchSnapshot["answers"] = {},
   packetExtra: Record<string, unknown> = {},
+  initialTab: "open" | "later" | "done" = "open",
 ): Promise<string> {
   const { default: TriageWorkbench } = await import(
     "../src/ruling/components/TriageWorkbench.svelte"
   );
   return render(TriageWorkbench, {
     props: {
+      initialTab,
       initialSnapshot: {
         packet_v: 2,
         packet_id: "p-a3",
@@ -927,16 +931,21 @@ test("A3: queue groups sit under real headings with counts of the list", async (
     done_1: { answer: { value: "present" }, rev: 1 },
     later_1: { answer: { skipped: true }, skipped: true, rev: 1 },
   });
-  expect(html).toMatch(/<h2[^>]*>To rule \(2\)<\/h2>/);
-  expect(html).toMatch(/<h2[^>]*>Decide later \(1\)<\/h2>/);
-  expect(html).toMatch(/<h2[^>]*>Done \(1\)<\/h2>/);
-  expect(html.indexOf("To rule (2)")).toBeLessThan(html.indexOf("Decide later (1)"));
-  expect(html.indexOf("Decide later (1)")).toBeLessThan(html.indexOf("Done (1)"));
+  // The groups are now tabs, in the same order, each with the count of its list.
+  const tab = (label: string, n: number) =>
+    new RegExp(`<button[^>]*class="rl-tab"[^>]*>\\s*<span class="rl-tab-label">${label}</span>\\s*<span class="rl-tab-count">${n}</span>`);
+  expect(html).toMatch(tab("To rule", 2));
+  expect(html).toMatch(tab("Later", 1));
+  expect(html).toMatch(tab("Done", 1));
+  expect(html.indexOf(">To rule<")).toBeLessThan(html.indexOf(">Later<"));
+  expect(html.indexOf(">Later<")).toBeLessThan(html.indexOf(">Done<"));
 });
 
-test("A3: search and filters are a closed details with the summary text", async () => {
+test("A3: search and filters are a button, closed until pressed, with the filters out of the page", async () => {
   const html = await renderA3([a3Item("open_1", a3Binary)]);
-  expect(html).toMatch(/<details class="wb-filters"(?![^>]*\sopen)[^>]*>\s*<summary[^>]*>Search and filters<\/summary>/);
+  expect(html).toContain('aria-label="Search and filters"');
+  expect(html).not.toContain("wb-filters-body");
+  expect(html).not.toContain('aria-label="Filter by deck"');
 });
 
 test("A3: the page has Queue, This item and Your ruling regions", async () => {
@@ -981,9 +990,12 @@ test("A3: producer metadata is in a closed Details; warnings stay visible outsid
 });
 
 test("A3: queue rows drop the answer-status chip; the chosen chip is ok, not accent", async () => {
-  const html = await renderA3([a3Item("done_1", a3Binary)], {
-    done_1: { answer: { value: "present" }, rev: 1 },
-  });
+  const html = await renderA3(
+    [a3Item("done_1", a3Binary)],
+    { done_1: { answer: { value: "present" }, rev: 1 } },
+    {},
+    "done",
+  );
   expect(html).not.toMatch(/class="wb-chip">ruled<\/span>/);
   expect(html).toMatch(/<span class="wb-chip ok" data-chosen="present">/);
 });
@@ -1010,10 +1022,11 @@ test("A3 fix 3: the warnings box renders when a source is stale", async () => {
   expect(html).toContain("wb-warnings");
 });
 
-test("A3 fix 4: the filters and Details summaries carry a disclosure marker that changes when open", () => {
+test("A3 fix 4: the Details summary carries a disclosure marker that changes when open", () => {
   const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
-  expect(css).toMatch(/\.wb-filters-summary::before,\s*\.wb-meta-details > summary::before\s*\{\s*content:\s*"▸"/);
-  expect(css).toMatch(/\.wb-filters\[open\] > \.wb-filters-summary::before,\s*\.wb-meta-details\[open\] > summary::before\s*\{\s*content:\s*"▾"/);
+  expect(css).toMatch(/\.wb-meta-details > summary::before\s*\{\s*content:\s*"▸"/);
+  expect(css).toMatch(/\.wb-meta-details\[open\] > summary::before\s*\{\s*content:\s*"▾"/);
+  expect(css).not.toContain(".wb-filters-summary");
 });
 
 test("A3 fix 5: ack, approve and classify rows end with a plain Decide later button", async () => {

@@ -218,9 +218,10 @@ async function renderLegend(mode: "blind" | "triage"): Promise<string> {
   return render(KeyboardLegend, { props: { open: true, mode, onClose: () => {} } }).body;
 }
 
-test("A5: the y/n row reads first choice / second choice / Decide later", async () => {
+test("A5: the y/n row reads Yes / No on yes-or-no items / Decide later", async () => {
   const html = await renderLegend("blind");
-  expect(html).toContain("First choice / second choice / Decide later");
+  expect(html).toContain("Yes / No on yes-or-no items / Decide later");
+  expect(html).not.toContain("First choice");
   expect(html).not.toContain("Present / absent");
 });
 

@@ -8,6 +8,7 @@
     getBlindSurface,
   } from "../blind-filter";
   import { choicesFor, chosenLabel, chosenValue } from "../choices";
+  import { primaryOf, ruleIfSelected } from "../verdicts";
   import { createRulingChannelForRuntime } from "../channel-factory";
   import { dialogClosesOn } from "../dialog-focus";
   import {
@@ -17,7 +18,22 @@
   } from "../draft-state";
   import { enterSavesTags, isRegionControl } from "../enter-key";
   import { canDownloadLabels } from "../labels-download";
-  import { groupQueue, needsSelectionSync, nextOpenId } from "../queue-groups";
+  import {
+    browserMatchMedia,
+    canRuleByKey,
+    initialNarrow,
+    keyAllowedWithoutItem,
+    nextInTab,
+    sheetBlocksKeys,
+    watchNarrow,
+  } from "../layout";
+  import {
+    groupQueue,
+    needsSelectionSync,
+    nextOpenId,
+    type QueueGroup,
+    type QueueGroupKey,
+  } from "../queue-groups";
   import { severityForKey } from "../severity-keys";
   import type {
     AnswerStatus,
@@ -32,15 +48,27 @@
   import ImageViewer from "./ImageViewer.svelte";
   import KeyboardLegend from "./KeyboardLegend.svelte";
   import ProseDiffEditor from "./ProseDiffEditor.svelte";
+  import RulingLayout from "./RulingLayout.svelte";
   import SheetOnlyList from "./SheetOnlyList.svelte";
+  import VerdictGroup from "./VerdictGroup.svelte";
 
   interface Props {
     initialPacket?: RulingPacket | null;
     initialSnapshot?: WorkbenchSnapshot | null;
     channelFactory?: () => RulingChannel;
+    /** Overrides the screen-width detection of the phone layout. */
+    narrow?: boolean;
+    /** The tab shown first. */
+    initialTab?: QueueGroupKey;
   }
 
-  let { initialPacket = null, initialSnapshot = null, channelFactory }: Props = $props();
+  let {
+    initialPacket = null,
+    initialSnapshot = null,
+    channelFactory,
+    narrow: narrowProp,
+    initialTab = "open",
+  }: Props = $props();
 
   /**
    * The packet arrives already projected through `assertBlindSafePacket` (RulingShell, or the
@@ -98,6 +126,11 @@
   let rewriteTextareaEl = $state<HTMLTextAreaElement | null>(null);
   let rootEl = $state<HTMLElement | null>(null);
   let filtersOpen = $state(false);
+  let activeTab = $state<QueueGroupKey>(untrack(() => initialTab));
+  // Narrow only: whether the full-screen open item replaces the feed.
+  let open = $state(false);
+  let detectedNarrow = $state(initialNarrow(browserMatchMedia()));
+  const narrow = $derived(narrowProp ?? detectedNarrow);
   // Whether the saved answers have been loaded into the form; set once, by the first live or
   // offline snapshot, so later snapshots never overwrite what is being typed.
   let savedAnswersLoaded = false;
@@ -147,6 +180,19 @@
   const displayOrder = $derived(queueGroups.flatMap((g) => g.items));
   const displayIndex = $derived(
     new Map(displayOrder.map((it, i) => [it.client_id, i] as const)),
+  );
+  // What the layout shows: the same groups, each item under its id.
+  type Entry = { id: string; item: BlindRulingItem };
+  const layoutGroups = $derived<QueueGroup<Entry>[]>(
+    queueGroups.map((g) => ({
+      ...g,
+      items: g.items.map((item) => ({ id: item.client_id, item })),
+    })),
+  );
+  // The items on the active tab, which j and k move through.
+  const tabItems = $derived(queueGroups.find((g) => g.key === activeTab)?.items ?? []);
+  const doneCount = $derived(
+    items.filter((it) => getBlindAnswerStatus(it, answers, localSkipped) === "ruled").length,
   );
 
   const selectedIndex = $derived.by(() => {
@@ -211,10 +257,26 @@
   }
 
   function moveSelection(delta: number): void {
-    if (displayOrder.length === 0) return;
-    const cur = selectedIndex < 0 ? 0 : selectedIndex;
-    const nextIdx = Math.max(0, Math.min(displayOrder.length - 1, cur + delta));
-    selectItemById(displayOrder[nextIdx]!.client_id);
+    if (tabItems.length === 0) return;
+    const cur = tabItems.findIndex((it) => it.client_id === selectedId);
+    const nextIdx = cur < 0 ? 0 : Math.max(0, Math.min(tabItems.length - 1, cur + delta));
+    selectItemById(tabItems[nextIdx]!.client_id);
+  }
+
+  /** A tap on a feed card: select it, and on a phone open it full-screen. */
+  function selectFromFeed(id: string): void {
+    selectItemById(id);
+    if (narrow) open = true;
+  }
+
+  /** A tab press: show that tab, close the open item, and select its first item if the selection is elsewhere. */
+  function selectTab(key: QueueGroupKey): void {
+    activeTab = key;
+    open = false;
+    const group = queueGroups.find((g) => g.key === key);
+    if (group && group.items.length > 0 && !group.items.some((it) => it.client_id === selectedId)) {
+      selectItemById(group.items[0]!.client_id);
+    }
   }
 
   /** The displayed order with each item's status as it is now, read before a save changes it. */
@@ -230,7 +292,14 @@
     fromId: string,
     heldFocus = false,
   ): void {
-    const nextId = nextOpenId(order, fromId);
+    // On To rule, move to the next open item. On Later or Done, stay in that tab's list.
+    const nextId =
+      activeTab === "open"
+        ? nextOpenId(order, fromId)
+        : nextInTab(
+            order.filter((o) => o.status === (activeTab === "later" ? "skipped" : "ruled")).map((o) => o.id),
+            fromId,
+          );
     if (nextId !== null) selectItemById(nextId, heldFocus);
   }
 
@@ -385,6 +454,14 @@
       return;
     }
 
+    // The narrow search sheet owns the keyboard while it is open (it handles Escape and Tab itself).
+    if (sheetBlocksKeys(narrow, filtersOpen)) return;
+
+    // The selection may be outside the active tab (an empty Later or Done tab, or a filter): then
+    // only navigation and UI keys work, and nothing edits, saves or rules the hidden item.
+    const tabIds = tabItems.map((it) => it.client_id);
+    if (!canRuleByKey(selectedId, tabIds) && !keyAllowedWithoutItem(ev.key)) return;
+
     if (ev.key === "Escape") {
       if (inInput) {
         target.blur();
@@ -423,7 +500,8 @@
     }
     if (ev.key === "s") {
       ev.preventDefault();
-      void skipCurrent();
+      // Only an item in the active tab can be deferred by key (a filter may have hidden the selection).
+      if (canRuleByKey(selectedId, tabItems.map((it) => it.client_id))) void skipCurrent();
       return;
     }
     if (ev.key === "r") {
@@ -461,6 +539,7 @@
         void saveCurrentProse();
       }
     } else if (selectedItem.answer.kind === "binary") {
+      if (!canRuleByKey(selectedId, tabItems.map((it) => it.client_id))) return;
       if (ev.key === "y") {
         ev.preventDefault();
         void submitBinary(selectedItem.answer.positive);
@@ -506,7 +585,10 @@
     syncFromChannel();
     const unsub = ch.subscribe(syncFromChannel);
     window.addEventListener("keydown", handleKeydown);
+    if (narrowProp === undefined) detectedNarrow = initialNarrow(browserMatchMedia());
+    const stopWatching = narrowProp === undefined ? watchNarrow((v) => (detectedNarrow = v)) : () => {};
     return () => {
+      stopWatching();
       unsub();
       window.removeEventListener("keydown", handleKeydown);
       ch.destroy();
@@ -516,19 +598,28 @@
 </script>
 
 <div class="wb-root" data-epistemic-mode="blind" bind:this={rootEl}>
-  <header class="wb-topbar">
-    <div class="wb-title-group">
-      <h1 class="wb-title">{packetTitle ?? "Calibration Workbench"}</h1>
-      <span class="wb-mode-badge">Blind Calibration</span>
-      {#if snapshot}
-        <span class="wb-open-count">{openCount} to rule</span>
-        {#if snapshot.remaining_count > 0}
-          <span class="wb-muted">
-            Showing {items.length} of {snapshot.total_open_count} items{typeof snapshot.still_open_count === "number" ? ` · ${snapshot.still_open_count} open` : ""}
-          </span>
-        {/if}
-      {/if}
-    </div>
+  <RulingLayout
+    groups={layoutGroups}
+    {activeTab}
+    onTab={selectTab}
+    selectedId={selectedItem ? selectedItem.client_id : null}
+    onSelect={selectFromFeed}
+    {open}
+    onBack={() => (open = false)}
+    title={packetTitle ?? "Calibration Workbench"}
+    progress={{ done: doneCount, total: items.length }}
+    narrow={narrow}
+    blind
+    bind:toolsOpen={filtersOpen}
+    {activeFilterCount}
+  >
+  {#snippet chrome()}
+    <span class="wb-mode-badge">Blind Calibration</span>
+    {#if snapshot && snapshot.remaining_count > 0}
+      <span class="wb-muted">
+        Showing {items.length} of {snapshot.total_open_count} items{typeof snapshot.still_open_count === "number" ? ` · ${snapshot.still_open_count} open` : ""}
+      </span>
+    {/if}
     <div class="wb-status-group">
       <span class="wb-status-pill" data-status={status}>
         <span class="wb-dot" aria-hidden="true"></span>
@@ -556,8 +647,9 @@
         ? Shortcuts
       </button>
     </div>
-  </header>
+  {/snippet}
 
+  {#snippet banners()}
   {#if accessNote}
     <div class={`wb-banner ${status === "error" ? "bad" : ""}`.trim()} role="status">
       {accessNote}
@@ -568,9 +660,12 @@
   {:else if lastError && lastError !== accessNote}
     <div class="wb-banner bad" role="alert">{lastError}</div>
   {/if}
+  {/snippet}
 
-  <details class="wb-filters" bind:open={filtersOpen}>
-    <summary class="wb-filters-summary">Search and filters{activeFilterCount > 0 ? ` (${activeFilterCount} active)` : ""}</summary>
+  {#snippet tools()}
+    {#if activeFilterCount > 0}
+      <p class="wb-muted">{activeFilterCount} filter{activeFilterCount === 1 ? "" : "s"} active</p>
+    {/if}
     <div class="wb-filters-body">
     <input
       bind:this={searchInputEl}
@@ -605,54 +700,60 @@
       <option value="skipped">skipped</option>
     </select>
     </div>
-  </details>
+  {/snippet}
 
-  <div class="wb-split">
-    <aside class="wb-queue-pane" aria-label="Queue">
-      <div class="wb-queue-head">
-        <span>Queue ({filteredItems.length})</span>
-        <span>{selectedIndex >= 0 ? `${selectedIndex + 1} / ${filteredItems.length}` : "0 / 0"}</span>
-      </div>
-      {#if filteredItems.length === 0}
-        <p class="wb-muted" style="padding: 14px;">No items match the current filters.</p>
-      {:else}
-        <div class="wb-queue-groups">
-        {#each queueGroups as group (group.key)}
-          <h2 class="wb-queue-group-title">{group.title} ({group.items.length})</h2>
-          <ul class="wb-queue-list">
-          {#each group.items as item (item.client_id)}
-            {@const deck = getBlindDeck(item)}
-            {@const surface = getBlindSurface(item)}
-            {@const chosenRaw = choicesFor(item.answer).length > 0 ? chosenValue(answers[item.client_id]) : null}
-            <li class="wb-queue-row">
-              <button
-                type="button"
-                class="wb-queue-item-btn"
-                aria-current={selectedItem?.client_id === item.client_id ? "true" : undefined}
-                onclick={() => selectItemById(item.client_id)}
-              >
-                <div class="wb-queue-row-meta">
-                  {#if chosenRaw !== null}
-                    <span class="wb-chip ok" data-chosen={chosenRaw}>{chosenLabel(item.answer, answers[item.client_id])}</span>
-                  {/if}
-                  {#if deck}
-                    <span>{deck}</span>
-                  {/if}
-                  {#if surface}
-                    <span>{surface}</span>
-                  {/if}
-                </div>
-                <div class="wb-queue-snippet">{item.show.text ?? "(visual item)"}</div>
-              </button>
-            </li>
-          {/each}
-          </ul>
-        {/each}
-        </div>
+  {#snippet row(entry, ctx)}
+    {@const item = entry.item}
+    {@const deck = getBlindDeck(item)}
+    {@const surface = getBlindSurface(item)}
+    {@const chosenRaw = choicesFor(item.answer).length > 0 ? chosenValue(answers[item.client_id]) : null}
+    <div class="wb-queue-row-meta">
+      {#if chosenRaw !== null}
+        <span class="wb-chip ok" data-chosen={chosenRaw}>{chosenLabel(item.answer, answers[item.client_id])}</span>
       {/if}
-      <SheetOnlyList items={sheetItems} {sheetOnlyCount} />
-    </aside>
+      {#if deck}
+        <span>{deck}</span>
+      {/if}
+      {#if surface}
+        <span>{surface}</span>
+      {/if}
+    </div>
+    <div class={ctx.current ? "wb-queue-snippet wb-queue-snippet-full" : "wb-queue-snippet"}>
+      {item.show.text ?? "(visual item)"}
+    </div>
+  {/snippet}
 
+  {#snippet verdicts(entry)}
+    {@const item = entry.item}
+    {#if choicesFor(item.answer).length > 0}
+      <VerdictGroup
+        choices={choicesFor(item.answer)}
+        primary={primaryOf(item.answer)}
+        chosen={chosenValue(answers[item.client_id])}
+        size="compact"
+        disabled={!canRule || busy}
+        irreversible={item.answer.kind === "preview" ? [] : (item.answer.irreversible ?? [])}
+        onChoose={(choice) =>
+          ruleIfSelected(
+            item.client_id,
+            selectedItem ? selectedItem.client_id : null,
+            () => void submitBinary(choice.value),
+            selectFromFeed,
+          )}
+      />
+    {:else}
+      <button type="button" class="wb-btn rl-open-btn" onclick={() => selectFromFeed(item.client_id)}>Open</button>
+    {/if}
+  {/snippet}
+
+  {#snippet footer()}
+    {#if filteredItems.length === 0}
+      <p class="wb-muted">No items match the current filters.</p>
+    {/if}
+    <SheetOnlyList items={sheetItems} {sheetOnlyCount} />
+  {/snippet}
+
+  {#snippet detail()}
     <section class="wb-detail-pane" aria-label="This item">
       {#if !selectedItem}
         <p class="wb-muted">Select an item from the queue to review.</p>
@@ -758,32 +859,34 @@
           </div>
         {:else if selectedItem.answer.kind === "binary"}
           {@const savedVal = chosenValue(answers[selectedItem.client_id])}
-          <div class="wb-action-row">
-            {#each choicesFor(selectedItem.answer) as choice, i (choice.value)}
+          <div class="wb-controls">
+            <VerdictGroup
+              choices={choicesFor(selectedItem.answer)}
+              primary={primaryOf(selectedItem.answer)}
+              chosen={savedVal}
+              size="large"
+              hints={{ [selectedItem.answer.positive]: "y", [selectedItem.answer.negative]: "n" }}
+              disabled={!canRule || busy}
+              irreversible={selectedItem.answer.irreversible ?? []}
+              onChoose={(choice) => void submitBinary(choice.value)}
+            />
+            <div class="rl-decide">
               <button
                 type="button"
                 class="wb-btn"
-                aria-pressed={savedVal === choice.value ? "true" : "false"}
                 disabled={!canRule || busy}
-                onclick={() => void submitBinary(choice.value)}
+                onclick={skipCurrent}
               >
-                {choice.label} [{i === 0 ? "y" : "n"}]
+                Decide later [s]
               </button>
-            {/each}
-            <button
-              type="button"
-              class="wb-btn"
-              disabled={!canRule || busy}
-              onclick={skipCurrent}
-            >
-              Decide later [s]
-            </button>
+            </div>
           </div>
         {/if}
         </section>
       {/if}
     </section>
-  </div>
+  {/snippet}
+  </RulingLayout>
 
   <KeyboardLegend open={showShortcuts} mode="blind" onClose={() => (showShortcuts = false)} />
 </div>

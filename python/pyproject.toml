@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "doquet"
-version = "0.1.1"
+version = "0.1.2"
 license = "MIT"
 license-files = ["LICENSE"]
 description = "Prebuilt ruling page shells and packet injection for doquet"

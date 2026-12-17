@@ -7,14 +7,33 @@ export type QueueGroupKey = "open" | "later" | "done";
 export interface QueueGroup<T> {
   key: QueueGroupKey;
   title: string;
+  /** The short label on the tab that shows this group. */
+  tab: string;
   items: T[];
 }
 
-const GROUP_ORDER: readonly { key: QueueGroupKey; title: string; status: AnswerStatus }[] = [
-  { key: "open", title: "To rule", status: "unruled" },
-  { key: "later", title: "Decide later", status: "skipped" },
-  { key: "done", title: "Done", status: "ruled" },
+const GROUP_ORDER: readonly {
+  key: QueueGroupKey;
+  title: string;
+  tab: string;
+  status: AnswerStatus;
+}[] = [
+  { key: "open", title: "To rule", tab: "To rule", status: "unruled" },
+  { key: "later", title: "Decide later", tab: "Later", status: "skipped" },
+  { key: "done", title: "Done", tab: "Done", status: "ruled" },
 ];
+
+/** The tabs, in display order. Every key is always present, even when its group is empty. */
+export const TAB_ORDER: readonly { key: QueueGroupKey; tab: string }[] = GROUP_ORDER.map(
+  ({ key, tab }) => ({ key, tab }),
+);
+
+/** How many items each tab holds. All three keys are returned; a dropped group counts 0. */
+export function tabCounts<T>(groups: QueueGroup<T>[]): Record<QueueGroupKey, number> {
+  const counts: Record<QueueGroupKey, number> = { open: 0, later: 0, done: 0 };
+  for (const g of groups) counts[g.key] = g.items.length;
+  return counts;
+}
 
 /** Split items into To rule / Decide later / Done. Empty groups are dropped; item order is kept. */
 export function groupQueue<T>(
@@ -32,7 +51,7 @@ export function groupQueue<T>(
   for (const g of GROUP_ORDER) {
     const members = buckets.get(g.status);
     if (members && members.length > 0) {
-      groups.push({ key: g.key, title: g.title, items: members });
+      groups.push({ key: g.key, title: g.title, tab: g.tab, items: members });
     }
   }
   return groups;

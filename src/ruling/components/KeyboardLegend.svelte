@@ -42,10 +42,18 @@
     items[next]!.focus();
   }
 
-  // Escape and ? close the dialog in the page's window handler, which also ignores every other
-  // shortcut while the dialog is open. Closing here as well would toggle the dialog twice on ?.
+  // ? closes the dialog in the page's window handler, which also ignores every other shortcut while
+  // the dialog is open. Closing on ? here as well would toggle the dialog twice.
+  // Tab and Escape are this dialog's own: they stop here so a sheet behind it never handles them.
   function onDialogKeydown(ev: KeyboardEvent): void {
-    trapTab(ev);
+    if (ev.key === "Tab") {
+      trapTab(ev);
+      ev.stopPropagation();
+    } else if (ev.key === "Escape") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      onClose();
+    }
   }
 </script>
 
@@ -79,7 +87,7 @@
           <tr><td><kbd>f</kbd></td><td>Toggle "Fine (no defect)"</td></tr>
           <tr><td><kbd>1</kbd>..<kbd>9</kbd></td><td>Cycle rubric dimension (unset → clear → mild → unset)</td></tr>
           <tr><td><kbd>c</kbd> / <kbd>m</kbd></td><td>Set focused dimension to clear / mild</td></tr>
-          <tr><td><kbd>y</kbd> / <kbd>n</kbd> / <kbd>s</kbd></td><td>First choice / second choice / Decide later</td></tr>
+          <tr><td><kbd>y</kbd> / <kbd>n</kbd> / <kbd>s</kbd></td><td>Yes / No on yes-or-no items / Decide later</td></tr>
           <tr><td><kbd>r</kbd></td><td>Focus the rewrite box (<kbd>Esc</kbd> returns to queue)</td></tr>
           <tr><td><kbd>Enter</kbd> / <kbd>⌘Enter</kbd></td><td>Save the marked defects and go to the next open item. Other items are ruled with their buttons.</td></tr>
           {#if mode === "triage"}

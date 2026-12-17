@@ -463,6 +463,8 @@ test("A2: BlindWorkbench shows the chosen binary label in the queue row and move
   const render1 = (answers: WorkbenchSnapshot["answers"]) =>
     render(BlindWorkbench, {
       props: {
+        // The ruled item is listed on the Done tab, so show that tab to see its chosen label.
+        initialTab: "done",
         initialSnapshot: {
           packet_v: 2,
           packet_id: "pkt-blind-a2",
@@ -479,8 +481,8 @@ test("A2: BlindWorkbench shows the chosen binary label in the queue row and move
 
   const html = render1({ blind_binary_a2: { answer: { value: "present" }, rev: 2 } });
   expect(html).toMatch(/data-chosen="present"[^>]*>\s*Yes, defect present\s*</);
-  expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>\s*Yes, defect present \[y\]\s*<\/button>/);
-  expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*>\s*No, absent \[n\]\s*<\/button>/);
+  expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>\s*Yes, defect present\s*<\/button>/);
+  expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*>\s*No, absent\s*<\/button>/);
   expect(html).not.toMatch(/\btag\b/i);
 });
 
@@ -521,9 +523,12 @@ test("A3: blind queue groups under headings, has the three regions, and labels s
     },
   }).body;
 
-  expect(html).toMatch(/<h2[^>]*>To rule \(1\)<\/h2>/);
-  expect(html).toMatch(/<h2[^>]*>Decide later \(1\)<\/h2>/);
-  expect(html).toMatch(/<h2[^>]*>Done \(1\)<\/h2>/);
+  // The groups are now tabs, in the same order, each with the count of its list.
+  const tab = (label: string) =>
+    new RegExp(`<span class="rl-tab-label">${label}</span>\\s*<span class="rl-tab-count">1</span>`);
+  expect(html).toMatch(tab("To rule"));
+  expect(html).toMatch(tab("Later"));
+  expect(html).toMatch(tab("Done"));
   expect(html).toContain('aria-label="Queue"');
   expect(html).toContain('aria-label="This item"');
   expect(html).toContain('aria-label="Your ruling"');

@@ -10,7 +10,24 @@
   } from "../draft-state";
   import { enterSavesTags, isRegionControl } from "../enter-key";
   import { canDownloadLabels } from "../labels-download";
-  import { groupQueue, needsSelectionSync, nextOpenId, rangeIds, withoutIds } from "../queue-groups";
+  import {
+    browserMatchMedia,
+    canRuleByKey,
+    initialNarrow,
+    keyAllowedWithoutItem,
+    nextInTab,
+    sheetBlocksKeys,
+    watchNarrow,
+  } from "../layout";
+  import {
+    groupQueue,
+    needsSelectionSync,
+    nextOpenId,
+    rangeIds,
+    withoutIds,
+    type QueueGroup,
+    type QueueGroupKey,
+  } from "../queue-groups";
   import { severityForKey } from "../severity-keys";
   import {
     collectTriageFacetOptions,
@@ -26,7 +43,8 @@
     getTriageWorkflowStatus,
     isBatchEligible,
   } from "../triage-filter";
-  import { choicesFor, chosenLabel, chosenValue } from "../choices";
+  import { choicesFor, chosenLabel, chosenValue, type Choice } from "../choices";
+  import { primaryOf, ruleIfSelected, sourceLine } from "../verdicts";
   import { dialogClosesOn } from "../dialog-focus";
   import type {
     AnswerStatus,
@@ -43,16 +61,28 @@
   import ImageViewer from "./ImageViewer.svelte";
   import KeyboardLegend from "./KeyboardLegend.svelte";
   import ProseDiffEditor from "./ProseDiffEditor.svelte";
+  import RulingLayout from "./RulingLayout.svelte";
   import SheetOnlyList from "./SheetOnlyList.svelte";
+  import VerdictGroup from "./VerdictGroup.svelte";
   import WaiversPreview from "./WaiversPreview.svelte";
 
   interface Props {
     initialPacket?: RulingPacket | null;
     initialSnapshot?: WorkbenchSnapshot | null;
     channelFactory?: () => RulingChannel;
+    /** Overrides the screen-width detection of the phone layout. */
+    narrow?: boolean;
+    /** The tab shown first. */
+    initialTab?: QueueGroupKey;
   }
 
-  let { initialPacket = null, initialSnapshot = null, channelFactory }: Props = $props();
+  let {
+    initialPacket = null,
+    initialSnapshot = null,
+    channelFactory,
+    narrow: narrowProp,
+    initialTab = "open",
+  }: Props = $props();
 
   function buildInitialSnap(): WorkbenchSnapshot | null {
     if (initialSnapshot) {
@@ -137,6 +167,11 @@
   let rewriteTextareaEl = $state<HTMLTextAreaElement | null>(null);
   let rootEl = $state<HTMLElement | null>(null);
   let filtersOpen = $state(false);
+  let activeTab = $state<QueueGroupKey>(untrack(() => initialTab));
+  // Narrow only: whether the full-screen open item replaces the feed.
+  let open = $state(false);
+  let detectedNarrow = $state(initialNarrow(browserMatchMedia()));
+  const narrow = $derived(narrowProp ?? detectedNarrow);
   // Whether the saved answers have been loaded into the form; set once, by the first live or
   // offline snapshot, so later snapshots never overwrite what is being typed.
   let savedAnswersLoaded = false;
@@ -201,6 +236,19 @@
   const displayOrder = $derived(queueGroups.flatMap((g) => g.items));
   const displayIndex = $derived(
     new Map(displayOrder.map((it, i) => [getTriageItemId(it), i] as const)),
+  );
+  // What the layout shows: the same groups, each item under its id.
+  type Entry = { id: string; item: TriageRulingItem };
+  const layoutGroups = $derived<QueueGroup<Entry>[]>(
+    queueGroups.map((g) => ({
+      ...g,
+      items: g.items.map((item) => ({ id: getTriageItemId(item), item })),
+    })),
+  );
+  // The items on the active tab, which j and k move through.
+  const tabItems = $derived(queueGroups.find((g) => g.key === activeTab)?.items ?? []);
+  const doneCount = $derived(
+    items.filter((it) => getTriageAnswerStatus(it, answers, localSkipped) === "ruled").length,
   );
 
   const selectedIndex = $derived.by(() => {
@@ -347,10 +395,26 @@
   }
 
   function moveSelection(delta: number): void {
-    if (displayOrder.length === 0) return;
-    const cur = selectedIndex < 0 ? 0 : selectedIndex;
-    const nextIdx = Math.max(0, Math.min(displayOrder.length - 1, cur + delta));
-    selectItemById(getTriageItemId(displayOrder[nextIdx]!));
+    if (tabItems.length === 0) return;
+    const cur = tabItems.findIndex((it) => getTriageItemId(it) === selectedId);
+    const nextIdx = cur < 0 ? 0 : Math.max(0, Math.min(tabItems.length - 1, cur + delta));
+    selectItemById(getTriageItemId(tabItems[nextIdx]!));
+  }
+
+  /** A tap on a feed card: select it, and on a phone open it full-screen. */
+  function selectFromFeed(id: string): void {
+    selectItemById(id);
+    if (narrow) open = true;
+  }
+
+  /** A tab press: show that tab, close the open item, and select its first item if the selection is elsewhere. */
+  function selectTab(key: QueueGroupKey): void {
+    activeTab = key;
+    open = false;
+    const group = queueGroups.find((g) => g.key === key);
+    if (group && group.items.length > 0 && !group.items.some((it) => getTriageItemId(it) === selectedId)) {
+      selectItemById(getTriageItemId(group.items[0]!));
+    }
   }
 
   /** The displayed order with each item's status as it is now, read before a save changes it. */
@@ -366,7 +430,14 @@
     fromId: string,
     heldFocus = false,
   ): void {
-    const nextId = nextOpenId(order, fromId);
+    // On To rule, move to the next open item. On Later or Done, stay in that tab's list.
+    const nextId =
+      activeTab === "open"
+        ? nextOpenId(order, fromId)
+        : nextInTab(
+            order.filter((o) => o.status === (activeTab === "later" ? "skipped" : "ruled")).map((o) => o.id),
+            fromId,
+          );
     if (nextId !== null) selectItemById(nextId, heldFocus);
   }
 
@@ -563,6 +634,55 @@
     }
   }
 
+  /** Whether a ruling is one tap on a verdict button: no quote, rewrite, figure or lock fields to fill first. */
+  function isSingleTap(item: TriageRulingItem): boolean {
+    const a = item.answer;
+    if (choicesFor(a).length === 0) return false;
+    if (a.kind === "ack") {
+      const actions = a.actions ?? ["ack"];
+      const needsQuote =
+        getTriageMeta(item)?.needs_quote === true ||
+        actions.includes("dismiss_feedback") ||
+        actions.includes("resolve_feedback");
+      return !needsQuote;
+    }
+    if (a.kind === "approve") {
+      const actions = a.actions?.length ? a.actions : ["approve", "dismiss"];
+      const isFlowLock =
+        getTriageMeta(item)?.flow_lock === true || actions.some((x) => x.startsWith("lock_") || x === "reapprove");
+      // A repin shows run, output, sha or freshness in the open item; it is not one tap.
+      const meta = getTriageMeta(item);
+      const hasRepinDetail =
+        (item.show.run_id ?? meta?.run_id) ||
+        (item.show.output_path ?? meta?.output_path) ||
+        (item.show.sha256 ?? meta?.sha256) ||
+        (item.show.fresh ?? meta?.fresh) !== undefined;
+      return !isFlowLock && !a.candidates?.length && !actions.includes("graduate_to_figure") && !hasRepinDetail;
+    }
+    return true;
+  }
+
+  /** What a verdict submits for the current item: the choice payload plus the item's draft fields, as before. */
+  function payloadFor(item: TriageRulingItem, choice: Choice): Record<string, unknown> {
+    if (item.answer.kind === "ack") {
+      return {
+        ...choice.payload,
+        note: noteDraft.trim() || null,
+        ...(quoteDraft.trim() ? { quote: quoteDraft.trim() } : {}),
+      };
+    }
+    if (item.answer.kind === "approve") {
+      return {
+        ...choice.payload,
+        ...(selectedFigureId ? { figure_id: selectedFigureId } : {}),
+        ...(quoteDraft.trim() ? { quote: quoteDraft.trim() } : {}),
+        ...(reviewedDraft.trim() ? { reviewed: reviewedDraft.trim() } : {}),
+        ...(candidateDraft.trim() ? { candidate: candidateDraft.trim() } : {}),
+      };
+    }
+    return choice.payload;
+  }
+
   function handleKeydown(ev: KeyboardEvent): void {
     const target = ev.target as HTMLElement | null;
     const inInput =
@@ -580,6 +700,14 @@
       }
       return;
     }
+
+    // The narrow search sheet owns the keyboard while it is open (it handles Escape and Tab itself).
+    if (sheetBlocksKeys(narrow, filtersOpen)) return;
+
+    // The selection may be outside the active tab (an empty Later or Done tab, or a filter): then
+    // only navigation and UI keys work, and nothing edits, saves or rules the hidden item.
+    const tabIds = tabItems.map((it) => getTriageItemId(it));
+    if (!canRuleByKey(selectedId, tabIds) && !keyAllowedWithoutItem(ev.key)) return;
 
     if (ev.key === "Escape") {
       if (inInput) {
@@ -619,7 +747,8 @@
     }
     if (ev.key === "s") {
       ev.preventDefault();
-      void skipCurrent();
+      // Only an item in the active tab can be deferred by key (a filter may have hidden the selection).
+      if (canRuleByKey(selectedId, tabItems.map((it) => getTriageItemId(it)))) void skipCurrent();
       return;
     }
     if (ev.key === "r") {
@@ -666,6 +795,7 @@
         void saveCurrentTags();
       }
     } else if (selectedItem.answer.kind === "binary") {
+      if (!canRuleByKey(selectedId, tabItems.map((it) => getTriageItemId(it)))) return;
       if (ev.key === "y") {
         ev.preventDefault();
         void submitAnswer({ value: selectedItem.answer.positive });
@@ -711,7 +841,10 @@
     syncFromChannel();
     const unsub = ch.subscribe(syncFromChannel);
     window.addEventListener("keydown", handleKeydown);
+    if (narrowProp === undefined) detectedNarrow = initialNarrow(browserMatchMedia());
+    const stopWatching = narrowProp === undefined ? watchNarrow((v) => (detectedNarrow = v)) : () => {};
     return () => {
+      stopWatching();
       unsub();
       window.removeEventListener("keydown", handleKeydown);
       ch.destroy();
@@ -721,19 +854,29 @@
 </script>
 
 <div class="wb-root" data-epistemic-mode="triage" bind:this={rootEl}>
-  <header class="wb-topbar">
-    <div class="wb-title-group">
-      <h1 class="wb-title">{packetTitle ?? "Triage & Audit Workbench"}</h1>
-      <span class="wb-mode-badge triage">Triage Mode</span>
-      {#if snapshot}
-        <span class="wb-open-count">{openCount} to rule</span>
-        {#if snapshot.remaining_count > 0}
-          <span class="wb-muted">
-            Showing {items.length} of {snapshot.total_open_count} items{typeof snapshot.still_open_count === "number" ? ` · ${snapshot.still_open_count} open` : ""}
-          </span>
-        {/if}
-      {/if}
-    </div>
+  <RulingLayout
+    groups={layoutGroups}
+    {activeTab}
+    onTab={selectTab}
+    selectedId={selectedItem ? getTriageItemId(selectedItem) : null}
+    onSelect={selectFromFeed}
+    {open}
+    onBack={() => (open = false)}
+    title={packetTitle ?? "Triage & Audit Workbench"}
+    progress={{ done: doneCount, total: items.length }}
+    narrow={narrow}
+    sourceOf={(entry) => entry.item.adapter}
+    toRuleCount={openCount}
+    bind:toolsOpen={filtersOpen}
+    {activeFilterCount}
+  >
+  {#snippet chrome()}
+    <span class="wb-mode-badge triage">Triage Mode</span>
+    {#if snapshot && snapshot.remaining_count > 0}
+      <span class="wb-muted">
+        Showing {items.length} of {snapshot.total_open_count} items{typeof snapshot.still_open_count === "number" ? ` · ${snapshot.still_open_count} open` : ""}
+      </span>
+    {/if}
     <div class="wb-status-group">
       <span class="wb-status-pill" data-status={status}>
         <span class="wb-dot" aria-hidden="true"></span>
@@ -753,24 +896,12 @@
         ? Shortcuts
       </button>
     </div>
-  </header>
+  {/snippet}
 
-  {#if accessNote}
-    <div class={`wb-banner ${status === "error" ? "bad" : ""}`.trim()} role="status">
-      {accessNote}
-    </div>
-  {/if}
-  {#if conflictCount > 0 && lastError?.startsWith("Another tab")}
-    <div class="wb-banner" role="status">{lastError}</div>
-  {:else if lastError && lastError !== accessNote}
-    <div class="wb-banner bad" role="alert">{lastError}</div>
-  {/if}
-  {#if editorHint}
-    <div class="wb-banner" role="status">{editorHint}</div>
-  {/if}
-
-  <details class="wb-filters" bind:open={filtersOpen}>
-    <summary class="wb-filters-summary">Search and filters{activeFilterCount > 0 ? ` (${activeFilterCount} active)` : ""}</summary>
+  {#snippet tools()}
+    {#if activeFilterCount > 0}
+      <p class="wb-muted">{activeFilterCount} filter{activeFilterCount === 1 ? "" : "s"} active</p>
+    {/if}
     <div class="wb-filters-body">
     <input
       bind:this={searchInputEl}
@@ -824,7 +955,22 @@
       <option value="finding">finding</option>
     </select>
     </div>
-  </details>
+  {/snippet}
+
+  {#snippet banners()}
+  {#if accessNote}
+    <div class={`wb-banner ${status === "error" ? "bad" : ""}`.trim()} role="status">
+      {accessNote}
+    </div>
+  {/if}
+  {#if conflictCount > 0 && lastError?.startsWith("Another tab")}
+    <div class="wb-banner" role="status">{lastError}</div>
+  {:else if lastError && lastError !== accessNote}
+    <div class="wb-banner bad" role="alert">{lastError}</div>
+  {/if}
+  {#if editorHint}
+    <div class="wb-banner" role="status">{editorHint}</div>
+  {/if}
 
   {#if batchSelected.size > 0}
     <section class="wb-batch-bar" aria-label="Safe batch actions">
@@ -869,83 +1015,97 @@
       </button>
     </section>
   {/if}
+  {/snippet}
 
-  <div class="wb-split">
-    <aside class="wb-queue-pane" aria-label="Queue">
-      <div class="wb-queue-head">
-        <span>Queue ({filteredItems.length})</span>
-        <span>{selectedIndex >= 0 ? `${selectedIndex + 1} / ${filteredItems.length}` : "0 / 0"}</span>
-      </div>
-      {#if filteredItems.length === 0}
-        <p class="wb-muted" style="padding: 14px;">No items match the current filters.</p>
-      {:else}
-        <div class="wb-queue-groups">
-        {#each queueGroups as group (group.key)}
-          <h2 class="wb-queue-group-title">{group.title} ({group.items.length})</h2>
-          <ul class="wb-queue-list">
-          {#each group.items as item (getTriageItemId(item))}
-            {@const id = getTriageItemId(item)}
-            {@const wfStatus = getTriageWorkflowStatus(item, answers)}
-            {@const meta = getTriageMeta(item)}
-            {@const eligible = isBatchEligible(item, answers)}
-            {@const deck = getTriageDeck(item)}
-            {@const surface = getTriageSurface(item)}
-            {@const chosenRaw = choicesFor(item.answer).length > 0 ? chosenValue(answers[id]) : null}
-            <li class="wb-queue-row">
-              <div class="wb-checkbox-cell">
-                <input
-                  type="checkbox"
-                  checked={batchSelected.has(id)}
-                  disabled={!eligible}
-                  aria-label={`Select ${id} for batch action`}
-                  title={eligible ? "Select for batch action (x)" : "Batch disabled for conflicts or non-batchable items"}
-                  onclick={(e) => toggleBatchSelect(item, (e as MouseEvent).shiftKey)}
-                />
-              </div>
-              <button
-                type="button"
-                class="wb-queue-item-btn"
-                aria-current={selectedItem && getTriageItemId(selectedItem) === id ? "true" : undefined}
-                onclick={() => selectItemById(id)}
-              >
-                <div class="wb-queue-row-meta">
-                  {#if wfStatus === "conflict" || wfStatus === "relayed"}
-                    <span class={`wb-chip ${wfStatus === "conflict" ? "bad" : "warn"}`}>
-                      {wfStatus}
-                    </span>
-                  {/if}
-                  {#if chosenRaw !== null}
-                    <span class="wb-chip ok" data-chosen={chosenRaw}>{chosenLabel(item.answer, answers[id])}</span>
-                  {/if}
-                  {#if meta?.tag}<span class="wb-chip accent">{meta.tag}</span>{/if}
-                  {#if meta?.severity}
-                    <span class={`wb-chip ${meta.severity === "clear" ? "bad" : "warn"}`}>
-                      {meta.severity}
-                    </span>
-                  {/if}
-                  {#if meta?.disagreement}<span class="wb-chip">{meta.disagreement}</span>{/if}
-                  {#if meta?.source_freshness && (meta.source_freshness.state === "stale" || meta.source_freshness.state === "error")}
-                    <span
-                      class={`wb-chip ${freshnessChipClass(meta.source_freshness.state)}`}
-                      data-freshness-state={meta.source_freshness.state}
-                    >
-                      {getFreshnessBadgeLabel(meta.source_freshness)}
-                    </span>
-                  {/if}
-                  {#if deck}<span>{deck}</span>{/if}
-                  {#if surface}<span>{surface}</span>{/if}
-                </div>
-                <div class="wb-queue-snippet">{item.show.text ?? "(visual/triage item)"}</div>
-              </button>
-            </li>
-          {/each}
-          </ul>
-        {/each}
-        </div>
+  {#snippet rowAction(entry)}
+    {@const id = entry.id}
+    {@const eligible = isBatchEligible(entry.item, answers)}
+    <label class="wb-checkbox-cell">
+      <input
+        type="checkbox"
+        checked={batchSelected.has(id)}
+        disabled={!eligible}
+        aria-label={`Select ${id} for batch action`}
+        title={eligible ? "Select for batch action (x)" : "Batch disabled for conflicts or non-batchable items"}
+        onclick={(e) => toggleBatchSelect(entry.item, (e as MouseEvent).shiftKey)}
+      />
+    </label>
+  {/snippet}
+
+  {#snippet row(entry, ctx)}
+    {@const item = entry.item}
+    {@const id = entry.id}
+    {@const wfStatus = getTriageWorkflowStatus(item, answers)}
+    {@const meta = getTriageMeta(item)}
+    {@const deck = getTriageDeck(item)}
+    {@const surface = getTriageSurface(item)}
+    {@const chosenRaw = choicesFor(item.answer).length > 0 ? chosenValue(answers[id]) : null}
+    {#if ctx.current}
+      <div class="wb-queue-source">{sourceLine(item.adapter, id, meta?.source)}</div>
+    {/if}
+    <div class="wb-queue-row-meta">
+      {#if wfStatus === "conflict" || wfStatus === "relayed"}
+        <span class={`wb-chip ${wfStatus === "conflict" ? "bad" : "warn"}`}>
+          {wfStatus}
+        </span>
       {/if}
-      <SheetOnlyList items={sheetItems} {sheetOnlyCount} />
-    </aside>
+      {#if chosenRaw !== null}
+        <span class="wb-chip ok" data-chosen={chosenRaw}>{chosenLabel(item.answer, answers[id])}</span>
+      {/if}
+      {#if meta?.tag}<span class="wb-chip accent">{meta.tag}</span>{/if}
+      {#if meta?.severity}
+        <span class={`wb-chip ${meta.severity === "clear" ? "bad" : "warn"}`}>
+          {meta.severity}
+        </span>
+      {/if}
+      {#if meta?.disagreement}<span class="wb-chip">{meta.disagreement}</span>{/if}
+      {#if meta?.source_freshness && (meta.source_freshness.state === "stale" || meta.source_freshness.state === "error")}
+        <span
+          class={`wb-chip ${freshnessChipClass(meta.source_freshness.state)}`}
+          data-freshness-state={meta.source_freshness.state}
+        >
+          {getFreshnessBadgeLabel(meta.source_freshness)}
+        </span>
+      {/if}
+      {#if deck}<span>{deck}</span>{/if}
+      {#if surface}<span>{surface}</span>{/if}
+    </div>
+    <div class={ctx.current ? "wb-queue-snippet wb-queue-snippet-full" : "wb-queue-snippet"}>
+      {item.show.text ?? "(visual/triage item)"}
+    </div>
+  {/snippet}
 
+  {#snippet verdicts(entry)}
+    {@const item = entry.item}
+    {#if isSingleTap(item)}
+      <VerdictGroup
+        choices={choicesFor(item.answer)}
+        primary={primaryOf(item.answer)}
+        chosen={chosenValue(answers[entry.id])}
+        size="compact"
+        disabled={!canRule || busy}
+        irreversible={item.answer.kind === "preview" ? [] : (item.answer.irreversible ?? [])}
+        onChoose={(choice) =>
+          ruleIfSelected(
+            entry.id,
+            selectedItem ? getTriageItemId(selectedItem) : null,
+            () => void submitAnswer(payloadFor(item, choice)),
+            selectFromFeed,
+          )}
+      />
+    {:else}
+      <button type="button" class="wb-btn rl-open-btn" onclick={() => selectFromFeed(entry.id)}>Open</button>
+    {/if}
+  {/snippet}
+
+  {#snippet footer()}
+    {#if filteredItems.length === 0}
+      <p class="wb-muted">No items match the current filters.</p>
+    {/if}
+    <SheetOnlyList items={sheetItems} {sheetOnlyCount} />
+  {/snippet}
+
+  {#snippet detail()}
     <section class="wb-detail-pane" aria-label="This item">
       {#if !selectedItem}
         <p class="wb-muted">Select an item from the queue to triage.</p>
@@ -1189,21 +1349,22 @@
           </div>
         {:else if selectedItem.answer.kind === "binary"}
           {@const savedVal = chosenValue(answers[itemId])}
-          <div class="wb-action-row">
-            {#each choicesFor(selectedItem.answer) as choice, i (choice.value)}
-              <button
-                type="button"
-                class="wb-btn"
-                aria-pressed={savedVal === choice.value ? "true" : "false"}
-                disabled={!canRule || busy}
-                onclick={() => void submitAnswer(choice.payload)}
-              >
-                {choice.label} [{i === 0 ? "y" : "n"}]
+          <div class="wb-controls">
+            <VerdictGroup
+              choices={choicesFor(selectedItem.answer)}
+              primary={primaryOf(selectedItem.answer)}
+              chosen={savedVal}
+              size="large"
+              hints={{ [selectedItem.answer.positive]: "y", [selectedItem.answer.negative]: "n" }}
+              disabled={!canRule || busy}
+              irreversible={selectedItem.answer.irreversible ?? []}
+              onChoose={(choice) => void submitAnswer(choice.payload)}
+            />
+            <div class="rl-decide">
+              <button type="button" class="wb-btn" disabled={!canRule || busy} onclick={skipCurrent}>
+                Decide later [s]
               </button>
-            {/each}
-            <button type="button" class="wb-btn" disabled={!canRule || busy} onclick={skipCurrent}>
-              Decide later [s]
-            </button>
+            </div>
           </div>
         {:else if selectedItem.answer.kind === "ack"}
           {@const ackActions = selectedItem.answer.actions ?? ["ack"]}
@@ -1230,23 +1391,16 @@
               placeholder="Optional resolution note…"
               disabled={!canRule || busy}
             ></textarea>
-            <div class="wb-action-row">
-              {#each choicesFor(selectedItem.answer) as choice (choice.value)}
-                <button
-                  type="button"
-                  class="wb-btn primary"
-                  aria-pressed={chosenValue(answers[itemId]) === choice.value ? "true" : "false"}
-                  disabled={!canRule || busy}
-                  onclick={() =>
-                    void submitAnswer({
-                      ...choice.payload,
-                      note: noteDraft.trim() || null,
-                      ...(quoteDraft.trim() ? { quote: quoteDraft.trim() } : {}),
-                    })}
-                >
-                  {choice.label}
-                </button>
-              {/each}
+            <VerdictGroup
+              choices={choicesFor(selectedItem.answer)}
+              primary={primaryOf(selectedItem.answer)}
+              chosen={chosenValue(answers[itemId])}
+              size="large"
+              disabled={!canRule || busy}
+              irreversible={selectedItem.answer.irreversible ?? []}
+              onChoose={(choice) => void submitAnswer(payloadFor(selectedItem!, choice))}
+            />
+            <div class="rl-decide">
               <button type="button" class="wb-btn" disabled={!canRule || busy} onclick={skipCurrent}>
                 Decide later [s]
               </button>
@@ -1316,25 +1470,17 @@
                 </div>
               </div>
             {/if}
-            <div class="wb-action-row">
-              {#each choicesFor(selectedItem.answer) as choice (choice.value)}
-                <button
-                  type="button"
-                  class={`wb-btn ${choice.value !== "dismiss" && choice.value !== "dismiss_request" ? "primary" : ""}`.trim()}
-                  aria-pressed={chosenValue(answers[itemId]) === choice.value ? "true" : "false"}
-                  disabled={!canRule || busy || (choice.value === "graduate_to_figure" && !selectedFigureId)}
-                  onclick={() =>
-                    void submitAnswer({
-                      ...choice.payload,
-                      ...(selectedFigureId ? { figure_id: selectedFigureId } : {}),
-                      ...(quoteDraft.trim() ? { quote: quoteDraft.trim() } : {}),
-                      ...(reviewedDraft.trim() ? { reviewed: reviewedDraft.trim() } : {}),
-                      ...(candidateDraft.trim() ? { candidate: candidateDraft.trim() } : {}),
-                    })}
-                >
-                  {choice.label}
-                </button>
-              {/each}
+            <VerdictGroup
+              choices={choicesFor(selectedItem.answer)}
+              primary={primaryOf(selectedItem.answer)}
+              chosen={chosenValue(answers[itemId])}
+              size="large"
+              disabled={!canRule || busy}
+              disabledValues={selectedFigureId ? [] : ["graduate_to_figure"]}
+              irreversible={selectedItem.answer.irreversible ?? []}
+              onChoose={(choice) => void submitAnswer(payloadFor(selectedItem!, choice))}
+            />
+            <div class="rl-decide">
               <button type="button" class="wb-btn" disabled={!canRule || busy} onclick={skipCurrent}>
                 Decide later [s]
               </button>
@@ -1354,18 +1500,16 @@
                 {#if rtPanel}<div><strong>Panel:</strong> <code>{rtPanel}</code></div>{/if}
               </div>
             {/if}
-            <div class="wb-action-row">
-              {#each choicesFor(selectedItem.answer) as choice (choice.value)}
-                <button
-                  type="button"
-                  class="wb-btn"
-                  aria-pressed={chosenValue(answers[itemId]) === choice.value ? "true" : "false"}
-                  disabled={!canRule || busy}
-                  onclick={() => void submitAnswer(choice.payload)}
-                >
-                  {choice.label}
-                </button>
-              {/each}
+            <VerdictGroup
+              choices={choicesFor(selectedItem.answer)}
+              primary={primaryOf(selectedItem.answer)}
+              chosen={chosenValue(answers[itemId])}
+              size="large"
+              disabled={!canRule || busy}
+              irreversible={selectedItem.answer.irreversible ?? []}
+              onChoose={(choice) => void submitAnswer(choice.payload)}
+            />
+            <div class="rl-decide">
               <button type="button" class="wb-btn" disabled={!canRule || busy} onclick={skipCurrent}>
                 Decide later [s]
               </button>
@@ -1404,7 +1548,8 @@
         <WaiversPreview waivers={allWaivers} />
       {/if}
     </section>
-  </div>
+  {/snippet}
+  </RulingLayout>
 
   <KeyboardLegend open={showShortcuts} mode="triage" onClose={() => (showShortcuts = false)} />
 </div>
