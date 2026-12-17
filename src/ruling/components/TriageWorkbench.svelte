@@ -36,7 +36,7 @@
     isBatchEligible,
   } from "../triage-filter";
   import { choicesFor, chosenLabel, chosenValue, type Choice } from "../choices";
-  import { primaryOf, ruleIfSelected } from "../verdicts";
+  import { primaryOf, ruleIfSelected, sourceLine } from "../verdicts";
   import { dialogClosesOn } from "../dialog-focus";
   import type {
     AnswerStatus,
@@ -642,7 +642,14 @@
       const actions = a.actions?.length ? a.actions : ["approve", "dismiss"];
       const isFlowLock =
         getTriageMeta(item)?.flow_lock === true || actions.some((x) => x.startsWith("lock_") || x === "reapprove");
-      return !isFlowLock && !a.candidates?.length && !actions.includes("graduate_to_figure");
+      // A repin shows run, output, sha or freshness in the open item; it is not one tap.
+      const meta = getTriageMeta(item);
+      const hasRepinDetail =
+        (item.show.run_id ?? meta?.run_id) ||
+        (item.show.output_path ?? meta?.output_path) ||
+        (item.show.sha256 ?? meta?.sha256) ||
+        (item.show.fresh ?? meta?.fresh) !== undefined;
+      return !isFlowLock && !a.candidates?.length && !actions.includes("graduate_to_figure") && !hasRepinDetail;
     }
     return true;
   }
@@ -1007,7 +1014,7 @@
     </label>
   {/snippet}
 
-  {#snippet row(entry)}
+  {#snippet row(entry, ctx)}
     {@const item = entry.item}
     {@const id = entry.id}
     {@const wfStatus = getTriageWorkflowStatus(item, answers)}
@@ -1015,6 +1022,9 @@
     {@const deck = getTriageDeck(item)}
     {@const surface = getTriageSurface(item)}
     {@const chosenRaw = choicesFor(item.answer).length > 0 ? chosenValue(answers[id]) : null}
+    {#if ctx.current}
+      <div class="wb-queue-source">{sourceLine(item.adapter, id, meta?.source)}</div>
+    {/if}
     <div class="wb-queue-row-meta">
       {#if wfStatus === "conflict" || wfStatus === "relayed"}
         <span class={`wb-chip ${wfStatus === "conflict" ? "bad" : "warn"}`}>
@@ -1042,7 +1052,9 @@
       {#if deck}<span>{deck}</span>{/if}
       {#if surface}<span>{surface}</span>{/if}
     </div>
-    <div class="wb-queue-snippet">{item.show.text ?? "(visual/triage item)"}</div>
+    <div class={ctx.current ? "wb-queue-snippet wb-queue-snippet-full" : "wb-queue-snippet"}>
+      {item.show.text ?? "(visual/triage item)"}
+    </div>
   {/snippet}
 
   {#snippet verdicts(entry)}

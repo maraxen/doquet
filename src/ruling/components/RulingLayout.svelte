@@ -184,6 +184,9 @@
         {#snippet cardBody()}{@render row(item, { current: isCurrent })}{/snippet}
         {#snippet cardAction()}{@render rowAction?.(item)}{/snippet}
         {#snippet cardVerdicts()}{@render feedVerdicts?.(item)}{/snippet}
+        {#snippet cardOpen()}
+          <button type="button" class="wb-btn rl-open-btn" onclick={() => onSelect(item.id)}>Open</button>
+        {/snippet}
         <FeedCard
           {item}
           current={isCurrent}
@@ -192,8 +195,8 @@
           index={i}
           onSelect={() => onSelect(item.id)}
           body={cardBody}
-          action={rowAction ? cardAction : undefined}
-          verdicts={feedVerdicts && item.id === selectedId ? cardVerdicts : undefined}
+          action={rowAction && !isNarrow ? cardAction : undefined}
+          verdicts={feedVerdicts && item.id === selectedId ? cardVerdicts : isCurrent && feedVerdicts ? cardOpen : undefined}
         />
 
       {/each}

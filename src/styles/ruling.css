@@ -220,6 +220,24 @@ main:has(.wb-root) {
   overflow-wrap: anywhere;
 }
 
+.wb-queue-source {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.wb-queue-snippet.wb-queue-snippet-full {
+  font-size: var(--text-l);
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+}
+
+.rl-card-current .wb-queue-item-btn {
+  padding: var(--space-5);
+}
+
 .wb-chip {
   font-family: var(--mono);
   font-size: var(--text-2xs);
@@ -319,7 +337,7 @@ main:has(.wb-root) {
 
 .wb-btn:disabled,
 .wb-btn-sm:disabled {
-  opacity: 0.45;
+  opacity: var(--opacity-disabled);
   cursor: not-allowed;
 }
 
@@ -1097,7 +1115,7 @@ kbd {
 }
 
 .rl-choice:disabled {
-  opacity: 0.45;
+  opacity: var(--opacity-disabled);
   cursor: not-allowed;
 }
 
@@ -1118,6 +1136,12 @@ kbd {
 
 .rl-choice-neutral {
   background: var(--verdict-neutral);
+  color: var(--on-verdict-neutral);
+}
+
+/* On the current card the neutral fill equals the card colour, so it sits on the surface instead. */
+.rl-card-current .rl-choice-neutral {
+  background: var(--surface);
   color: var(--on-verdict-neutral);
 }
 

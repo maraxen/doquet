@@ -25,6 +25,19 @@ export function primaryOf(spec: RulingAnswerSpec): string | null {
 }
 
 /**
+ * The source line on the current card: "file, local id" when the id's last `|` segment is
+ * `file:local`, otherwise "source, segment". The adapter is never repeated.
+ */
+export function sourceLine(adapter: string, id: string, metaSource?: string | null): string {
+  const segment = id.split("|").pop() ?? id;
+  const colon = segment.lastIndexOf(":");
+  if (colon > 0 && colon < segment.length - 1) {
+    return `${segment.slice(0, colon)}, ${segment.slice(colon + 1)}`;
+  }
+  return `${metaSource ?? adapter}, ${segment}`;
+}
+
+/**
  * Click-time guard for a feed verdict: rule only when the card's item is the selected one;
  * otherwise select it and rule nothing. Returns whether `rule` ran.
  */

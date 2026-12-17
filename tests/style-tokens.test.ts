@@ -271,6 +271,8 @@ describe("text contrast, each theme, at least 4.5:1", () => {
   pairs.push(["--on-accent", "--accent"], ["--on-accent-human", "--accent-human"]);
   for (const k of ["keep", "neutral", "drop"]) pairs.push([`--on-verdict-${k}`, `--verdict-${k}`]);
   pairs.push(["--on-verdict-primary", "--gradient-primary"]);
+  // Neutral choices on the current card sit on --surface (the card itself is --surface-high).
+  pairs.push(["--on-verdict-neutral", "--surface"]);
 
   test("the helpers do what they claim (white on black, half-white over black)", () => {
     expect(contrast([255, 255, 255], [0, 0, 0])).toBeCloseTo(21, 5);

@@ -684,7 +684,7 @@
     </div>
   {/snippet}
 
-  {#snippet row(entry)}
+  {#snippet row(entry, ctx)}
     {@const item = entry.item}
     {@const deck = getBlindDeck(item)}
     {@const surface = getBlindSurface(item)}
@@ -700,7 +700,9 @@
         <span>{surface}</span>
       {/if}
     </div>
-    <div class="wb-queue-snippet">{item.show.text ?? "(visual item)"}</div>
+    <div class={ctx.current ? "wb-queue-snippet wb-queue-snippet-full" : "wb-queue-snippet"}>
+      {item.show.text ?? "(visual item)"}
+    </div>
   {/snippet}
 
   {#snippet verdicts(entry)}

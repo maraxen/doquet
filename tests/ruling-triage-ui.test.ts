@@ -788,7 +788,7 @@ test("A2: ack shows the chosen action in the queue and moves aria-pressed", asyn
   expect(pressedOf(acked, "Dismiss it")).toBe("false");
 });
 
-test("A2: approve shows the chosen action and keeps primary on non-dismiss buttons", async () => {
+test("A2: approve shows the chosen action and moves aria-pressed", async () => {
   const item = a2Item({
     kind: "approve",
     actions: ["approve", "dismiss"],

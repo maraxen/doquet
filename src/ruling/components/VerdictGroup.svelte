@@ -24,9 +24,14 @@
   const DROP_NAMES = ["dismiss", "drop", "reject", "absent"];
   const ordered = $derived(orderVerdicts(choices, primary, size));
 
+  const isDrop = (value: string): boolean => DROP_NAMES.includes(value) || irreversible.includes(value);
+  // Compact: the first button that is neither primary nor drop-type is "keep"; the rest are neutral.
+  const compactKeep = $derived(ordered.find((v) => v.value !== primary && !isDrop(v.value))?.value ?? null);
+
   function toneOf(value: string, role: string): string {
-    if (role === "primary") return "primary";
-    if (DROP_NAMES.includes(value) || irreversible.includes(value)) return "drop";
+    if (value === primary || role === "primary") return "primary";
+    if (isDrop(value)) return "drop";
+    if (size === "compact") return value === compactKeep ? "keep" : "neutral";
     if (role === "quiet") return "neutral";
     return "keep";
   }

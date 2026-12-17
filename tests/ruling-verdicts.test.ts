@@ -5,7 +5,7 @@ import { compile } from "svelte/compiler";
 import { render } from "svelte/server";
 import { FORBIDDEN_SHOW_KEYS } from "../src/ruling/blind-filter";
 import { choicesFor, labelFor, type Choice } from "../src/ruling/choices";
-import { orderVerdicts, primaryOf, ruleIfSelected } from "../src/ruling/verdicts";
+import { orderVerdicts, primaryOf, ruleIfSelected, sourceLine } from "../src/ruling/verdicts";
 import type { BlindRulingItem, RulingAnswerSpec, TriageRulingItem, WorkbenchSnapshot } from "../src/ruling/types";
 
 plugin({
@@ -119,6 +119,102 @@ test("VerdictGroup: the primary is first and gradient-toned; a drop value is dro
   expect(first!.text).toBe("Approve");
   expect(first!.open).toContain("rl-choice-primary");
   expect(second!.open).toContain("rl-choice-drop");
+});
+
+test("VerdictGroup compact: primary gets the primary tone; drop is drop; first other is keep, the rest neutral", async () => {
+  const choices = ["promote_to_spec", "dismiss", "later", "other"].map((value) => ({
+    value,
+    label: value,
+    payload: { action: value },
+  }));
+  const html = await renderGroup({ choices, primary: "promote_to_spec", size: "compact" });
+  const tones = buttons(html).map((b) => b.open.match(/rl-choice-(primary|drop|keep|neutral)/)![1]);
+  expect(tones).toEqual(["primary", "drop", "keep", "neutral"]);
+  expect(buttons(html).map((b) => b.text)[0]).toBe("promote_to_spec");
+  // Without a primary the first non-drop button is keep.
+  const plain = await renderGroup({ choices, primary: null, size: "compact" });
+  expect(buttons(plain).map((b) => b.open.match(/rl-choice-(primary|drop|keep|neutral)/)![1])).toEqual([
+    "keep",
+    "drop",
+    "neutral",
+    "neutral",
+  ]);
+});
+
+test("current card shows a source line and full text; others do not; blind has no source line", async () => {
+  const html = await renderTriage([triageItem("one"), triageItem("two")]);
+  const [current, other] = articles(html);
+  expect(current).toContain("wb-queue-source");
+  expect(current).toContain("wb-queue-snippet-full");
+  expect(other).not.toContain("wb-queue-source");
+  expect(other).not.toContain("wb-queue-snippet-full");
+  const { default: BlindWorkbench } = await import("../src/ruling/components/BlindWorkbench.svelte");
+  const blind = render(BlindWorkbench, {
+    props: { initialSnapshot: snapshot("blind", ["o1", "o2"].map(blindItem)), narrow: true },
+  }).body;
+  expect(blind).not.toContain("wb-queue-source");
+  expect(blind).toContain("wb-queue-snippet-full");
+});
+
+test("narrow hides the batch checkbox column; wide keeps it", async () => {
+  const items = [triageItem("one"), triageItem("two")];
+  expect(await renderTriage(items, true)).not.toContain("wb-checkbox-cell");
+  expect(await renderTriage(items, false)).toContain("wb-checkbox-cell");
+});
+
+test("a repin approve (sha or freshness detail) shows Open, not single-tap verdicts", async () => {
+  const repin = triageItem("rp", { kind: "approve", actions: ["approve", "dismiss"] });
+  (repin as unknown as { show: Record<string, unknown> }).show.sha256 = "ab".repeat(32);
+  const html = await renderTriage([repin]);
+  const [card] = articles(html);
+  expect(card).not.toContain('role="group"');
+  expect(card).toMatch(/<button[^>]*>\s*Open\s*<\/button>/);
+});
+
+test("the fallback current card (selection not in the tab) shows Open and no verdict group", async () => {
+  const { default: RulingLayout } = await import("../src/ruling/components/RulingLayout.svelte");
+  const { createRawSnippet } = await import("svelte");
+  const snip = (html: string) => createRawSnippet(() => ({ render: () => html }));
+  const html = render(RulingLayout as never, {
+    props: {
+      groups: [{ key: "open", title: "To rule", tab: "To rule", items: [{ id: "r1" }, { id: "r2" }] }],
+      activeTab: "open",
+      onTab: () => {},
+      selectedId: "elsewhere",
+      onSelect: () => {},
+      open: false,
+      onBack: () => {},
+      title: "T",
+      progress: { done: 0, total: 2 },
+      narrow: true,
+      row: snip("<span>row</span>"),
+      verdicts: snip('<div role="group">v</div>'),
+      detail: snip("<span>d</span>"),
+      tools: snip("<span>t</span>"),
+      chrome: snip("<span>c</span>"),
+    },
+  }).body;
+  expect(html).not.toContain('role="group"');
+  expect(html).toMatch(/<button[^>]*>\s*Open\s*<\/button>/);
+});
+
+test("sourceLine: file and local id from the last segment; never repeats the adapter", () => {
+  expect(sourceLine("praxia.ideas", "praxia.ideas|ideas.jsonl:idea-003", null)).toBe("ideas.jsonl, idea-003");
+  expect(sourceLine("praxia.ideas", "ideas.jsonl:idea-003", "ignored")).toBe("ideas.jsonl, idea-003");
+  expect(sourceLine("prose.feedback", "item_7", null)).toBe("prose.feedback, item_7");
+  expect(sourceLine("prose.feedback", "a|b|item_7", "meta.src")).toBe("meta.src, item_7");
+  expect(sourceLine("praxia.ideas", "praxia.ideas|plain", undefined)).toBe("praxia.ideas, plain");
+});
+
+test("neutral choices on the current card sit on the surface", () => {
+  const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
+  expect(css).toMatch(/\.rl-card-current \.rl-choice-neutral\s*\{\s*background:\s*var\(--surface\);\s*color:\s*var\(--on-verdict-neutral\);/);
+});
+
+test("disabled opacity is a token", () => {
+  const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
+  expect(css).not.toMatch(/opacity:\s*0\.\d/);
+  expect(readFileSync(root + "/src/styles/tokens.css", "utf8")).toContain("--opacity-disabled: 0.45;");
 });
 
 test("verdict styles use tokens only and keep a 44px minimum", () => {
