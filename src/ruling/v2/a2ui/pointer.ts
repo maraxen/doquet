@@ -18,6 +18,17 @@ function isIndex(segment: string): boolean {
   return /^(0|[1-9][0-9]*)$/.test(segment);
 }
 
+const FORBIDDEN_SEGMENTS = new Set(["__proto__", "constructor", "prototype"]);
+
+function isForbiddenSegment(segment: string): boolean {
+  return FORBIDDEN_SEGMENTS.has(segment);
+}
+
+function ownValue(record: object, segment: string): unknown {
+  if (!Object.prototype.hasOwnProperty.call(record, segment)) return undefined;
+  return (record as Record<string, unknown>)[segment];
+}
+
 /**
  * Reads `pointer` from `data`. A missing segment yields `undefined`.
  * Never throws on a missing path.
@@ -27,6 +38,7 @@ export function getPointer(data: unknown, pointer: string): unknown {
   if (segments === undefined) return undefined;
   let current: unknown = data;
   for (const segment of segments) {
+    if (isForbiddenSegment(segment)) return undefined;
     if (current === null || current === undefined) return undefined;
     if (Array.isArray(current)) {
       if (!isIndex(segment)) return undefined;
@@ -37,7 +49,7 @@ export function getPointer(data: unknown, pointer: string): unknown {
     }
     if (typeof current !== "object") return undefined;
     if (!Object.prototype.hasOwnProperty.call(current, segment)) return undefined;
-    current = (current as Record<string, unknown>)[segment];
+    current = ownValue(current, segment);
   }
   return current;
 }
@@ -57,6 +69,11 @@ export function setPointer(data: object, pointer: string, value: unknown): void 
   const segments = pointerSegments(pointer);
   if (segments === undefined || segments.length === 0) {
     throw new Error(`Invalid JSON Pointer: ${pointer}`);
+  }
+  for (const segment of segments) {
+    if (isForbiddenSegment(segment)) {
+      throw new Error(`Forbidden JSON Pointer segment: ${segment}`);
+    }
   }
 
   let current: unknown = data;
@@ -85,7 +102,7 @@ export function setPointer(data: object, pointer: string, value: unknown): void 
       continue;
     }
     const record = current as Record<string, unknown>;
-    const existing = record[segment];
+    const existing = ownValue(record, segment);
     if (existing === undefined) {
       const created = childContainer(next);
       record[segment] = created;

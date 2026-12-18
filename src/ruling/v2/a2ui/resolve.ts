@@ -27,26 +27,56 @@ export function isCall(v: unknown): v is Call {
   return isPlainObject(v) && typeof v["@call"] === "string";
 }
 
-function truthy(value: unknown): boolean {
-  return Boolean(value);
+/**
+ * Coerces a resolved DynamicBoolean the way web_core's coerceDynamicBoolean does.
+ *
+ * Booleans pass through. A ValidationResult object coerces to its `valid`
+ * boolean. Strings are true only for "true" (case-insensitive). Numbers are
+ * true when `!== 0` and not NaN. null, undefined, other objects and arrays
+ * are false.
+ */
+function validityOf(value: unknown): boolean | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const valid = (value as { valid?: unknown }).valid;
+  return typeof valid === "boolean" ? valid : undefined;
+}
+
+function coerceDynamicBoolean(value: unknown): boolean {
+  if (typeof value === "boolean") {
+    return value;
+  }
+  const valid = validityOf(value);
+  if (valid !== undefined) {
+    return valid;
+  }
+  if (typeof value === "string") {
+    return value.toLowerCase() === "true";
+  }
+  if (typeof value === "number") {
+    return value !== 0 && !Number.isNaN(value);
+  }
+  return false;
+}
+
+function requireValues(name: string, values: unknown): unknown[] {
+  if (!Array.isArray(values) || values.length < 2) {
+    throw new A2uiError("bad_args", `${name} requires at least 2 values`);
+  }
+  return values;
 }
 
 export const BASIC_FUNCTIONS: FunctionRegistry = new Map<string, FunctionImpl>([
   [
     "and",
-    (args) => {
-      const values = args.values;
-      return Array.isArray(values) && values.every(truthy);
-    },
+    (args) => requireValues("and", args.values).every(coerceDynamicBoolean),
   ],
   [
     "or",
-    (args) => {
-      const values = args.values;
-      return Array.isArray(values) && values.some(truthy);
-    },
+    (args) => requireValues("or", args.values).some(coerceDynamicBoolean),
   ],
-  ["not", (args) => !truthy(args.value)],
+  ["not", (args) => !coerceDynamicBoolean(args.value)],
 ]);
 
 function unsupportedAtKey(value: Record<string, unknown>): string | undefined {

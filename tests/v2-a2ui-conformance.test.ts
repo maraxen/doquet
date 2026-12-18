@@ -15,7 +15,7 @@ import {
 } from "@a2ui/web_core/v1_0";
 import { z } from "zod";
 import { compileModule } from "svelte/compiler";
-import { BASIC_FUNCTIONS, resolveDynamic } from "../src/ruling/v2/a2ui/resolve";
+import { A2uiError, BASIC_FUNCTIONS, resolveDynamic } from "../src/ruling/v2/a2ui/resolve";
 
 plugin({
   name: "svelte-module-compile",
@@ -93,6 +93,61 @@ const cases: ProbeCase[] = [
     value: { "@path": "/status" },
     update: { path: "/status", value: "ruled" },
   },
+  {
+    name: 'and over "false"',
+    data: { a: "false", b: true },
+    value: { "@call": "and", args: { values: [{ "@path": "/a" }, { "@path": "/b" }] } },
+  },
+  {
+    name: 'and over "true"',
+    data: { a: "true", b: true },
+    value: { "@call": "and", args: { values: [{ "@path": "/a" }, { "@path": "/b" }] } },
+  },
+  {
+    name: 'and over "TRUE"',
+    data: { a: "TRUE", b: true },
+    value: { "@call": "and", args: { values: [{ "@path": "/a" }, { "@path": "/b" }] } },
+  },
+  {
+    name: "and over 0",
+    data: { a: 0, b: true },
+    value: { "@call": "and", args: { values: [{ "@path": "/a" }, { "@path": "/b" }] } },
+  },
+  {
+    name: "and over 2",
+    data: { a: 2, b: true },
+    value: { "@call": "and", args: { values: [{ "@path": "/a" }, { "@path": "/b" }] } },
+  },
+  {
+    name: "and over NaN",
+    data: { a: NaN, b: true },
+    value: { "@call": "and", args: { values: [{ "@path": "/a" }, { "@path": "/b" }] } },
+  },
+  {
+    name: "and over []",
+    data: { a: [], b: true },
+    value: { "@call": "and", args: { values: [{ "@path": "/a" }, { "@path": "/b" }] } },
+  },
+  {
+    name: "and over {}",
+    data: { a: {}, b: true },
+    value: { "@call": "and", args: { values: [{ "@path": "/a" }, { "@path": "/b" }] } },
+  },
+  {
+    name: "and over a missing binding",
+    data: { b: true },
+    value: { "@call": "and", args: { values: [{ "@path": "/missing" }, { "@path": "/b" }] } },
+  },
+  {
+    name: 'not over "false"',
+    data: { a: "false" },
+    value: { "@call": "not", args: { value: { "@path": "/a" } } },
+  },
+  {
+    name: 'or over "TRUE"',
+    data: { a: "TRUE", b: false },
+    value: { "@call": "or", args: { values: [{ "@path": "/a" }, { "@path": "/b" }] } },
+  },
 ];
 
 function probeValue(surfaceId: string, data: Record<string, unknown>, value: unknown) {
@@ -157,3 +212,25 @@ for (const probe of cases) {
     }
   });
 }
+
+test("web_core conformance: single-value and errors", async () => {
+  const value = { "@call": "and", args: { values: [true] } };
+  try {
+    resolveDynamic(value, {}, BASIC_FUNCTIONS);
+    throw new Error("expected bad_args");
+  } catch (err) {
+    expect(err).toBeInstanceOf(A2uiError);
+    expect((err as A2uiError).code).toBe("bad_args");
+    expect((err as A2uiError).message).toContain("and");
+  }
+
+  let webCoreErrored = false;
+  try {
+    const { resolver } = probeValue("surf-single-value-and", {}, value);
+    cleanups.push(() => resolver.dispose());
+    readProbe(resolver);
+  } catch {
+    webCoreErrored = true;
+  }
+  expect(webCoreErrored).toBe(true);
+});

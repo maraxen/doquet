@@ -73,6 +73,45 @@ test("setPointer throws on a pointer into a non-object", () => {
   expect(() => setPointer({ a: 1 } as Record<string, unknown>, "/a/b", 2)).toThrow();
 });
 
+test("getPointer returns undefined for __proto__, constructor and prototype segments", () => {
+  const data = {
+    ok: 1,
+    constructor: { x: 1 },
+    prototype: { y: 2 },
+  };
+  expect(getPointer(data, "/__proto__")).toBeUndefined();
+  expect(getPointer(data, "/__proto__/polluted")).toBeUndefined();
+  expect(getPointer(data, "/constructor")).toBeUndefined();
+  expect(getPointer(data, "/constructor/x")).toBeUndefined();
+  expect(getPointer(data, "/prototype")).toBeUndefined();
+  expect(getPointer(data, "/prototype/y")).toBeUndefined();
+  expect(getPointer(data, "/ok")).toBe(1);
+});
+
+test("setPointer throws for __proto__, constructor and prototype segments", () => {
+  try {
+    expect(() => setPointer({}, "/__proto__/polluted", 1)).toThrow();
+    expect(() => setPointer({}, "/constructor/polluted", 1)).toThrow();
+    expect(() => setPointer({}, "/prototype/polluted", 1)).toThrow();
+    expect(() => setPointer({ nested: {} }, "/nested/__proto__/polluted", 1)).toThrow();
+    expect(({} as { polluted?: unknown }).polluted).toBeUndefined();
+  } finally {
+    delete (Object.prototype as { polluted?: unknown }).polluted;
+  }
+});
+
+test("setPointer and getPointer walk intermediates only via own properties", () => {
+  const proto = { inherited: { a: 1 } };
+  const data = Object.create(proto) as Record<string, unknown>;
+  data.own = { b: 2 };
+  expect(getPointer(data, "/inherited/a")).toBeUndefined();
+  expect(getPointer(data, "/own/b")).toBe(2);
+  setPointer(data, "/inherited/c", 3);
+  expect(Object.prototype.hasOwnProperty.call(data, "inherited")).toBe(true);
+  expect(data.inherited).toEqual({ c: 3 });
+  expect(proto.inherited).toEqual({ a: 1 });
+});
+
 test("isBinding and isCall recognise v1.0 @path and @call objects", () => {
   expect(isBinding({ "@path": "/x" })).toBe(true);
   expect(isBinding({ path: "/x" })).toBe(false);
@@ -103,6 +142,55 @@ test("resolveDynamic evaluates a nested call: not around a test function whose a
   };
   expect(resolveDynamic(value, { flag: true }, fns)).toBe(false);
   expect(resolveDynamic(value, { flag: false }, fns)).toBe(true);
+});
+
+test("and/or/not coerce DynamicBoolean values the way web_core does", () => {
+  const and = BASIC_FUNCTIONS.get("and")!;
+  const or = BASIC_FUNCTIONS.get("or")!;
+  const not = BASIC_FUNCTIONS.get("not")!;
+
+  expect(and({ values: ["false", true] })).toBe(false);
+  expect(and({ values: ["true", true] })).toBe(true);
+  expect(and({ values: ["TRUE", true] })).toBe(true);
+  expect(and({ values: [0, true] })).toBe(false);
+  expect(and({ values: [2, true] })).toBe(true);
+  expect(and({ values: [NaN, true] })).toBe(false);
+  expect(and({ values: [[], true] })).toBe(false);
+  expect(and({ values: [{}, true] })).toBe(false);
+  expect(and({ values: [undefined, true] })).toBe(false);
+  expect(and({ values: [null, true] })).toBe(false);
+  expect(and({ values: [{ valid: true }, true] })).toBe(true);
+  expect(and({ values: [{ valid: false }, true] })).toBe(false);
+
+  expect(or({ values: ["false", false] })).toBe(false);
+  expect(or({ values: ["TRUE", false] })).toBe(true);
+  expect(or({ values: [0, 2] })).toBe(true);
+
+  expect(not({ value: "false" })).toBe(true);
+  expect(not({ value: "true" })).toBe(false);
+  expect(not({ value: "TRUE" })).toBe(false);
+  expect(not({ value: 0 })).toBe(true);
+  expect(not({ value: 2 })).toBe(false);
+  expect(not({ value: NaN })).toBe(true);
+  expect(not({ value: [] })).toBe(true);
+  expect(not({ value: {} })).toBe(true);
+  expect(not({ value: undefined })).toBe(true);
+});
+
+test("and/or throw bad_args when values is not an array or has fewer than 2 items", () => {
+  for (const name of ["and", "or"] as const) {
+    const impl = BASIC_FUNCTIONS.get(name)!;
+    for (const args of [{}, { values: true }, { values: [true] }, { values: [] }]) {
+      try {
+        impl(args);
+        throw new Error(`expected bad_args for ${name}`);
+      } catch (err) {
+        expect(err).toBeInstanceOf(A2uiError);
+        expect((err as A2uiError).code).toBe("bad_args");
+        expect((err as A2uiError).message).toContain(name);
+      }
+    }
+  }
 });
 
 test("resolveDynamic evaluates and/or over a list containing bindings", () => {
