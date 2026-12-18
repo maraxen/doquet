@@ -844,7 +844,7 @@ function cssDecl(body: string | undefined, property: string): string | undefined
 }
 
 test("A2 fix 1: a chosen verdict is visible among primary buttons", () => {
-  const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
+  const css = (readFileSync(root + "/src/styles/ui.css", "utf8") + readFileSync(root + "/src/styles/ruling.css", "utf8"));
   const pressed = cssRuleBody(css, `.wb-btn[aria-pressed="true"]`);
   const unchosenPrimary = cssRuleBody(
     css,
@@ -933,7 +933,7 @@ test("A3: queue groups sit under real headings with counts of the list", async (
   });
   // The groups are now tabs, in the same order, each with the count of its list.
   const tab = (label: string, n: number) =>
-    new RegExp(`<button[^>]*class="rl-tab"[^>]*>\\s*<span class="rl-tab-label">${label}</span>\\s*<span class="rl-tab-count">${n}</span>`);
+    new RegExp(`<button[^>]*class="rl-tab"[^>]*>\\s*<span class="rl-tab-label">${label}</span>\\s*(?:<!--[^>]*-->)?<span class="rl-tab-count">${n}</span>`);
   expect(html).toMatch(tab("To rule", 2));
   expect(html).toMatch(tab("Later", 1));
   expect(html).toMatch(tab("Done", 1));
@@ -1023,7 +1023,7 @@ test("A3 fix 3: the warnings box renders when a source is stale", async () => {
 });
 
 test("A3 fix 4: the Details summary carries a disclosure marker that changes when open", () => {
-  const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
+  const css = (readFileSync(root + "/src/styles/ui.css", "utf8") + readFileSync(root + "/src/styles/ruling.css", "utf8"));
   expect(css).toMatch(/\.wb-meta-details > summary::before\s*\{\s*content:\s*"▸"/);
   expect(css).toMatch(/\.wb-meta-details\[open\] > summary::before\s*\{\s*content:\s*"▾"/);
   expect(css).not.toContain(".wb-filters-summary");
