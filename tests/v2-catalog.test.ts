@@ -598,3 +598,237 @@ test("a valid choice packet still loads after catalog checks", () => {
   const result = loadPacket(validChoicePacket());
   expect(result.ok).toBe(true);
 });
+
+const PROTOTYPE_COMPONENT_NAMES = ["constructor", "__proto__", "toString", "hasOwnProperty"] as const;
+const PROTOTYPE_FUNCTION_NAMES = ["constructor", "__proto__", "toString"] as const;
+
+for (const name of PROTOTYPE_COMPONENT_NAMES) {
+  test(`loadPacket refuses prototype-key component "${name}" as unknown_component without throwing`, () => {
+    expect(() => {
+      expectLoadError(packetWithCard([{ id: "root", component: name }]), "unknown_component", name);
+    }).not.toThrow();
+  });
+
+  test(`validateProps refuses prototype-key component "${name}" as unknown_component without throwing`, () => {
+    let errors: ReturnType<typeof validateProps> | undefined;
+    expect(() => {
+      errors = validateProps(component(name));
+    }).not.toThrow();
+    expect(errors?.some((error) => error.code === "unknown_component")).toBe(true);
+    expect(errors?.some((error) => error.message.includes(name))).toBe(true);
+  });
+}
+
+for (const name of PROTOTYPE_FUNCTION_NAMES) {
+  test(`loadPacket refuses @call named "${name}" as unknown_function without throwing`, () => {
+    expect(() => {
+      expectLoadError(
+        packetWithCard([
+          { id: "root", component: "Reveal", when: { "@call": name }, child: "body" },
+          { id: "body", component: "Text", text: "Hello" },
+        ]),
+        "unknown_function",
+        name,
+      );
+    }).not.toThrow();
+  });
+}
+
+test('validateProps refuses prop "__proto__" on a known component as bad_props', () => {
+  const node = JSON.parse('{"id":"node","component":"Text","text":"Hello","__proto__":{}}') as A2uiComponent;
+  let errors: ReturnType<typeof validateProps> | undefined;
+  expect(() => {
+    errors = validateProps(node);
+  }).not.toThrow();
+  expect(errors?.some((error) => error.code === "bad_props")).toBe(true);
+  expect(errors?.some((error) => error.message.includes("__proto__"))).toBe(true);
+});
+
+test('validateProps refuses prop "constructor" on a known component as bad_props', () => {
+  let errors: ReturnType<typeof validateProps> | undefined;
+  expect(() => {
+    errors = validateProps(component("Text", { text: "Hello", constructor: 1 }));
+  }).not.toThrow();
+  expect(errors?.some((error) => error.code === "bad_props")).toBe(true);
+  expect(errors?.some((error) => error.message.includes("constructor"))).toBe(true);
+});
+
+test("loadPacket never throws on odd JSON inputs", () => {
+  const oddInputs: unknown[] = [
+    null,
+    [],
+    5,
+    "x",
+    { items: null },
+    true,
+    undefined,
+    { schema: "doquet/2" },
+    { schema: "doquet/2", items: [null] },
+    { schema: "doquet/2", items: [5] },
+    { schema: "doquet/2", items: [[]] },
+    {
+      schema: "doquet/2",
+      a2ui_version: "1.0",
+      catalog: CATALOG,
+      epistemic_mode: "triage",
+      items: [
+        {
+          item_id: "item-1",
+          inputs_sha256: "abc123",
+          ruling: { kind: "choice", choices: [{ value: "promote", label: "Promote" }] },
+          data: {},
+          card: [null],
+        },
+      ],
+    },
+    {
+      schema: "doquet/2",
+      a2ui_version: "1.0",
+      catalog: CATALOG,
+      epistemic_mode: "triage",
+      items: [
+        {
+          item_id: "item-1",
+          inputs_sha256: "abc123",
+          ruling: { kind: "choice", choices: [{ value: "promote", label: "Promote" }] },
+          data: {},
+          card: [5],
+        },
+      ],
+    },
+    {
+      schema: "doquet/2",
+      a2ui_version: "1.0",
+      catalog: CATALOG,
+      epistemic_mode: "triage",
+      items: [
+        {
+          item_id: "item-1",
+          inputs_sha256: "abc123",
+          ruling: { kind: "choice", choices: [{ value: "promote", label: "Promote" }] },
+          data: {},
+          card: [[]],
+        },
+      ],
+    },
+    packetWithCard([
+      { id: "root", component: "Card", children: ["body"], title: [[["nested"]]] },
+      { id: "body", component: "Text", text: [[["nested"]]] },
+    ]),
+    packetWithCard([{ id: "root", component: "constructor" }]),
+    packetWithCard([{ id: "root", component: "__proto__" }]),
+    packetWithCard([
+      { id: "root", component: "Reveal", when: { "@call": "toString" }, child: "body" },
+      { id: "body", component: "Text", text: "Hello" },
+    ]),
+    packetWithCard([
+      { id: "root", component: "Metric", label: "Count", value: { nested: [1, [2, [3]]] } },
+    ]),
+    { schema: "doquet/2", items: { not: "an array" } },
+    [],
+    Number.NaN,
+  ];
+  expect(oddInputs.length).toBeGreaterThanOrEqual(20);
+  for (const input of oddInputs) {
+    expect(() => loadPacket(input)).not.toThrow();
+  }
+});
+
+test("validateProps refuses Metric.value {\"@path\": 5} as bad_props", () => {
+  const errors = validateProps(component("Metric", { label: "Count", value: { "@path": 5 } }));
+  expect(errors.some((error) => error.code === "bad_props")).toBe(true);
+});
+
+test("validateProps refuses Metric.value {\"@call\": 7} as bad_props", () => {
+  const errors = validateProps(component("Metric", { label: "Count", value: { "@call": 7 } }));
+  expect(errors.some((error) => error.code === "bad_props")).toBe(true);
+});
+
+test("validateProps refuses Tags.values {\"@path\": 5} as bad_props", () => {
+  const errors = validateProps(component("Tags", { values: { "@path": 5 } }));
+  expect(errors.some((error) => error.code === "bad_props")).toBe(true);
+});
+
+test("validateProps refuses Tags.values {\"@call\": 7} as bad_props", () => {
+  const errors = validateProps(component("Tags", { values: { "@call": 7 } }));
+  expect(errors.some((error) => error.code === "bad_props")).toBe(true);
+});
+
+test("validateProps refuses Evidence.items {\"@path\": 5} as bad_props", () => {
+  const errors = validateProps(component("Evidence", { items: { "@path": 5 } }));
+  expect(errors.some((error) => error.code === "bad_props")).toBe(true);
+});
+
+test("validateProps refuses Evidence.items {\"@call\": 7} as bad_props", () => {
+  const errors = validateProps(component("Evidence", { items: { "@call": 7 } }));
+  expect(errors.some((error) => error.code === "bad_props")).toBe(true);
+});
+
+test("validateProps still accepts a free dynamicValue that is not a binding or call", () => {
+  expect(validateProps(component("Metric", { label: "Count", value: { n: 3 } }))).toEqual([]);
+  expect(validateProps(component("Tags", { values: ["a", "b"] }))).toEqual([]);
+  expect(validateProps(component("Evidence", { items: [{ href: "file.ts:1" }] }))).toEqual([]);
+});
+
+test("agreesWithSuggestion is false when ruling.value is undefined", () => {
+  expect(
+    resolveCall(
+      {
+        "@call": "agreesWithSuggestion",
+        args: { ruling: { "@path": "/ruling" }, suggested: { "@path": "/agent/suggested" } },
+      },
+      dataModel({
+        ruling: { status: "ruled" },
+        agent: { suggested: "promote" },
+      }),
+    ),
+  ).toBe(false);
+});
+
+test("agreesWithSuggestion is false when suggested is undefined", () => {
+  expect(
+    resolveCall(
+      {
+        "@call": "agreesWithSuggestion",
+        args: { ruling: { "@path": "/ruling" }, suggested: { "@path": "/agent/suggested" } },
+      },
+      dataModel({
+        ruling: { status: "ruled", value: "promote" },
+        agent: {},
+      }),
+    ),
+  ).toBe(false);
+});
+
+test("agreesWithSuggestion is false when both ruling.value and suggested are undefined", () => {
+  expect(
+    resolveCall(
+      {
+        "@call": "agreesWithSuggestion",
+        args: { ruling: { "@path": "/ruling" }, suggested: { "@path": "/agent/suggested" } },
+      },
+      dataModel({
+        ruling: { status: "ruled" },
+        agent: {},
+      }),
+    ),
+  ).toBe(false);
+});
+
+test("isRuledAs is false when args.value is undefined", () => {
+  expect(
+    resolveCall(
+      { "@call": "isRuledAs", args: { ruling: { "@path": "/ruling" } } },
+      dataModel({ ruling: { status: "ruled" } }),
+    ),
+  ).toBe(false);
+});
+
+test("isRuledAs is false when args.value is undefined even if the item is ruled with a value", () => {
+  expect(
+    resolveCall(
+      { "@call": "isRuledAs", args: { ruling: { "@path": "/ruling" } } },
+      dataModel({ ruling: { status: "ruled", value: "promote" } }),
+    ),
+  ).toBe(false);
+});

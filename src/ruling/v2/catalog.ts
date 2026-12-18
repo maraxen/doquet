@@ -27,6 +27,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+function ownGet<T>(table: Record<string, T>, key: string): T | undefined {
+  return Object.hasOwn(table, key) ? table[key] : undefined;
+}
+
 function rulingOf(value: unknown): Record<string, unknown> | undefined {
   if (!isRecord(value)) return undefined;
   return value;
@@ -47,13 +51,19 @@ function isSkippedImpl(args: Record<string, unknown>): boolean {
 }
 
 function isRuledAsImpl(args: Record<string, unknown>): boolean {
+  if (args.value === undefined) return false;
   const ruling = rulingOf(args.ruling);
   return ruling?.status === "ruled" && ruling.value === args.value;
 }
 
 function agreesWithSuggestionImpl(args: Record<string, unknown>): boolean {
   const ruling = rulingOf(args.ruling);
-  return ruling?.status === "ruled" && ruling.value === args.suggested;
+  return (
+    ruling?.status === "ruled" &&
+    ruling.value !== undefined &&
+    args.suggested !== undefined &&
+    ruling.value === args.suggested
+  );
 }
 
 function isBlindImpl(args: Record<string, unknown>): boolean {
@@ -258,7 +268,16 @@ function checkKind(
     }
   }
 
-  if (kind === "dynamicValue") return undefined;
+  if (kind === "dynamicValue") {
+    if (isRecord(value) && ("@path" in value || "@call" in value)) {
+      if (isWellFormedBinding(value) || isWellFormedCall(value)) return undefined;
+      return badProps(
+        prop,
+        `Component "${componentId}" prop "${prop}" must be a well-formed binding or call`,
+      );
+    }
+    return undefined;
+  }
 
   if (kind === "dynamicString") {
     if (typeof value === "string" || isWellFormedBinding(value) || isWellFormedCall(value)) {
@@ -333,33 +352,44 @@ function checkKind(
  */
 export function validateProps(component: A2uiComponent): LoadError[] {
   const errors: LoadError[] = [];
-  const spec = rulingCatalog.components[component.component];
-  if (spec === undefined) {
+  if (!isRecord(component)) {
     errors.push({
       code: "unknown_component",
       path: "component",
-      message: `Unknown component "${component.component}"`,
+      message: `Unknown component "${String(component)}"`,
     });
     return errors;
   }
 
+  const componentName =
+    typeof component.component === "string" ? component.component : String(component.component);
+  const spec = ownGet(rulingCatalog.components, componentName);
+  if (spec === undefined) {
+    errors.push({
+      code: "unknown_component",
+      path: "component",
+      message: `Unknown component "${componentName}"`,
+    });
+    return errors;
+  }
+
+  const componentId = typeof component.id === "string" ? component.id : String(component.id ?? "");
+
   for (const key of Object.keys(component)) {
     if (RESERVED_KEYS.has(key)) continue;
-    const propSpec = spec.props[key];
+    const propSpec = ownGet(spec.props, key);
     if (propSpec === undefined) {
-      errors.push(
-        badProps(key, `Component "${component.id}" has unknown prop "${key}"`),
-      );
+      errors.push(badProps(key, `Component "${componentId}" has unknown prop "${key}"`));
       continue;
     }
-    const kindError = checkKind(component.id, key, propSpec.kind, component[key]);
+    const kindError = checkKind(componentId, key, propSpec.kind, component[key]);
     if (kindError !== undefined) errors.push(kindError);
   }
 
   for (const [prop, propSpec] of Object.entries(spec.props)) {
     if (propSpec.required === true && !(prop in component)) {
       errors.push(
-        badProps(prop, `Component "${component.id}" is missing required prop "${prop}"`),
+        badProps(prop, `Component "${componentId}" is missing required prop "${prop}"`),
       );
     }
   }

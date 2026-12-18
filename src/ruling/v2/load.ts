@@ -489,7 +489,7 @@ function checkCatalog(card: unknown[], itemPath: string, errors: LoadError[]): v
       continue;
     }
     const path = `${itemPath}.card[${i}]`;
-    if (rulingCatalog.components[entry.component] === undefined) {
+    if (!Object.hasOwn(rulingCatalog.components, entry.component)) {
       errors.push(
         error(
           "unknown_component",
@@ -519,7 +519,9 @@ function cloneJson<T>(value: T): T {
 function normalizeValue(value: unknown): unknown {
   if (isCall(value)) {
     const args: Record<string, unknown> = { ...(value.args ?? {}) };
-    const defaults = CALL_DEFAULTS[value["@call"]];
+    const defaults = Object.hasOwn(CALL_DEFAULTS, value["@call"])
+      ? CALL_DEFAULTS[value["@call"]]
+      : undefined;
     if (defaults !== undefined) {
       for (const [key, fallback] of Object.entries(defaults)) {
         if (!(key in args)) args[key] = cloneJson(fallback);
