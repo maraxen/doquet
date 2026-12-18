@@ -5,7 +5,9 @@ Exports:
 
 - `doquet/ruling`: `src/ruling/index.ts` (types, blind and triage filters, word diff, channels, channel factory)
 - `doquet/ruling/components/*`: Svelte components in `src/ruling/components/`
-- `doquet/styles/*`: `src/styles/{tokens,fonts,ruling}.css`
+- `doquet/ui`: `src/ui/index.ts` (the card and feed layout's helpers and the `FeedTab` type)
+- `doquet/ui/components/*`: `FeedLayout`, `FeedCard` and `TabBar` in `src/ui/components/`
+- `doquet/styles/*`: `src/styles/{tokens,fonts,ui,ruling}.css`
 
 The channel factory reads and writes the `cisternal_rulings` collection, which is the collection the cisternal ruling importer reads.
 
@@ -60,6 +62,29 @@ An ack answer with one label and one unlabelled action:
 ```
 
 The first button reads "Seen, no action". The second reads "Promote to spec", from its raw id.
+
+## The card and feed layout
+
+`doquet/ui` is the layout the ruling pages are built on, with nothing about rulings in it, so other apps can use it. On a phone it is a feed of cards under floating bottom tabs, with the open item full screen; from 1024px wide it is a rail, a feed and the open item side by side.
+
+```svelte
+<script lang="ts">
+  import FeedLayout from "doquet/ui/components/FeedLayout.svelte";
+  import "doquet/styles/fonts.css";
+  import "doquet/styles/tokens.css";
+  import "doquet/styles/ui.css";
+</script>
+
+<FeedLayout {items} tabs={[{ key: "now", label: "Now" }, { key: "done", label: "Done" }]}
+  {activeTab} {onTab} {selectedId} {onSelect} {open} {onBack} title="Today">
+  {#snippet row(item)}<span>{item.title}</span>{/snippet}
+  {#snippet detail()}…{/snippet}
+</FeedLayout>
+```
+
+The page decides what is counted. A tab shows a count only when it is given one, the head of the feed is the title unless a `head` snippet is passed, the open item shows "n of N" only with `position`, and there is a search button only when a `tools` snippet is passed. `choices` renders under the current card, and `identityOf` gives cards a colour rail. The ruling pages' `RulingLayout` is this layout with counts, a headline and a progress bar added.
+
+`ui.css` styles the layout and `ruling.css` adds only the ruling parts (progress, verdict buttons), so a page outside doquet imports `fonts.css`, `tokens.css` and `ui.css`. `fonts.css` loads the fonts from `/assets/fonts/`, so copy `public/assets/fonts/` there.
 
 ## Python API
 
