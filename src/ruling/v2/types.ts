@@ -119,6 +119,7 @@ export type LoadErrorCode =
   | "key_collision"
   | "swipe_collision"
   | "bad_url"
+  | "bad_ruling"
   | "blind_leak";
 
 export type LoadError = {

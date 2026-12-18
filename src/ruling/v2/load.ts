@@ -7,6 +7,10 @@ const RULING_KINDS = new Set(["choice", "tags", "conflict", "ack", "approve", "p
 const NOTE_VALUES = new Set(["none", "optional", "required"]);
 const VIEW_TYPES = new Set(["stack", "list", "board"]);
 const EPISTEMIC_MODES = new Set(["blind", "triage"]);
+const FEEDBACK_KINDS = new Set(["general", "algedonic"]);
+const BATCH_KINDS = new Set(["promote_relayed", "ack", "classify"]);
+const SAFE_URL_BASE = "https://doquet.invalid/";
+const SAFE_URL_ORIGIN = "https://doquet.invalid";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -22,12 +26,53 @@ function schemaLabel(raw: unknown): string {
   return String(raw.schema);
 }
 
-function isAllowedUrl(url: string): boolean {
-  const trimmed = url.trim();
-  const schemeMatch = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(trimmed);
-  if (!schemeMatch) return true;
-  const scheme = schemeMatch[1]!.toLowerCase();
-  return scheme === "http" || scheme === "https";
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+
+function isBindingOrCall(value: unknown): boolean {
+  return isRecord(value) && ("@path" in value || "@call" in value);
+}
+
+function itemIdOf(item: Record<string, unknown>): string {
+  return typeof item.item_id === "string" && item.item_id !== "" ? item.item_id : String(item.item_id);
+}
+
+function rulingError(path: string, itemId: string, field: string, detail: string): LoadError {
+  return error("bad_ruling", path, `Item "${itemId}" ruling ${field} ${detail}`);
+}
+
+/**
+ * Returns whether `url` is safe to open. Strips C0 controls and spaces from the
+ * ends, removes tab/LF/CR anywhere, rejects protocol-relative and mixed-slash
+ * prefixes, then accepts only http(s) URLs or same-origin relatives of the
+ * dummy base `https://doquet.invalid/`.
+ */
+export function isSafeUrl(url: string): boolean {
+  let start = 0;
+  let end = url.length;
+  while (start < end && url.charCodeAt(start) <= 0x20) start += 1;
+  while (end > start && url.charCodeAt(end - 1) <= 0x20) end -= 1;
+  const cleaned = url.slice(start, end).replace(/[\t\n\r]/g, "");
+  if (
+    cleaned.startsWith("//") ||
+    cleaned.startsWith("\\\\") ||
+    cleaned.startsWith("/\\") ||
+    cleaned.startsWith("\\/")
+  ) {
+    return false;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(cleaned, SAFE_URL_BASE);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return false;
+  }
+  const hasExplicitHttpScheme = /^https?:/i.test(cleaned);
+  return hasExplicitHttpScheme || parsed.origin === SAFE_URL_ORIGIN;
 }
 
 function actionEventName(action: unknown): string | undefined {
@@ -165,19 +210,39 @@ function checkActionsAndUrls(
         );
       }
     }
-    if (entry.component === "OpenLink" && typeof entry.url === "string" && !isAllowedUrl(entry.url)) {
-      errors.push(
-        error(
-          "bad_url",
-          `${path}.url`,
-          `OpenLink url "${entry.url}" is not https:, http: or a relative URL`,
-        ),
-      );
+    if (entry.component === "OpenLink") {
+      const id = String(entry.id ?? i);
+      if (!("url" in entry) || entry.url === undefined) {
+        errors.push(error("bad_url", `${path}.url`, `OpenLink ${id} has no url`));
+      } else if (typeof entry.url === "string") {
+        if (!isSafeUrl(entry.url)) {
+          errors.push(
+            error(
+              "bad_url",
+              `${path}.url`,
+              `OpenLink url "${entry.url}" is not a safe http(s) or relative URL`,
+            ),
+          );
+        }
+      } else if (!isBindingOrCall(entry.url)) {
+        errors.push(
+          error(
+            "bad_url",
+            `${path}.url`,
+            `OpenLink ${id} url ${JSON.stringify(entry.url)} is not a string or a binding`,
+          ),
+        );
+      }
     }
   }
 }
 
-function checkChoiceCollisions(ruling: unknown, itemPath: string, errors: LoadError[]): void {
+function checkChoiceCollisions(
+  ruling: unknown,
+  itemPath: string,
+  itemId: string,
+  errors: LoadError[],
+): void {
   if (!isRecord(ruling) || ruling.kind !== "choice" || !Array.isArray(ruling.choices)) return;
   const keys = new Map<string, number>();
   const swipes = new Map<string, number>();
@@ -191,7 +256,7 @@ function checkChoiceCollisions(ruling: unknown, itemPath: string, errors: LoadEr
           error(
             "key_collision",
             `${itemPath}.ruling.choices[${i}].key`,
-            `Choice key "${choice.key}" is used more than once`,
+            `Item "${itemId}" choice key "${choice.key}" is used more than once`,
           ),
         );
       } else {
@@ -205,7 +270,7 @@ function checkChoiceCollisions(ruling: unknown, itemPath: string, errors: LoadEr
           error(
             "swipe_collision",
             `${itemPath}.ruling.choices[${i}].swipe`,
-            `Swipe direction "${choice.swipe}" is used more than once`,
+            `Item "${itemId}" swipe direction "${choice.swipe}" is used more than once`,
           ),
         );
       } else {
@@ -215,33 +280,164 @@ function checkChoiceCollisions(ruling: unknown, itemPath: string, errors: LoadEr
   }
 }
 
-function checkRulingShape(ruling: unknown, path: string, errors: LoadError[]): void {
+function checkOptionalStringArray(
+  ruling: Record<string, unknown>,
+  field: string,
+  path: string,
+  itemId: string,
+  errors: LoadError[],
+): void {
+  if (ruling[field] === undefined) return;
+  if (!isStringArray(ruling[field])) {
+    errors.push(rulingError(`${path}.${field}`, itemId, field, "must be a string array"));
+  }
+}
+
+function checkOptionalBoolean(
+  ruling: Record<string, unknown>,
+  field: string,
+  path: string,
+  itemId: string,
+  errors: LoadError[],
+): void {
+  if (ruling[field] === undefined) return;
+  if (typeof ruling[field] !== "boolean") {
+    errors.push(rulingError(`${path}.${field}`, itemId, field, "must be a boolean"));
+  }
+}
+
+function checkRulingShape(ruling: unknown, path: string, itemId: string, errors: LoadError[]): void {
   if (!isRecord(ruling) || typeof ruling.kind !== "string" || !RULING_KINDS.has(ruling.kind)) {
     const kind = isRecord(ruling) ? String(ruling.kind) : typeof ruling;
-    errors.push(error("unsupported_schema", path, `Ruling kind "${kind}" is not a v2 ruling kind`));
+    errors.push(rulingError(path, itemId, "kind", `"${kind}" is not a v2 ruling kind`));
     return;
   }
   if (ruling.note !== undefined && (typeof ruling.note !== "string" || !NOTE_VALUES.has(ruling.note))) {
     errors.push(
-      error("unsupported_schema", `${path}.note`, `Ruling note "${String(ruling.note)}" is not none, optional or required`),
+      rulingError(`${path}.note`, itemId, "note", `"${String(ruling.note)}" is not none, optional or required`),
     );
   }
   if (ruling.kind === "choice") {
-    if (!Array.isArray(ruling.choices)) {
-      errors.push(error("unsupported_schema", `${path}.choices`, `Choice ruling is missing choices`));
+    if (!Array.isArray(ruling.choices) || ruling.choices.length === 0) {
+      errors.push(rulingError(`${path}.choices`, itemId, "choices", "must be a non-empty array"));
       return;
     }
+    const values = new Map<string, number>();
     for (let i = 0; i < ruling.choices.length; i++) {
       const choice = ruling.choices[i];
+      const choicePath = `${path}.choices[${i}]`;
       if (!isRecord(choice) || typeof choice.value !== "string" || typeof choice.label !== "string") {
         errors.push(
-          error(
-            "unsupported_schema",
-            `${path}.choices[${i}]`,
-            `Choice at ${path}.choices[${i}] must have string value and label`,
+          rulingError(choicePath, itemId, "choices", `choice at ${choicePath} must have string value and label`),
+        );
+        continue;
+      }
+      if ("key" in choice && choice.key !== undefined) {
+        if (typeof choice.key !== "string" || choice.key === "") {
+          errors.push(
+            rulingError(`${choicePath}.key`, itemId, "key", "must be a non-empty string"),
+          );
+        }
+      }
+      if ("swipe" in choice && choice.swipe !== undefined) {
+        if (choice.swipe !== "left" && choice.swipe !== "right") {
+          errors.push(
+            rulingError(`${choicePath}.swipe`, itemId, "swipe", `must be "left" or "right"`),
+          );
+        }
+      }
+      const previous = values.get(choice.value);
+      if (previous !== undefined) {
+        errors.push(
+          rulingError(
+            `${choicePath}.value`,
+            itemId,
+            "value",
+            `"${choice.value}" is used more than once`,
+          ),
+        );
+      } else {
+        values.set(choice.value, i);
+      }
+    }
+    return;
+  }
+  if (ruling.kind === "tags") {
+    if (!isStringArray(ruling.tags) || ruling.tags.length === 0) {
+      errors.push(rulingError(`${path}.tags`, itemId, "tags", "must be a non-empty string array"));
+    }
+    if (!isStringArray(ruling.severities) || ruling.severities.length === 0) {
+      errors.push(
+        rulingError(`${path}.severities`, itemId, "severities", "must be a non-empty string array"),
+      );
+    }
+    return;
+  }
+  if (ruling.kind === "conflict") {
+    checkOptionalStringArray(ruling, "tags", path, itemId, errors);
+    checkOptionalStringArray(ruling, "severities", path, itemId, errors);
+    return;
+  }
+  if (ruling.kind === "ack") {
+    checkOptionalStringArray(ruling, "actions", path, itemId, errors);
+    if (ruling.feedback_kind !== undefined) {
+      if (typeof ruling.feedback_kind !== "string" || !FEEDBACK_KINDS.has(ruling.feedback_kind)) {
+        errors.push(
+          rulingError(
+            `${path}.feedback_kind`,
+            itemId,
+            "feedback_kind",
+            `"${String(ruling.feedback_kind)}" is not general or algedonic`,
           ),
         );
       }
+    }
+    if (ruling.batch_kind !== undefined) {
+      if (typeof ruling.batch_kind !== "string" || !BATCH_KINDS.has(ruling.batch_kind)) {
+        errors.push(
+          rulingError(
+            `${path}.batch_kind`,
+            itemId,
+            "batch_kind",
+            `"${String(ruling.batch_kind)}" is not promote_relayed, ack or classify`,
+          ),
+        );
+      }
+    }
+    checkOptionalBoolean(ruling, "needs_quote", path, itemId, errors);
+    checkOptionalBoolean(ruling, "flow_lock", path, itemId, errors);
+    checkOptionalBoolean(ruling, "require_note", path, itemId, errors);
+    return;
+  }
+  if (ruling.kind === "approve") {
+    checkOptionalStringArray(ruling, "actions", path, itemId, errors);
+    if (ruling.candidates !== undefined) {
+      if (!Array.isArray(ruling.candidates)) {
+        errors.push(
+          rulingError(`${path}.candidates`, itemId, "candidates", "must be an array of objects with string figure_id"),
+        );
+      } else {
+        for (let i = 0; i < ruling.candidates.length; i++) {
+          const candidate = ruling.candidates[i];
+          if (!isRecord(candidate) || typeof candidate.figure_id !== "string") {
+            errors.push(
+              rulingError(
+                `${path}.candidates[${i}]`,
+                itemId,
+                "figure_id",
+                `candidate at ${path}.candidates[${i}] must have string figure_id`,
+              ),
+            );
+          }
+        }
+      }
+    }
+    checkOptionalBoolean(ruling, "allow_dismiss", path, itemId, errors);
+    return;
+  }
+  if (ruling.kind === "preview") {
+    if (ruling.command !== undefined && typeof ruling.command !== "string") {
+      errors.push(rulingError(`${path}.command`, itemId, "command", "must be a string"));
     }
   }
 }
@@ -252,17 +448,18 @@ function checkItem(item: unknown, index: number, errors: LoadError[]): void {
     errors.push(error("unsupported_schema", path, `Item at ${path} must be an object`));
     return;
   }
+  const itemId = itemIdOf(item);
   if (typeof item.item_id !== "string" || item.item_id === "") {
     errors.push(error("unsupported_schema", `${path}.item_id`, `Item at ${path} is missing item_id`));
   }
   if (typeof item.inputs_sha256 !== "string") {
     errors.push(
-      error("unsupported_schema", `${path}.inputs_sha256`, `Item "${String(item.item_id)}" is missing inputs_sha256`),
+      error("unsupported_schema", `${path}.inputs_sha256`, `Item "${itemId}" is missing inputs_sha256`),
     );
   }
   if (item.facets !== undefined) {
     if (!isRecord(item.facets)) {
-      errors.push(error("unsupported_schema", `${path}.facets`, `Item "${String(item.item_id)}" facets must be an object`));
+      errors.push(error("unsupported_schema", `${path}.facets`, `Item "${itemId}" facets must be an object`));
     } else {
       for (const [key, value] of Object.entries(item.facets)) {
         const kind = typeof value;
@@ -278,24 +475,24 @@ function checkItem(item: unknown, index: number, errors: LoadError[]): void {
       }
     }
   }
-  checkRulingShape(item.ruling, `${path}.ruling`, errors);
-  checkChoiceCollisions(item.ruling, path, errors);
+  checkRulingShape(item.ruling, `${path}.ruling`, itemId, errors);
+  checkChoiceCollisions(item.ruling, path, itemId, errors);
 
   if (!isRecord(item.data)) {
-    errors.push(error("unsupported_schema", `${path}.data`, `Item "${String(item.item_id)}" data must be an object`));
+    errors.push(error("unsupported_schema", `${path}.data`, `Item "${itemId}" data must be an object`));
   } else if (Object.prototype.hasOwnProperty.call(item.data, "ruling")) {
     errors.push(
       error(
         "ruling_in_data",
         `${path}.data.ruling`,
-        `Item "${String(item.item_id)}" data sets reserved key "ruling"`,
+        `Item "${itemId}" data sets reserved key "ruling"`,
       ),
     );
   }
 
   if (!Array.isArray(item.card)) {
     errors.push(
-      error("missing_root", `${path}.card`, `Item "${String(item.item_id)}" card must be an array with root id "root"`),
+      error("missing_root", `${path}.card`, `Item "${itemId}" card must be an array with root id "root"`),
     );
     return;
   }

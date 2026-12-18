@@ -1,8 +1,29 @@
 import { expect, test } from "bun:test";
-import { loadPacket } from "../src/ruling/v2/load";
+import { isSafeUrl, loadPacket } from "../src/ruling/v2/load";
 import type { PacketV2 } from "../src/ruling/v2/types";
 
 const CATALOG = "https://github.com/maraxen/doquet/catalogs/ruling/v1";
+
+const REFUSED_URLS = [
+  "java\tscript:alert(1)",
+  "\u0001javascript:x",
+  " javascript:x",
+  "JAVASCRIPT:x",
+  "data:text/html,x",
+  "file:///etc/passwd",
+  "mailto:a@b",
+  "//evil.com",
+  "\\\\evil.com",
+  "/\\evil.com",
+];
+
+const ACCEPTED_URLS = [
+  "https://ok.example",
+  "http://ok.example",
+  "/relative/path",
+  "relative",
+  "#frag",
+];
 
 function validChoicePacket(): PacketV2 {
   return {
@@ -40,16 +61,50 @@ function validChoicePacket(): PacketV2 {
   };
 }
 
+function packetWithItem(overrides: Record<string, unknown>): unknown {
+  const packet = validChoicePacket();
+  const item = packet.items[0]!;
+  return {
+    ...packet,
+    items: [{ ...item, ...overrides }],
+  };
+}
+
+function packetWithRuling(ruling: unknown): unknown {
+  return packetWithItem({ ruling });
+}
+
+function packetWithOpenLink(url: unknown): unknown {
+  return packetWithItem({
+    card: [
+      { id: "root", component: "Card", children: ["link"] },
+      { id: "link", component: "OpenLink", url, label: "Docs" },
+    ],
+  });
+}
+
+function packetMissingOpenLinkUrl(): unknown {
+  return packetWithItem({
+    card: [
+      { id: "root", component: "Card", children: ["link"] },
+      { id: "link", component: "OpenLink", label: "Docs" },
+    ],
+  });
+}
+
 function expectLoadError(
   raw: unknown,
   code: string,
   offender: string,
+  path: string,
 ): void {
   const result = loadPacket(raw);
   expect(result.ok).toBe(false);
   if (result.ok) return;
-  expect(result.errors[0]?.code).toBe(code);
-  expect(result.errors[0]?.message).toContain(offender);
+  const match = result.errors.find((error) => error.code === code && error.path === path);
+  expect(match).toBeDefined();
+  expect(match?.path).toBe(path);
+  expect(match?.message).toContain(offender);
 }
 
 test("a valid choice packet loads with translated === false", () => {
@@ -64,21 +119,17 @@ test("a valid choice packet loads with translated === false", () => {
 
 test("unsupported_schema: a packet whose schema is not doquet/2 is refused", () => {
   const raw = { ...validChoicePacket(), schema: "doquet/1" };
-  expectLoadError(raw, "unsupported_schema", "doquet/1");
-  const result = loadPacket(raw);
-  expect(result.ok).toBe(false);
-  if (result.ok) return;
-  expect(result.errors[0]?.path).toBe("$.schema");
+  expectLoadError(raw, "unsupported_schema", "doquet/1", "$.schema");
 });
 
 test("unsupported_a2ui_version: a2ui_version other than 1.0 is refused", () => {
   const raw = { ...validChoicePacket(), a2ui_version: "0.9" };
-  expectLoadError(raw, "unsupported_a2ui_version", "0.9");
+  expectLoadError(raw, "unsupported_a2ui_version", "0.9", "$.a2ui_version");
 });
 
 test("unknown_catalog: a catalog id other than the ruling catalog is refused", () => {
   const raw = { ...validChoicePacket(), catalog: "https://example.com/other-catalog" };
-  expectLoadError(raw, "unknown_catalog", "https://example.com/other-catalog");
+  expectLoadError(raw, "unknown_catalog", "https://example.com/other-catalog", "$.catalog");
 });
 
 test("ruling_in_data: a packet that sets data.ruling is refused", () => {
@@ -88,7 +139,7 @@ test("ruling_in_data: a packet that sets data.ruling is refused", () => {
     ...packet,
     items: [{ ...item, data: { ...item.data, ruling: { status: "ruled", value: "promote" } } }],
   };
-  expectLoadError(raw, "ruling_in_data", "ruling");
+  expectLoadError(raw, "ruling_in_data", "item-1", "$.items[0].data.ruling");
 });
 
 test("duplicate_id: two components sharing an id are refused", () => {
@@ -107,7 +158,7 @@ test("duplicate_id: two components sharing an id are refused", () => {
       },
     ],
   };
-  expectLoadError(raw, "duplicate_id", "body");
+  expectLoadError(raw, "duplicate_id", "body", "$.items[0].card[2]");
 });
 
 test("missing_root: a card tree with no component id root is refused", () => {
@@ -122,7 +173,7 @@ test("missing_root: a card tree with no component id root is refused", () => {
       },
     ],
   };
-  expectLoadError(raw, "missing_root", "root");
+  expectLoadError(raw, "missing_root", "root", "$.items[0].card");
 });
 
 test("dangling_child: a children id that does not resolve is refused", () => {
@@ -137,7 +188,7 @@ test("dangling_child: a children id that does not resolve is refused", () => {
       },
     ],
   };
-  expectLoadError(raw, "dangling_child", "ghost");
+  expectLoadError(raw, "dangling_child", "ghost", "$.items[0].card[0].children");
 });
 
 test("dangling_child: a child id that does not resolve is refused", () => {
@@ -154,7 +205,7 @@ test("dangling_child: a child id that does not resolve is refused", () => {
       },
     ],
   };
-  expectLoadError(raw, "dangling_child", "missing-child");
+  expectLoadError(raw, "dangling_child", "missing-child", "$.items[0].card[0].child");
 });
 
 test("cycle: a child reference loop is refused and names a component id", () => {
@@ -175,8 +226,10 @@ test("cycle: a child reference loop is refused and names a component id", () => 
   const result = loadPacket(raw);
   expect(result.ok).toBe(false);
   if (result.ok) return;
-  expect(result.errors[0]?.code).toBe("cycle");
-  const message = result.errors[0]?.message ?? "";
+  const match = result.errors.find((error) => error.code === "cycle");
+  expect(match).toBeDefined();
+  expect(match?.path).toBe("$.items[0].card");
+  const message = match?.message ?? "";
   expect(message.includes("root") || message.includes("loop")).toBe(true);
 });
 
@@ -200,7 +253,7 @@ test("unknown_action: an action event name other than rule, open or copy is refu
       },
     ],
   };
-  expectLoadError(raw, "unknown_action", "submit");
+  expectLoadError(raw, "unknown_action", "submit", "$.items[0].card[1].action");
 });
 
 test("key_collision: two choices sharing a key are refused", () => {
@@ -221,7 +274,12 @@ test("key_collision: two choices sharing a key are refused", () => {
       },
     ],
   };
-  expectLoadError(raw, "key_collision", "y");
+  expectLoadError(raw, "key_collision", "item-1", "$.items[0].ruling.choices[1].key");
+  const result = loadPacket(raw);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  const match = result.errors.find((error) => error.code === "key_collision");
+  expect(match?.message).toContain("y");
 });
 
 test("swipe_collision: two choices sharing a swipe direction are refused", () => {
@@ -242,25 +300,17 @@ test("swipe_collision: two choices sharing a swipe direction are refused", () =>
       },
     ],
   };
-  expectLoadError(raw, "swipe_collision", "left");
+  expectLoadError(raw, "swipe_collision", "item-1", "$.items[0].ruling.choices[1].swipe");
+  const result = loadPacket(raw);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  const match = result.errors.find((error) => error.code === "swipe_collision");
+  expect(match?.message).toContain("left");
 });
 
 test("bad_url: an OpenLink javascript URL is refused", () => {
-  const packet = validChoicePacket();
-  const item = packet.items[0]!;
-  const raw = {
-    ...packet,
-    items: [
-      {
-        ...item,
-        card: [
-          { id: "root", component: "Card", children: ["link"] },
-          { id: "link", component: "OpenLink", url: "javascript:alert(1)", label: "Bad" },
-        ],
-      },
-    ],
-  };
-  expectLoadError(raw, "bad_url", "javascript:alert(1)");
+  const raw = packetWithOpenLink("javascript:alert(1)");
+  expectLoadError(raw, "bad_url", "javascript:alert(1)", "$.items[0].card[1].url");
 });
 
 test("the loader collects every error rather than stopping at the first", () => {
@@ -291,4 +341,381 @@ test("the loader collects every error rather than stopping at the first", () => 
   expect(codes).toContain("ruling_in_data");
   expect(codes).toContain("duplicate_id");
   expect(codes).toContain("dangling_child");
+  expect(result.errors.find((error) => error.code === "unsupported_a2ui_version")?.path).toBe("$.a2ui_version");
+  expect(result.errors.find((error) => error.code === "unknown_catalog")?.path).toBe("$.catalog");
+  expect(result.errors.find((error) => error.code === "ruling_in_data")?.path).toBe("$.items[0].data.ruling");
+  expect(result.errors.find((error) => error.code === "duplicate_id")?.path).toBe("$.items[0].card[2]");
+  expect(result.errors.find((error) => error.code === "dangling_child")?.path).toBe("$.items[0].card[0].children");
+});
+
+test("isSafeUrl refuses the listed unsafe URLs", () => {
+  for (const url of REFUSED_URLS) {
+    expect(isSafeUrl(url)).toBe(false);
+  }
+});
+
+test("isSafeUrl accepts http(s), relative, and fragment URLs", () => {
+  for (const url of ACCEPTED_URLS) {
+    expect(isSafeUrl(url)).toBe(true);
+  }
+});
+
+test("bad_url: loadPacket refuses each listed unsafe OpenLink URL", () => {
+  for (const url of REFUSED_URLS) {
+    expectLoadError(packetWithOpenLink(url), "bad_url", url, "$.items[0].card[1].url");
+  }
+});
+
+test("loadPacket accepts each listed safe OpenLink URL", () => {
+  for (const url of ACCEPTED_URLS) {
+    const result = loadPacket(packetWithOpenLink(url));
+    expect(result.ok).toBe(true);
+  }
+});
+
+test("loadPacket accepts an OpenLink url that is a @path binding", () => {
+  const result = loadPacket(packetWithOpenLink({ "@path": "/item/url" }));
+  expect(result.ok).toBe(true);
+});
+
+test("loadPacket accepts an OpenLink url that is a @call binding", () => {
+  const result = loadPacket(packetWithOpenLink({ "@call": "href" }));
+  expect(result.ok).toBe(true);
+});
+
+test("bad_url: OpenLink with no url is refused", () => {
+  expectLoadError(packetMissingOpenLinkUrl(), "bad_url", "link", "$.items[0].card[1].url");
+});
+
+test("bad_url: OpenLink with url 5 is refused", () => {
+  expectLoadError(packetWithOpenLink(5), "bad_url", "5", "$.items[0].card[1].url");
+});
+
+test("bad_ruling: choice choices must be a non-empty array", () => {
+  expectLoadError(
+    packetWithRuling({ kind: "choice", choices: [] }),
+    "bad_ruling",
+    "item-1",
+    "$.items[0].ruling.choices",
+  );
+  const result = loadPacket(packetWithRuling({ kind: "choice", choices: [] }));
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.find((error) => error.code === "bad_ruling")?.message).toContain("choices");
+});
+
+test("bad_ruling: each choice must have string value and string label", () => {
+  expectLoadError(
+    packetWithRuling({ kind: "choice", choices: [{ value: 1, label: "Promote" }] }),
+    "bad_ruling",
+    "item-1",
+    "$.items[0].ruling.choices[0]",
+  );
+  const result = loadPacket(
+    packetWithRuling({ kind: "choice", choices: [{ value: 1, label: "Promote" }] }),
+  );
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  const message = result.errors.find((error) => error.code === "bad_ruling")?.message ?? "";
+  expect(message.includes("value") || message.includes("label")).toBe(true);
+});
+
+test("bad_ruling: choice key if present must be a non-empty string", () => {
+  expectLoadError(
+    packetWithRuling({
+      kind: "choice",
+      choices: [{ value: "promote", label: "Promote", key: "" }],
+    }),
+    "bad_ruling",
+    "item-1",
+    "$.items[0].ruling.choices[0].key",
+  );
+  const result = loadPacket(
+    packetWithRuling({
+      kind: "choice",
+      choices: [{ value: "promote", label: "Promote", key: "" }],
+    }),
+  );
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.find((error) => error.code === "bad_ruling")?.message).toContain("key");
+});
+
+test("bad_ruling: choice swipe if present must be left or right", () => {
+  expectLoadError(
+    packetWithRuling({
+      kind: "choice",
+      choices: [{ value: "promote", label: "Promote", swipe: "up" }],
+    }),
+    "bad_ruling",
+    "item-1",
+    "$.items[0].ruling.choices[0].swipe",
+  );
+  const result = loadPacket(
+    packetWithRuling({
+      kind: "choice",
+      choices: [{ value: "promote", label: "Promote", swipe: "up" }],
+    }),
+  );
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.find((error) => error.code === "bad_ruling")?.message).toContain("swipe");
+});
+
+test("bad_ruling: choice values must be unique within the item", () => {
+  expectLoadError(
+    packetWithRuling({
+      kind: "choice",
+      choices: [
+        { value: "promote", label: "Promote" },
+        { value: "promote", label: "Also promote" },
+      ],
+    }),
+    "bad_ruling",
+    "item-1",
+    "$.items[0].ruling.choices[1].value",
+  );
+  const result = loadPacket(
+    packetWithRuling({
+      kind: "choice",
+      choices: [
+        { value: "promote", label: "Promote" },
+        { value: "promote", label: "Also promote" },
+      ],
+    }),
+  );
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.find((error) => error.code === "bad_ruling")?.message).toContain("value");
+});
+
+test("bad_ruling: tags and severities must be non-empty string arrays", () => {
+  expectLoadError(
+    packetWithRuling({ kind: "tags", tags: [], severities: ["low"] }),
+    "bad_ruling",
+    "item-1",
+    "$.items[0].ruling.tags",
+  );
+  const result = loadPacket(packetWithRuling({ kind: "tags", tags: [], severities: ["low"] }));
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.find((error) => error.code === "bad_ruling")?.message).toContain("tags");
+});
+
+test("bad_ruling: conflict tags and severities if present must be string arrays", () => {
+  expectLoadError(
+    packetWithRuling({ kind: "conflict", tags: "nope" }),
+    "bad_ruling",
+    "item-1",
+    "$.items[0].ruling.tags",
+  );
+  const result = loadPacket(packetWithRuling({ kind: "conflict", tags: "nope" }));
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.find((error) => error.code === "bad_ruling")?.message).toContain("tags");
+});
+
+test("bad_ruling: ack actions if present must be a string array", () => {
+  expectLoadError(
+    packetWithRuling({ kind: "ack", actions: [1] }),
+    "bad_ruling",
+    "item-1",
+    "$.items[0].ruling.actions",
+  );
+  const result = loadPacket(packetWithRuling({ kind: "ack", actions: [1] }));
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.find((error) => error.code === "bad_ruling")?.message).toContain("actions");
+});
+
+test("bad_ruling: ack feedback_kind if present must be general or algedonic", () => {
+  expectLoadError(
+    packetWithRuling({ kind: "ack", feedback_kind: "loud" }),
+    "bad_ruling",
+    "item-1",
+    "$.items[0].ruling.feedback_kind",
+  );
+  const result = loadPacket(packetWithRuling({ kind: "ack", feedback_kind: "loud" }));
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.find((error) => error.code === "bad_ruling")?.message).toContain("feedback_kind");
+});
+
+test("bad_ruling: ack batch_kind if present must be promote_relayed, ack or classify", () => {
+  expectLoadError(
+    packetWithRuling({ kind: "ack", batch_kind: "other" }),
+    "bad_ruling",
+    "item-1",
+    "$.items[0].ruling.batch_kind",
+  );
+  const result = loadPacket(packetWithRuling({ kind: "ack", batch_kind: "other" }));
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.find((error) => error.code === "bad_ruling")?.message).toContain("batch_kind");
+});
+
+test("bad_ruling: ack needs_quote, flow_lock and require_note if present must be booleans", () => {
+  expectLoadError(
+    packetWithRuling({ kind: "ack", needs_quote: "yes" }),
+    "bad_ruling",
+    "item-1",
+    "$.items[0].ruling.needs_quote",
+  );
+  const result = loadPacket(packetWithRuling({ kind: "ack", needs_quote: "yes" }));
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.find((error) => error.code === "bad_ruling")?.message).toContain("needs_quote");
+});
+
+test("bad_ruling: approve actions if present must be a string array", () => {
+  expectLoadError(
+    packetWithRuling({ kind: "approve", actions: "dismiss" }),
+    "bad_ruling",
+    "item-1",
+    "$.items[0].ruling.actions",
+  );
+  const result = loadPacket(packetWithRuling({ kind: "approve", actions: "dismiss" }));
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.find((error) => error.code === "bad_ruling")?.message).toContain("actions");
+});
+
+test("bad_ruling: approve candidates if present must be objects with string figure_id", () => {
+  expectLoadError(
+    packetWithRuling({ kind: "approve", candidates: [{ figure_id: 3 }] }),
+    "bad_ruling",
+    "item-1",
+    "$.items[0].ruling.candidates[0]",
+  );
+  const result = loadPacket(packetWithRuling({ kind: "approve", candidates: [{ figure_id: 3 }] }));
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.find((error) => error.code === "bad_ruling")?.message).toContain("figure_id");
+});
+
+test("bad_ruling: approve allow_dismiss if present must be a boolean", () => {
+  expectLoadError(
+    packetWithRuling({ kind: "approve", allow_dismiss: "yes" }),
+    "bad_ruling",
+    "item-1",
+    "$.items[0].ruling.allow_dismiss",
+  );
+  const result = loadPacket(packetWithRuling({ kind: "approve", allow_dismiss: "yes" }));
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.find((error) => error.code === "bad_ruling")?.message).toContain("allow_dismiss");
+});
+
+test("bad_ruling: preview command if present must be a string", () => {
+  expectLoadError(
+    packetWithRuling({ kind: "preview", command: 9 }),
+    "bad_ruling",
+    "item-1",
+    "$.items[0].ruling.command",
+  );
+  const result = loadPacket(packetWithRuling({ kind: "preview", command: 9 }));
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.find((error) => error.code === "bad_ruling")?.message).toContain("command");
+});
+
+test("bad_ruling: note if present must be none, optional or required", () => {
+  expectLoadError(
+    packetWithRuling({
+      kind: "choice",
+      choices: [{ value: "promote", label: "Promote" }],
+      note: "maybe",
+    }),
+    "bad_ruling",
+    "item-1",
+    "$.items[0].ruling.note",
+  );
+  const result = loadPacket(
+    packetWithRuling({
+      kind: "choice",
+      choices: [{ value: "promote", label: "Promote" }],
+      note: "maybe",
+    }),
+  );
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.find((error) => error.code === "bad_ruling")?.message).toContain("note");
+});
+
+test("bad_ruling: an unknown ruling kind is refused", () => {
+  expectLoadError(
+    packetWithRuling({ kind: "binary" }),
+    "bad_ruling",
+    "item-1",
+    "$.items[0].ruling",
+  );
+  const result = loadPacket(packetWithRuling({ kind: "binary" }));
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.find((error) => error.code === "bad_ruling")?.message).toContain("kind");
+});
+
+test("cycle: a self-cycle from root to root is refused", () => {
+  const raw = packetWithItem({
+    card: [{ id: "root", component: "Card", children: ["root"] }],
+  });
+  expectLoadError(raw, "cycle", "root", "$.items[0].card");
+});
+
+test("a mixed items array reports the bad item at a path starting $.items[1]", () => {
+  const packet = validChoicePacket();
+  const good = packet.items[0]!;
+  const raw = {
+    ...packet,
+    items: [
+      good,
+      {
+        ...good,
+        item_id: "item-2",
+        card: [
+          { id: "root", component: "Card", children: ["link"] },
+          { id: "link", component: "OpenLink", url: "javascript:alert(1)", label: "Bad" },
+        ],
+      },
+    ],
+  };
+  const result = loadPacket(raw);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  const match = result.errors.find((error) => error.code === "bad_url");
+  expect(match).toBeDefined();
+  expect(match?.path.startsWith("$.items[1]")).toBe(true);
+  expect(match?.message).toContain("javascript:alert(1)");
+});
+
+test("a non-object card entry is refused", () => {
+  const raw = packetWithItem({
+    card: [
+      { id: "root", component: "Card", children: ["body"] },
+      "not-a-component",
+    ],
+  });
+  const result = loadPacket(raw);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  const match = result.errors.find((error) => error.path === "$.items[0].card[1]");
+  expect(match).toBeDefined();
+  expect(match?.message.length).toBeGreaterThan(0);
+});
+
+test("a bad facet value is refused", () => {
+  const raw = packetWithItem({
+    facets: { date: "2026-06-14", broken: null },
+  });
+  expectLoadError(raw, "unsupported_schema", "broken", "$.items[0].facets.broken");
+});
+
+test("a string action that is not rule, open or copy is refused", () => {
+  const raw = packetWithItem({
+    card: [
+      { id: "root", component: "Card", children: ["btn"] },
+      { id: "btn", component: "Button", action: "submit" },
+    ],
+  });
+  expectLoadError(raw, "unknown_action", "submit", "$.items[0].card[1].action");
 });
