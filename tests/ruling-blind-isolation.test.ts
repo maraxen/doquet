@@ -525,7 +525,7 @@ test("A3: blind queue groups under headings, has the three regions, and labels s
 
   // The groups are now tabs, in the same order, each with the count of its list.
   const tab = (label: string) =>
-    new RegExp(`<span class="rl-tab-label">${label}</span>\\s*<span class="rl-tab-count">1</span>`);
+    new RegExp(`<span class="rl-tab-label">${label}</span>\\s*(?:<!--[^>]*-->)?<span class="rl-tab-count">1</span>`);
   expect(html).toMatch(tab("To rule"));
   expect(html).toMatch(tab("Later"));
   expect(html).toMatch(tab("Done"));

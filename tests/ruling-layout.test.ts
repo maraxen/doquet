@@ -278,7 +278,7 @@ test("the tools are not in the page until the search button opens them", async (
 });
 
 test("the sheet is a labelled modal dialog with a close button, and it closes on Escape", () => {
-  const src = readFileSync(root + "/src/ruling/components/RulingLayout.svelte", "utf8");
+  const src = readFileSync(root + "/src/ui/components/FeedLayout.svelte", "utf8");
   expect(src).toContain('role="dialog"');
   expect(src).toContain('aria-modal="true"');
   expect(src).toContain('aria-label="Search and filters"');
@@ -410,7 +410,7 @@ test("active filters show on the search button while the tools are closed", asyn
 });
 
 test("the active tab uses the accent, not the rose, and the search button the keep fill", () => {
-  const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
+  const css = (readFileSync(root + "/src/styles/ui.css", "utf8") + readFileSync(root + "/src/styles/ruling.css", "utf8"));
   expect(css).toMatch(/\.rl-tab\[aria-pressed="true"\]\s*\{\s*background:\s*var\(--accent\);\s*color:\s*var\(--on-accent\);/);
   expect(css).toMatch(/\.rl-search-btn\s*\{[^}]*background:\s*var\(--verdict-keep\);[^}]*color:\s*var\(--on-verdict-keep\)/);
   expect(css).toMatch(/\.rl-search-btn\s*\{[^}]*min-width:\s*48px;[^}]*min-height:\s*48px/);
@@ -418,7 +418,7 @@ test("the active tab uses the accent, not the rose, and the search button the ke
 });
 
 test("the toolbar tabs fit a narrow screen: nowrap, tight padding, count as a corner badge", () => {
-  const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
+  const css = (readFileSync(root + "/src/styles/ui.css", "utf8") + readFileSync(root + "/src/styles/ruling.css", "utf8"));
   const rule = (sel: string) => {
     const m = css.match(new RegExp(`${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`));
     expect(m).not.toBeNull();
@@ -442,15 +442,20 @@ test("the toolbar tabs fit a narrow screen: nowrap, tight padding, count as a co
 });
 
 test("the batch checkbox sits in a 44px label", () => {
-  const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
+  const css = (readFileSync(root + "/src/styles/ui.css", "utf8") + readFileSync(root + "/src/styles/ruling.css", "utf8"));
   expect(css).toMatch(/\.wb-checkbox-cell\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px/);
   const src = readFileSync(root + "/src/ruling/components/TriageWorkbench.svelte", "utf8");
   expect(src).toContain('<label class="wb-checkbox-cell">');
 });
 
-test("RulingLayout and TabBar import nothing from triage, blind or the editor link", () => {
-  for (const f of ["RulingLayout.svelte", "TabBar.svelte"]) {
-    const src = readFileSync(join(root, "src/ruling/components", f), "utf8");
+test("RulingLayout and the shared layout import nothing from triage, blind or the editor link", () => {
+  for (const f of [
+    "src/ruling/components/RulingLayout.svelte",
+    "src/ui/components/FeedLayout.svelte",
+    "src/ui/components/FeedCard.svelte",
+    "src/ui/components/TabBar.svelte",
+  ]) {
+    const src = readFileSync(join(root, f), "utf8");
     expect(src).not.toContain("triage-filter");
     expect(src).not.toContain("blind-filter");
     expect(src).not.toContain("WaiversPreview");

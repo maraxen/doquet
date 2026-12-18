@@ -6,7 +6,8 @@ import { join } from "node:path";
 const root = join(import.meta.dir, "..");
 const stylesDir = join(root, "src", "styles");
 const fontsDir = join(root, "public", "assets", "fonts");
-const ruling = readFileSync(join(stylesDir, "ruling.css"), "utf8");
+// The ruling sheet and the shared layout sheet are held to the same rules.
+const ruling = readFileSync(join(stylesDir, "ui.css"), "utf8") + readFileSync(join(stylesDir, "ruling.css"), "utf8");
 const tokens = readFileSync(join(stylesDir, "tokens.css"), "utf8");
 const fontFaces = readFileSync(join(stylesDir, "fonts.css"), "utf8");
 const manifest = JSON.parse(readFileSync(join(fontsDir, "manifest.json"), "utf8"));
@@ -168,7 +169,7 @@ function pairRatios(theme: Map<string, string>, fgName: string, bgName: string):
 
 // --- tests ------------------------------------------------------------------
 
-describe("ruling.css carries no raw visual values", () => {
+describe("ui.css and ruling.css carry no raw visual values", () => {
   test("no hex colour or rgba()", () => {
     const hex = ruling.match(/#[0-9a-fA-F]{3,8}\b/g) ?? [];
     expect(hex).toEqual([]);

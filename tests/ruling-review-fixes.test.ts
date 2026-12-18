@@ -261,7 +261,7 @@ test("A4: only Escape and ? close the shortcuts dialog", () => {
 // --- A7: zoom buttons are at least 44px wide ---------------------------------------------
 
 test("A7: zoom buttons get a 44px minimum width", () => {
-  const css = readFileSync(join(root, "src/styles/ruling.css"), "utf8");
+  const css = (readFileSync(join(root, "src/styles/ui.css"), "utf8") + readFileSync(join(root, "src/styles/ruling.css"), "utf8"));
   expect(css).toMatch(/\.wb-zoom-btns\s+\.wb-btn-sm\s*\{[^}]*min-width:\s*44px/);
 });
 

@@ -12,6 +12,8 @@
   "exports": {
     "./ruling": "./src/ruling/index.ts",
     "./ruling/components/*": "./src/ruling/components/*",
+    "./ui": "./src/ui/index.ts",
+    "./ui/components/*": "./src/ui/components/*",
     "./styles/*": "./src/styles/*"
   },
   "peerDependencies": {
