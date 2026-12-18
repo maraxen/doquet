@@ -3,6 +3,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 const ASSETS = join(import.meta.dir, "..", "python", "doquet", "shell", "artifact", "assets");
+// 421,447 B is the plan's size budget for the artifact JS bundle
+// (sum of python/doquet/shell/artifact/assets/*.js).
 const SIZE_LIMIT = 421_447;
 
 test("built artifact JS is at most 421447 bytes and has no eval( or new Function(", () => {

@@ -15,11 +15,11 @@ Fonts live in `public/assets/fonts/` (OFL, see `OFL.txt`). Fixtures for the test
 
 JavaScript:
 
-    bun add git+https://github.com/maraxen/doquet.git#v0.1.2
+    bun add git+https://github.com/maraxen/doquet.git#v0.2.0
 
 Python:
 
-    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.1.2#subdirectory=python"
+    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.2.0#subdirectory=python"
 
 ## Packet contract
 
@@ -158,6 +158,16 @@ Python:
     cd python && .venv/bin/python -m pytest tests/test_shell.py -q -p no:cacheprovider
 
 ## Changes
+
+### 0.2.0
+
+- Packet v2: a `doquet/2` packet carries one card tree per item, built from A2UI components in the ruling catalog (`Card`, `Text`, `Reveal`, `Suggestion` and others), with values bound by `{"@path": "..."}`. See "Packet v2".
+- v1 packets still load: a translator maps them to v2 and keeps the packet-derived text the v1 page showed (`src/ruling/v2/TRANSLATOR_MAP.md`). A malformed packet reports an error instead of throwing.
+- Views: stack (one card at a time), list and board. Undo and saves apply only after the channel accepts them.
+- The triage and blind workbenches are retired. Carried over: the sheet list, batch rulings, filters and search, the editor link and the key legend.
+- `inject_packet` and `standalone_page` accept v1 and v2. A blind packet that would show agent data is refused with `PacketError` before any page is built.
+- Payload and wire: the v2 schema is new; saved answers for v1 packets are unchanged from 0.1.2.
+- The artifact JS bundle is 185,214 B (0.1.2: 165,647 B).
 
 ### 0.1.2
 
