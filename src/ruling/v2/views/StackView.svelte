@@ -3,7 +3,7 @@
   import A2uiCard from "../components/A2uiCard.svelte";
   import type { ItemSurface } from "../surface";
   import type { ItemV2, RulingState } from "../types";
-  import { keyMap, keysBlockedByTarget, sortItems, swipeMap } from "./view-model";
+  import { keysBlockedByTarget, matchChoiceKey, keyMap, sortItems, swipeMap } from "./view-model";
 
   interface Props {
     items: ItemV2[];
@@ -18,37 +18,60 @@
   let { items, surfaces, states, sortBy, onRule, onSkip, onUndo }: Props = $props();
 
   const ordered = $derived(sortItems(items, sortBy));
+  const unruledItems = $derived(
+    ordered.filter((item) => (states.get(item.item_id)?.status ?? "unruled") === "unruled"),
+  );
+  const skippedItems = $derived(
+    ordered.filter((item) => (states.get(item.item_id)?.status ?? "unruled") === "skipped"),
+  );
+  let reviewingLater = $state(false);
+  let laterCursor = $state(0);
   const current = $derived.by(() => {
-    const open = ordered.find((item) => (states.get(item.item_id)?.status ?? "unruled") === "unruled");
-    return open ?? ordered[0] ?? null;
+    if (unruledItems.length > 0) return unruledItems[0] ?? null;
+    if (reviewingLater) return skippedItems[laterCursor] ?? null;
+    return null;
   });
   const surface = $derived(current ? surfaces.get(current.item_id) : undefined);
   const noteReq = $derived(current ? noteRequirementOf(current.ruling) : "none");
 
-  let noteDraft = $state("");
-  let answerOpen = $state(false);
   let pointerStartX = $state<number | null>(null);
-  let noteEl = $state<HTMLTextAreaElement | null>(null);
+  let cardEl = $state<HTMLElement | null>(null);
 
   const SWIPE_PX = 48;
 
-  function openAnswerArea(): void {
-    answerOpen = true;
-    queueMicrotask(() => noteEl?.focus());
+  function draftNote(): string | undefined {
+    const trimmed = surface?.draft.note.trim() ?? "";
+    return trimmed === "" ? undefined : trimmed;
+  }
+
+  function focusNoteField(): void {
+    const focus = (): void => {
+      const field = cardEl?.querySelector("textarea");
+      if (field instanceof HTMLTextAreaElement) field.focus();
+    };
+    focus();
+    queueMicrotask(focus);
   }
 
   function ruleCurrent(value: unknown): void {
     if (!current) return;
-    if (noteReq === "required") {
-      openAnswerArea();
+    const note = draftNote();
+    if (noteReq === "required" && note === undefined) {
+      focusNoteField();
       return;
     }
-    onRule(current.item_id, { value, note: undefined });
+    onRule(current.item_id, { value, note });
   }
 
   function skipCurrent(): void {
     if (!current) return;
     onSkip(current.item_id);
+    if (reviewingLater && unruledItems.length === 0) laterCursor += 1;
+  }
+
+  function startLaterReview(): void {
+    reviewingLater = true;
+    laterCursor = 0;
   }
 
   /** Apply a completed swipe. Left with no left choice skips (Decide later). */
@@ -66,28 +89,57 @@
     skipCurrent();
   }
 
+  function isUndoChord(ev: KeyboardEvent): boolean {
+    return (
+      (ev.key === "z" || ev.key === "Z") &&
+      (ev.ctrlKey || ev.metaKey) &&
+      !ev.shiftKey &&
+      !ev.altKey
+    );
+  }
+
   function onKeydown(ev: KeyboardEvent): void {
-    if (keysBlockedByTarget(ev.target)) return;
+    if (ev.isComposing || ev.key === "Process") return;
+    const inField = keysBlockedByTarget(ev.target);
+    if (isUndoChord(ev)) {
+      if (inField) return;
+      ev.preventDefault();
+      onUndo();
+      return;
+    }
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (inField) return;
     if (!current) return;
     if (ev.key === "u" || ev.key === "z") {
       ev.preventDefault();
       onUndo();
       return;
     }
-    const value = keyMap(current).get(ev.key);
+    const value = matchChoiceKey(keyMap(current), ev.key);
     if (value === undefined) return;
     ev.preventDefault();
     ruleCurrent(value);
   }
 
   function onPointerDown(ev: PointerEvent): void {
+    if (keysBlockedByTarget(ev.target)) {
+      pointerStartX = null;
+      return;
+    }
     pointerStartX = ev.clientX;
+  }
+
+  function onPointerCancel(): void {
+    pointerStartX = null;
   }
 
   function onPointerUp(ev: PointerEvent): void {
     if (pointerStartX === null) return;
-    const dx = ev.clientX - pointerStartX;
+    const startX = pointerStartX;
     pointerStartX = null;
+    if (!current) return;
+    if (keysBlockedByTarget(ev.target)) return;
+    const dx = ev.clientX - startX;
     if (dx >= SWIPE_PX) handleSwipe("right");
     else if (dx <= -SWIPE_PX) handleSwipe("left");
   }
@@ -95,12 +147,6 @@
   $effect(() => {
     window.addEventListener("keydown", onKeydown);
     return () => window.removeEventListener("keydown", onKeydown);
-  });
-
-  $effect(() => {
-    current?.item_id;
-    noteDraft = "";
-    answerOpen = noteReq !== "none";
   });
 </script>
 
@@ -112,26 +158,21 @@
     <div
       class="v2-stack-card"
       data-stack-card
+      bind:this={cardEl}
       onpointerdown={onPointerDown}
       onpointerup={onPointerUp}
+      onpointercancel={onPointerCancel}
     >
       <A2uiCard {surface} />
-      {#if noteReq !== "none" || answerOpen}
-        <label class="wb-pane-label" for="v2-stack-note">
-          {noteReq === "required" ? "Note (required)" : "Note (optional)"}
-        </label>
-        <textarea
-          id="v2-stack-note"
-          class="wb-textarea"
-          rows="2"
-          bind:this={noteEl}
-          bind:value={noteDraft}
-          placeholder={noteReq === "required" ? "Note required…" : "Optional note…"}
-        ></textarea>
-      {/if}
     </div>
   {:else}
-    <p class="rl-empty">Nothing to rule.</p>
+    <div class="rl-empty">
+      <p>All ruled</p>
+      {#if skippedItems.length > 0}
+        <p>{skippedItems.length} to decide later</p>
+        <button type="button" class="wb-btn" onclick={startLaterReview}>Review later items</button>
+      {/if}
+    </div>
   {/if}
 </div>
 

@@ -190,6 +190,20 @@ export function keyMap(item: ItemV2): Map<string, string> {
   return map;
 }
 
+/**
+ * Exact key match first. If none, a unique case-insensitive match among choice keys.
+ */
+export function matchChoiceKey(map: Map<string, string>, key: string): string | undefined {
+  const exact = map.get(key);
+  if (exact !== undefined) return exact;
+  const folded = key.toLowerCase();
+  const matches: string[] = [];
+  for (const [choiceKey, value] of map) {
+    if (choiceKey.toLowerCase() === folded) matches.push(value);
+  }
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 /** Swipe directions claimed by choices. Empty unless the ruling is a choice. */
 export function swipeMap(item: ItemV2): { left?: string; right?: string } {
   const map: { left?: string; right?: string } = {};

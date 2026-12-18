@@ -10,7 +10,7 @@ import { CATALOG_ID } from "../src/ruling/v2/catalog";
 import { loadPacket } from "../src/ruling/v2/load";
 import type { ItemV2, PacketV2, RulingState, ViewSpec } from "../src/ruling/v2/types";
 import { installHappyDom } from "./helpers/happy-dom";
-import { compileClientCardTree } from "./helpers/svelte-client";
+import { compileClientAnswers, compileClientCardTree } from "./helpers/svelte-client";
 
 plugin({
   name: "svelte-v2-views",
@@ -49,9 +49,11 @@ function choiceItem(
     facets?: ItemV2["facets"];
     choices?: Array<{ value: string; label: string; key?: string; swipe?: "left" | "right" }>;
     note?: "none" | "optional" | "required";
+    answer?: boolean;
   } = {},
 ): ItemV2 {
   const title = opts.title ?? itemId;
+  const withAnswer = opts.answer === true;
   return {
     item_id: itemId,
     inputs_sha256: "a".repeat(64),
@@ -65,10 +67,21 @@ function choiceItem(
       ...(opts.note !== undefined ? { note: opts.note } : {}),
     },
     data: { item: { title, body: `${title} body` }, agent: {} },
-    card: [
-      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["body"] },
-      { id: "body", component: "Text", text: { "@path": "/item/body" } },
-    ],
+    card: withAnswer
+      ? [
+          {
+            id: "root",
+            component: "Card",
+            title: { "@path": "/item/title" },
+            children: ["body", "answer"],
+          },
+          { id: "body", component: "Text", text: { "@path": "/item/body" } },
+          { id: "answer", component: "Choices" },
+        ]
+      : [
+          { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["body"] },
+          { id: "body", component: "Text", text: { "@path": "/item/body" } },
+        ],
   };
 }
 
@@ -378,20 +391,35 @@ test("ViewHost SSR lists resolved views on the tab bar and honours default_view"
   expect(explicitHtml).toContain("idea-1 body");
 });
 
+async function settle(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await Promise.resolve();
+}
+
 async function mountStack(opts: {
-  item: ItemV2;
+  item?: ItemV2;
+  items?: ItemV2[];
+  states?: Map<string, RulingState>;
   onRule: (itemId: string, ruling: { value: unknown; note: string | undefined }) => void;
   onSkip: (itemId: string) => void;
   onUndo?: () => void;
 }): Promise<{
   target: HTMLElement;
   instance: unknown;
+  surfaces: Map<string, import("../src/ruling/v2/surface").ItemSurface>;
   unmount: (instance: unknown) => void;
   flushSync: (fn?: () => void) => void;
 }> {
   installHappyDom();
   mkdirSync(clientOut, { recursive: true });
   compileClientCardTree(clientOut);
+  const answersUrl = compileClientAnswers(clientOut);
+  const { registerAnswerSurfaces } = (await import(answersUrl + "?t=" + Date.now())) as {
+    registerAnswerSurfaces: () => void;
+  };
+  registerAnswerSurfaces();
   const stackUrl = pathToFileURL(join(clientOut, "src/ruling/v2/views/StackView.svelte.js")).href;
   const { createItemSurface } = await loadSurfaceApi();
   const { default: StackView } = (await import(stackUrl + "?t=" + Date.now())) as { default: unknown };
@@ -402,22 +430,29 @@ async function mountStack(opts: {
     unmount: (instance: unknown) => void;
     flushSync: (fn?: () => void) => void;
   };
-  const surfaces = surfacesFor([opts.item], createItemSurface);
+  const items = opts.items ?? (opts.item ? [opts.item] : []);
+  const surfaces = surfacesFor(items, createItemSurface);
   const target = document.createElement("div");
   document.body.appendChild(target);
   const instance = mount(StackView, {
     target,
     props: {
-      items: [opts.item],
+      items,
       surfaces,
-      states: new Map(),
+      states: opts.states ?? new Map(),
       onRule: opts.onRule,
       onSkip: opts.onSkip,
       onUndo: opts.onUndo ?? (() => {}),
     },
   });
   flushSync();
-  return { target, instance, unmount, flushSync };
+  return { target, instance, surfaces, unmount, flushSync };
+}
+
+function typeNote(textarea: HTMLTextAreaElement, value: string, flushSync: (fn?: () => void) => void): void {
+  textarea.value = value;
+  textarea.dispatchEvent(new window.Event("input", { bubbles: true }));
+  flushSync();
 }
 
 test("StackView mapped key calls onRule with that choice value", async () => {
@@ -468,7 +503,7 @@ test("StackView left swipe with no left choice calls onSkip", async () => {
 });
 
 test("StackView ignores a mapped key while focus is in a textarea", async () => {
-  const item = loadItems(packetOf([choiceItem("idea-1", { note: "optional" })]))[0]!;
+  const item = loadItems(packetOf([choiceItem("idea-1", { note: "optional", answer: true })]))[0]!;
   const rules: unknown[] = [];
   const { target, instance, unmount, flushSync } = await mountStack({
     item,
@@ -488,7 +523,7 @@ test("StackView ignores a mapped key while focus is in a textarea", async () => 
 });
 
 test("StackView required note opens the answer area and does not rule", async () => {
-  const item = loadItems(packetOf([choiceItem("idea-1", { note: "required" })]))[0]!;
+  const item = loadItems(packetOf([choiceItem("idea-1", { note: "required", answer: true })]))[0]!;
   const rules: unknown[] = [];
   const { target, instance, unmount } = await mountStack({
     item,
@@ -498,8 +533,253 @@ test("StackView required note opens the answer area and does not rule", async ()
     onSkip: () => {},
   });
   window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "y", bubbles: true }));
+  await settle();
   expect(rules).toEqual([]);
   expect(target.querySelector("textarea")).not.toBeNull();
   unmount(instance);
   target.remove();
+});
+
+test("StackView ignores Ctrl+Y, Meta+Y, Alt+Y, composing, and Process", async () => {
+  const item = loadItems(packetOf([choiceItem("idea-1")]))[0]!;
+  const rules: unknown[] = [];
+  const { target, instance, unmount } = await mountStack({
+    item,
+    onRule: (_itemId, ruling) => {
+      rules.push(ruling);
+    },
+    onSkip: () => {},
+  });
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "y", ctrlKey: true, bubbles: true }));
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "y", metaKey: true, bubbles: true }));
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "y", altKey: true, bubbles: true }));
+  window.dispatchEvent(
+    new window.KeyboardEvent("keydown", { key: "y", isComposing: true, bubbles: true }),
+  );
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Process", bubbles: true }));
+  expect(rules).toEqual([]);
+  unmount(instance);
+  target.remove();
+});
+
+test("StackView Ctrl+Z undoes outside a text field and not inside a textarea", async () => {
+  const item = loadItems(packetOf([choiceItem("idea-1", { note: "optional", answer: true })]))[0]!;
+  const undos: number[] = [];
+  const { target, instance, unmount, flushSync } = await mountStack({
+    item,
+    onRule: () => {},
+    onSkip: () => {},
+    onUndo: () => {
+      undos.push(1);
+    },
+  });
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+  expect(undos).toEqual([1]);
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "z", metaKey: true, bubbles: true }));
+  expect(undos).toEqual([1, 1]);
+  const textarea = target.querySelector("textarea") as HTMLTextAreaElement | null;
+  expect(textarea).not.toBeNull();
+  textarea?.focus();
+  flushSync();
+  textarea?.dispatchEvent(
+    new window.KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }),
+  );
+  expect(undos).toEqual([1, 1]);
+  unmount(instance);
+  target.remove();
+});
+
+test("StackView key ruling carries the optional note typed in the answer area", async () => {
+  const item = loadItems(packetOf([choiceItem("idea-1", { note: "optional", answer: true })]))[0]!;
+  const rules: Array<{ itemId: string; value: unknown; note: string | undefined }> = [];
+  const { target, instance, unmount, flushSync, surfaces } = await mountStack({
+    item,
+    onRule: (itemId, ruling) => {
+      rules.push({ itemId, value: ruling.value, note: ruling.note });
+    },
+    onSkip: () => {},
+  });
+  expect(target.querySelector("#v2-stack-note") === null).toBe(true);
+  const textarea = target.querySelector("textarea") as HTMLTextAreaElement | null;
+  expect(textarea).not.toBeNull();
+  typeNote(textarea!, "  ship it  ", flushSync);
+  expect(surfaces.get("idea-1")?.draft.note).toBe("  ship it  ");
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "y", bubbles: true }));
+  expect(rules).toEqual([{ itemId: "idea-1", value: "promote_to_spec", note: "ship it" }]);
+  unmount(instance);
+  target.remove();
+});
+
+test("StackView required note with an empty draft does not rule and focuses the note field", async () => {
+  const item = loadItems(packetOf([choiceItem("idea-1", { note: "required", answer: true })]))[0]!;
+  const rules: unknown[] = [];
+  const { target, instance, unmount } = await mountStack({
+    item,
+    onRule: (_itemId, ruling) => {
+      rules.push(ruling);
+    },
+    onSkip: () => {},
+  });
+  expect(target.querySelector("#v2-stack-note") === null).toBe(true);
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "y", bubbles: true }));
+  await settle();
+  const textarea = target.querySelector("textarea") as HTMLTextAreaElement | null;
+  expect(rules).toEqual([]);
+  expect(textarea).not.toBeNull();
+  expect(document.activeElement === textarea).toBe(true);
+  unmount(instance);
+  target.remove();
+});
+
+test("StackView required note with a filled draft rules with that note", async () => {
+  const item = loadItems(packetOf([choiceItem("idea-1", { note: "required", answer: true })]))[0]!;
+  const rules: Array<{ itemId: string; value: unknown; note: string | undefined }> = [];
+  const { target, instance, unmount, flushSync } = await mountStack({
+    item,
+    onRule: (itemId, ruling) => {
+      rules.push({ itemId, value: ruling.value, note: ruling.note });
+    },
+    onSkip: () => {},
+  });
+  const textarea = target.querySelector("textarea") as HTMLTextAreaElement | null;
+  expect(textarea).not.toBeNull();
+  typeNote(textarea!, "needed context", flushSync);
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "y", bubbles: true }));
+  expect(rules).toEqual([{ itemId: "idea-1", value: "promote_to_spec", note: "needed context" }]);
+  unmount(instance);
+  target.remove();
+});
+
+test("StackView shows All ruled after the last item is ruled and ignores keys there", async () => {
+  const item = loadItems(packetOf([choiceItem("idea-1")]))[0]!;
+  const rules: unknown[] = [];
+  const states = new Map<string, RulingState>([
+    ["idea-1", { status: "ruled", value: "promote_to_spec" }],
+  ]);
+  const { target, instance, unmount } = await mountStack({
+    item,
+    states,
+    onRule: (_itemId, ruling) => {
+      rules.push(ruling);
+    },
+    onSkip: () => {},
+  });
+  expect(target.textContent).toContain("All ruled");
+  expect(target.querySelector("[data-stack-card]") === null).toBe(true);
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "y", bubbles: true }));
+  expect(rules).toEqual([]);
+  unmount(instance);
+  target.remove();
+});
+
+test("StackView Review later items walks a skipped item and a key rules it", async () => {
+  const item = loadItems(packetOf([choiceItem("idea-1")]))[0]!;
+  const rules: Array<{ itemId: string; value: unknown }> = [];
+  const states = new Map<string, RulingState>([["idea-1", { status: "skipped", value: null }]]);
+  const { target, instance, unmount, flushSync } = await mountStack({
+    item,
+    states,
+    onRule: (itemId, ruling) => {
+      rules.push({ itemId, value: ruling.value });
+    },
+    onSkip: () => {},
+  });
+  expect(target.textContent).toContain("All ruled");
+  expect(target.textContent).toContain("1 to decide later");
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "y", bubbles: true }));
+  expect(rules).toEqual([]);
+  const button = [...target.querySelectorAll("button")].find(
+    (node) => node.textContent?.trim() === "Review later items",
+  );
+  expect(button).toBeDefined();
+  button?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  flushSync();
+  expect(target.querySelector("[data-stack-card]")).not.toBeNull();
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "y", bubbles: true }));
+  expect(rules).toEqual([{ itemId: "idea-1", value: "promote_to_spec" }]);
+  unmount(instance);
+  target.remove();
+});
+
+test("StackView Shift+Y rules a choice whose key is y", async () => {
+  const item = loadItems(packetOf([choiceItem("idea-1")]))[0]!;
+  const rules: Array<{ itemId: string; value: unknown; note: string | undefined }> = [];
+  const { target, instance, unmount } = await mountStack({
+    item,
+    onRule: (itemId, ruling) => {
+      rules.push({ itemId, value: ruling.value, note: ruling.note });
+    },
+    onSkip: () => {},
+  });
+  window.dispatchEvent(
+    new window.KeyboardEvent("keydown", { key: "Y", shiftKey: true, bubbles: true }),
+  );
+  expect(rules).toEqual([{ itemId: "idea-1", value: "promote_to_spec", note: undefined }]);
+  unmount(instance);
+  target.remove();
+});
+
+test("StackView pointercancel cancels a swipe without ruling or skipping", async () => {
+  const item = loadItems(packetOf([choiceItem("idea-1")]))[0]!;
+  const skips: string[] = [];
+  const rules: unknown[] = [];
+  const { target, instance, unmount } = await mountStack({
+    item,
+    onRule: (_itemId, ruling) => {
+      rules.push(ruling);
+    },
+    onSkip: (itemId) => {
+      skips.push(itemId);
+    },
+  });
+  const card = target.querySelector("[data-stack-card]") as HTMLElement | null;
+  expect(card).not.toBeNull();
+  card?.dispatchEvent(
+    new window.PointerEvent("pointerdown", { clientX: 180, clientY: 40, bubbles: true, pointerId: 1 }),
+  );
+  card?.dispatchEvent(
+    new window.PointerEvent("pointercancel", { clientX: 40, clientY: 42, bubbles: true, pointerId: 1 }),
+  );
+  card?.dispatchEvent(
+    new window.PointerEvent("pointerup", { clientX: 40, clientY: 42, bubbles: true, pointerId: 1 }),
+  );
+  expect(skips).toEqual([]);
+  expect(rules).toEqual([]);
+  unmount(instance);
+  target.remove();
+});
+
+test("StackView does not start a swipe from a textarea", async () => {
+  const item = loadItems(packetOf([choiceItem("idea-1", { note: "optional", answer: true })]))[0]!;
+  const skips: string[] = [];
+  const rules: unknown[] = [];
+  const { target, instance, unmount } = await mountStack({
+    item,
+    onRule: (_itemId, ruling) => {
+      rules.push(ruling);
+    },
+    onSkip: (itemId) => {
+      skips.push(itemId);
+    },
+  });
+  const card = target.querySelector("[data-stack-card]") as HTMLElement | null;
+  const textarea = target.querySelector("textarea") as HTMLTextAreaElement | null;
+  expect(card).not.toBeNull();
+  expect(textarea).not.toBeNull();
+  textarea?.dispatchEvent(
+    new window.PointerEvent("pointerdown", { clientX: 180, clientY: 40, bubbles: true, pointerId: 1 }),
+  );
+  card?.dispatchEvent(
+    new window.PointerEvent("pointerup", { clientX: 40, clientY: 42, bubbles: true, pointerId: 1 }),
+  );
+  expect(skips).toEqual([]);
+  expect(rules).toEqual([]);
+  unmount(instance);
+  target.remove();
+});
+
+test("StackView source keeps no noteDraft of its own", async () => {
+  const source = readFileSync(join(import.meta.dir, "../src/ruling/v2/views/StackView.svelte"), "utf8");
+  expect(source).not.toContain("noteDraft");
+  expect(source).not.toContain("v2-stack-note");
 });
