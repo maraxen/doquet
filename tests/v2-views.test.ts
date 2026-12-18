@@ -1,0 +1,505 @@
+import { afterAll, expect, test } from "bun:test";
+import { plugin } from "bun";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { compile, compileModule } from "svelte/compiler";
+import { render } from "svelte/server";
+import { groupQueue, TAB_ORDER } from "../src/ruling/queue-groups";
+import { CATALOG_ID } from "../src/ruling/v2/catalog";
+import { loadPacket } from "../src/ruling/v2/load";
+import type { ItemV2, PacketV2, RulingState, ViewSpec } from "../src/ruling/v2/types";
+import { installHappyDom } from "./helpers/happy-dom";
+import { compileClientCardTree } from "./helpers/svelte-client";
+
+plugin({
+  name: "svelte-v2-views",
+  setup(build) {
+    build.onLoad({ filter: /\.svelte$/ }, ({ path }) => {
+      const source = readFileSync(path, "utf8");
+      const { js } = compile(source, { filename: path, generate: "server" });
+      return { contents: js.code, loader: "js" };
+    });
+    build.onLoad({ filter: /\.svelte\.ts$/ }, ({ path }) => {
+      const source = readFileSync(path, "utf8");
+      const transpiled = new Bun.Transpiler({ loader: "ts" }).transformSync(source);
+      const { js } = compileModule(transpiled, {
+        filename: path.replace(/\.ts$/, ".js"),
+        generate: "client",
+      });
+      return { contents: js.code, loader: "js" };
+    });
+  },
+});
+
+const clientOut = join(import.meta.dir, ".v2-views-client");
+
+afterAll(() => {
+  try {
+    rmSync(clientOut, { recursive: true, force: true });
+  } catch {
+    // Client output is written only by the mount tests.
+  }
+});
+
+function choiceItem(
+  itemId: string,
+  opts: {
+    title?: string;
+    facets?: ItemV2["facets"];
+    choices?: Array<{ value: string; label: string; key?: string; swipe?: "left" | "right" }>;
+    note?: "none" | "optional" | "required";
+  } = {},
+): ItemV2 {
+  const title = opts.title ?? itemId;
+  return {
+    item_id: itemId,
+    inputs_sha256: "a".repeat(64),
+    ...(opts.facets !== undefined ? { facets: opts.facets } : {}),
+    ruling: {
+      kind: "choice",
+      choices: opts.choices ?? [
+        { value: "promote_to_spec", label: "Write a spec", key: "y", swipe: "right" },
+        { value: "defer", label: "Park it", key: "h" },
+      ],
+      ...(opts.note !== undefined ? { note: opts.note } : {}),
+    },
+    data: { item: { title, body: `${title} body` }, agent: {} },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["body"] },
+      { id: "body", component: "Text", text: { "@path": "/item/body" } },
+    ],
+  };
+}
+
+function packetOf(items: ItemV2[], extra: Partial<PacketV2> = {}): PacketV2 {
+  return {
+    schema: "doquet/2",
+    epistemic_mode: "triage",
+    catalog: CATALOG_ID,
+    a2ui_version: "1.0",
+    items,
+    ...extra,
+  };
+}
+
+function loadItems(packet: PacketV2): ItemV2[] {
+  const result = loadPacket(packet);
+  expect(result.ok).toBe(true);
+  if (!result.ok) throw new Error("packet failed to load");
+  return result.packet.items;
+}
+
+async function loadViewModel() {
+  return import("../src/ruling/v2/views/view-model");
+}
+
+async function loadSurfaceApi() {
+  return import("../src/ruling/v2/surface");
+}
+
+function surfacesFor(items: ItemV2[], createItemSurface: typeof import("../src/ruling/v2/surface").createItemSurface) {
+  const surfaces = new Map();
+  for (const item of items) {
+    surfaces.set(item.item_id, createItemSurface(item, { mode: "triage", onAction: () => {} }));
+  }
+  return surfaces;
+}
+
+test("resolveViews defaults: touch stack then list, desktop list then stack", async () => {
+  const { resolveViews } = await loadViewModel();
+  const packet = packetOf([choiceItem("a")]);
+  expect(resolveViews(packet, { touch: true }).map((view) => view.type)).toEqual(["stack", "list"]);
+  expect(resolveViews(packet, { touch: false }).map((view) => view.type)).toEqual(["list", "stack"]);
+  expect(resolveViews(packet, { touch: true })).toEqual([
+    { id: "stack", type: "stack" },
+    { id: "list", type: "list" },
+  ]);
+  expect(resolveViews(packet, { touch: false })).toEqual([
+    { id: "list", type: "list" },
+    { id: "stack", type: "stack" },
+  ]);
+});
+
+test("resolveViews keeps explicit views in packet order", async () => {
+  const { resolveViews } = await loadViewModel();
+  const views: ViewSpec[] = [
+    { id: "by-call", type: "board", group_by: "facet:suggested_action", label: "By agent call" },
+    { id: "all", type: "list", sort_by: "facet:date" },
+    { id: "stack", type: "stack" },
+  ];
+  const packet = packetOf([choiceItem("a")], { views, default_view: "all" });
+  expect(resolveViews(packet, { touch: true })).toEqual(views);
+  expect(resolveViews(packet, { touch: false })).toEqual(views);
+});
+
+test("resolveViews treats an empty views array as absent", async () => {
+  const { resolveViews } = await loadViewModel();
+  const packet = packetOf([choiceItem("a")], { views: [] });
+  expect(resolveViews(packet, { touch: true }).map((view) => view.id)).toEqual(["stack", "list"]);
+});
+
+test("groupItems by facet:suggested_action follows first appearance and puts missing last", async () => {
+  const { groupItems } = await loadViewModel();
+  const items = loadItems(
+    packetOf([
+      choiceItem("idea-1", { facets: { suggested_action: "promote_to_spec" } }),
+      choiceItem("idea-2", { facets: { suggested_action: "defer" } }),
+      choiceItem("idea-3", { facets: { suggested_action: "promote_to_spec" } }),
+      choiceItem("idea-4"),
+    ]),
+  );
+  const groups = groupItems(items, new Map(), "facet:suggested_action");
+  expect(groups.map((group) => group.key)).toEqual(["promote_to_spec", "defer", "No suggested_action"]);
+  expect(groups.map((group) => group.label)).toEqual(["promote_to_spec", "defer", "No suggested_action"]);
+  expect(groups[0]?.items.map((item) => item.item_id)).toEqual(["idea-1", "idea-3"]);
+  expect(groups[1]?.items.map((item) => item.item_id)).toEqual(["idea-2"]);
+  expect(groups[2]?.items.map((item) => item.item_id)).toEqual(["idea-4"]);
+});
+
+test("groupItems by ruling uses queue-groups titles and treats missing state as unruled", async () => {
+  const { groupItems } = await loadViewModel();
+  const items = loadItems(
+    packetOf([choiceItem("open-1"), choiceItem("later-1"), choiceItem("done-1"), choiceItem("open-2")]),
+  );
+  const states = new Map<string, RulingState>([
+    ["later-1", { status: "skipped", value: null }],
+    ["done-1", { status: "ruled", value: "promote_to_spec" }],
+  ]);
+  const groups = groupItems(items, states, "ruling");
+  const expected = groupQueue(items, (item) => states.get(item.item_id)?.status ?? "unruled");
+  expect(groups.map((group) => group.label)).toEqual(expected.map((group) => group.title));
+  expect(groups.map((group) => group.label)).toEqual(["To rule", "Decide later", "Done"]);
+  expect(TAB_ORDER.map((tab) => tab.tab)).toEqual(["To rule", "Later", "Done"]);
+  expect(groups.map((group) => group.key)).toEqual(expected.map((group) => group.key));
+  expect(groups[0]?.items.map((item) => item.item_id)).toEqual(["open-1", "open-2"]);
+  expect(groups[1]?.items.map((item) => item.item_id)).toEqual(["later-1"]);
+  expect(groups[2]?.items.map((item) => item.item_id)).toEqual(["done-1"]);
+});
+
+test("groupItems by choice uses the chosen label and parks the rest under Not ruled yet", async () => {
+  const { groupItems } = await loadViewModel();
+  const items = loadItems(
+    packetOf([
+      choiceItem("a"),
+      choiceItem("b"),
+      choiceItem("c"),
+      choiceItem("d"),
+      choiceItem("e"),
+    ]),
+  );
+  const states = new Map<string, RulingState>([
+    ["b", { status: "ruled", value: "defer" }],
+    ["c", { status: "ruled", value: "promote_to_spec" }],
+    ["d", { status: "skipped", value: null }],
+    ["e", { status: "ruled", value: "unknown-choice" }],
+  ]);
+  const groups = groupItems(items, states, "choice");
+  expect(groups.map((group) => group.label)).toEqual([
+    "Park it",
+    "Write a spec",
+    "unknown-choice",
+    "Not ruled yet",
+  ]);
+  expect(groups[0]?.items.map((item) => item.item_id)).toEqual(["b"]);
+  expect(groups[1]?.items.map((item) => item.item_id)).toEqual(["c"]);
+  expect(groups[2]?.items.map((item) => item.item_id)).toEqual(["e"]);
+  expect(groups[3]?.items.map((item) => item.item_id)).toEqual(["a", "d"]);
+});
+
+test("sortItems by facet:date is ascending, stable, and missing last", async () => {
+  const { sortItems } = await loadViewModel();
+  const items = loadItems(
+    packetOf([
+      choiceItem("late", { facets: { date: "2026-06-20" } }),
+      choiceItem("early-a", { facets: { date: "2026-06-14" } }),
+      choiceItem("missing"),
+      choiceItem("early-b", { facets: { date: "2026-06-14" } }),
+      choiceItem("mid", { facets: { date: "2026-06-16" } }),
+    ]),
+  );
+  expect(sortItems(items, "facet:date").map((item) => item.item_id)).toEqual([
+    "early-a",
+    "early-b",
+    "mid",
+    "late",
+    "missing",
+  ]);
+  expect(sortItems(items).map((item) => item.item_id)).toEqual(items.map((item) => item.item_id));
+});
+
+test("sortItems by facet compares numbers numerically and booleans false before true", async () => {
+  const { sortItems } = await loadViewModel();
+  const numbered = loadItems(
+    packetOf([
+      choiceItem("ten", { facets: { rank: 10 } }),
+      choiceItem("two", { facets: { rank: 2 } }),
+      choiceItem("none"),
+    ]),
+  );
+  expect(sortItems(numbered, "facet:rank").map((item) => item.item_id)).toEqual(["two", "ten", "none"]);
+
+  const flagged = loadItems(
+    packetOf([
+      choiceItem("yes", { facets: { urgent: true } }),
+      choiceItem("no", { facets: { urgent: false } }),
+    ]),
+  );
+  expect(sortItems(flagged, "facet:urgent").map((item) => item.item_id)).toEqual(["no", "yes"]);
+});
+
+test("sortItems by item_id uses localeCompare", async () => {
+  const { sortItems } = await loadViewModel();
+  const items = loadItems(packetOf([choiceItem("b"), choiceItem("a"), choiceItem("c")]));
+  const expected = [...items].sort((left, right) => left.item_id.localeCompare(right.item_id));
+  expect(sortItems(items, "item_id").map((item) => item.item_id)).toEqual(
+    expected.map((item) => item.item_id),
+  );
+});
+
+test("keyMap and swipeMap come from choice key and swipe", async () => {
+  const { keyMap, swipeMap } = await loadViewModel();
+  const item = loadItems(
+    packetOf([
+      choiceItem("idea-1", {
+        choices: [
+          { value: "promote_to_spec", label: "Write a spec", key: "y", swipe: "right" },
+          { value: "defer", label: "Park it", key: "h", swipe: "left" },
+          { value: "dismiss", label: "Dismiss", key: "n" },
+        ],
+      }),
+    ]),
+  )[0]!;
+  expect([...keyMap(item).entries()]).toEqual([
+    ["y", "promote_to_spec"],
+    ["h", "defer"],
+    ["n", "dismiss"],
+  ]);
+  expect(swipeMap(item)).toEqual({ left: "defer", right: "promote_to_spec" });
+
+  const noSwipe = loadItems(packetOf([choiceItem("idea-2")]))[0]!;
+  expect(swipeMap(noSwipe)).toEqual({ right: "promote_to_spec" });
+  expect(keyMap(noSwipe).get("y")).toBe("promote_to_spec");
+});
+
+test("keyMap and swipeMap are empty when the ruling is not a choice", async () => {
+  const { keyMap, swipeMap } = await loadViewModel();
+  const packet: PacketV2 = packetOf([
+    {
+      item_id: "tags-1",
+      inputs_sha256: "a".repeat(64),
+      ruling: { kind: "tags", tags: ["x"], severities: ["minor"] },
+      data: { item: { title: "Tags" }, agent: {} },
+      card: [{ id: "root", component: "Card", title: "Tags" }],
+    },
+  ]);
+  const item = loadItems(packet)[0]!;
+  expect(keyMap(item).size).toBe(0);
+  expect(swipeMap(item)).toEqual({});
+});
+
+test("BoardView SSR has one column per group and no drag handles", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const BoardView = (await import("../src/ruling/v2/views/BoardView.svelte")).default;
+  const items = loadItems(
+    packetOf([
+      choiceItem("open-1"),
+      choiceItem("later-1"),
+      choiceItem("done-1"),
+    ]),
+  );
+  const states = new Map<string, RulingState>([
+    ["later-1", { status: "skipped", value: null }],
+    ["done-1", { status: "ruled", value: "promote_to_spec" }],
+  ]);
+  const html = render(BoardView, {
+    props: {
+      items,
+      surfaces: surfacesFor(items, createItemSurface),
+      states,
+      onRule: () => {},
+      onSkip: () => {},
+      onUndo: () => {},
+    },
+  }).body;
+  expect(html).toContain("To rule");
+  expect(html).toContain("Decide later");
+  expect(html).toContain("Done");
+  expect(html).toContain("open-1 body");
+  expect(html).toContain("later-1 body");
+  expect(html).toContain("done-1 body");
+  const columns = html.match(/<section[^>]*class="v2-board-col[\s"]/g) ?? [];
+  expect(columns.length).toBe(3);
+  expect(html).not.toMatch(/draggable\s*=\s*["']?true/i);
+  expect(html).not.toMatch(/drag-handle/i);
+  expect(html).not.toMatch(/ondrag/i);
+});
+
+test("ViewHost SSR lists resolved views on the tab bar and honours default_view", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const ViewHost = (await import("../src/ruling/v2/views/ViewHost.svelte")).default;
+  const items = loadItems(packetOf([choiceItem("idea-1")]));
+  const packet = packetOf(items);
+  const html = render(ViewHost, {
+    props: {
+      packet,
+      surfaces: surfacesFor(items, createItemSurface),
+      states: new Map(),
+      touch: false,
+      onRule: () => {},
+      onSkip: () => {},
+      onUndo: () => {},
+    },
+  }).body;
+  expect(html).toContain("List");
+  expect(html).toContain("Stack");
+  expect(html.indexOf("List")).toBeLessThan(html.indexOf("Stack"));
+
+  const explicit = packetOf(items, {
+    views: [
+      { id: "by-call", type: "board", group_by: "facet:suggested_action", label: "By agent call" },
+      { id: "stack", type: "stack" },
+    ],
+    default_view: "stack",
+  });
+  const explicitHtml = render(ViewHost, {
+    props: {
+      packet: explicit,
+      surfaces: surfacesFor(items, createItemSurface),
+      states: new Map(),
+      touch: true,
+      onRule: () => {},
+      onSkip: () => {},
+      onUndo: () => {},
+    },
+  }).body;
+  expect(explicitHtml).toContain("By agent call");
+  expect(explicitHtml).toContain("Stack");
+  expect(explicitHtml).toContain("idea-1 body");
+});
+
+async function mountStack(opts: {
+  item: ItemV2;
+  onRule: (itemId: string, ruling: { value: unknown; note: string | undefined }) => void;
+  onSkip: (itemId: string) => void;
+  onUndo?: () => void;
+}): Promise<{
+  target: HTMLElement;
+  instance: unknown;
+  unmount: (instance: unknown) => void;
+  flushSync: (fn?: () => void) => void;
+}> {
+  installHappyDom();
+  mkdirSync(clientOut, { recursive: true });
+  compileClientCardTree(clientOut);
+  const stackUrl = pathToFileURL(join(clientOut, "src/ruling/v2/views/StackView.svelte.js")).href;
+  const { createItemSurface } = await loadSurfaceApi();
+  const { default: StackView } = (await import(stackUrl + "?t=" + Date.now())) as { default: unknown };
+  const { mount, unmount, flushSync } = (await import(
+    pathToFileURL(join(import.meta.dir, "../node_modules/svelte/src/index-client.js")).href
+  )) as {
+    mount: (component: unknown, options: { target: Element; props: Record<string, unknown> }) => unknown;
+    unmount: (instance: unknown) => void;
+    flushSync: (fn?: () => void) => void;
+  };
+  const surfaces = surfacesFor([opts.item], createItemSurface);
+  const target = document.createElement("div");
+  document.body.appendChild(target);
+  const instance = mount(StackView, {
+    target,
+    props: {
+      items: [opts.item],
+      surfaces,
+      states: new Map(),
+      onRule: opts.onRule,
+      onSkip: opts.onSkip,
+      onUndo: opts.onUndo ?? (() => {}),
+    },
+  });
+  flushSync();
+  return { target, instance, unmount, flushSync };
+}
+
+test("StackView mapped key calls onRule with that choice value", async () => {
+  const item = loadItems(packetOf([choiceItem("idea-1")]))[0]!;
+  const rules: Array<{ itemId: string; value: unknown; note: string | undefined }> = [];
+  const { target, instance, unmount } = await mountStack({
+    item,
+    onRule: (itemId, ruling) => {
+      rules.push({ itemId, value: ruling.value, note: ruling.note });
+    },
+    onSkip: () => {},
+  });
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "y", bubbles: true }));
+  expect(rules).toEqual([{ itemId: "idea-1", value: "promote_to_spec", note: undefined }]);
+  unmount(instance);
+  target.remove();
+});
+
+test("StackView left swipe with no left choice calls onSkip", async () => {
+  const item = loadItems(packetOf([choiceItem("idea-1")]))[0]!;
+  expect(item.ruling.kind).toBe("choice");
+  if (item.ruling.kind === "choice") {
+    expect(item.ruling.choices.some((choice) => choice.swipe === "left")).toBe(false);
+  }
+  const skips: string[] = [];
+  const rules: unknown[] = [];
+  const { target, instance, unmount } = await mountStack({
+    item,
+    onRule: (_itemId, ruling) => {
+      rules.push(ruling);
+    },
+    onSkip: (itemId) => {
+      skips.push(itemId);
+    },
+  });
+  const card = target.querySelector("[data-stack-card]") as HTMLElement | null;
+  expect(card).not.toBeNull();
+  card?.dispatchEvent(
+    new window.PointerEvent("pointerdown", { clientX: 180, clientY: 40, bubbles: true, pointerId: 1 }),
+  );
+  card?.dispatchEvent(
+    new window.PointerEvent("pointerup", { clientX: 40, clientY: 42, bubbles: true, pointerId: 1 }),
+  );
+  expect(skips).toEqual(["idea-1"]);
+  expect(rules).toEqual([]);
+  unmount(instance);
+  target.remove();
+});
+
+test("StackView ignores a mapped key while focus is in a textarea", async () => {
+  const item = loadItems(packetOf([choiceItem("idea-1", { note: "optional" })]))[0]!;
+  const rules: unknown[] = [];
+  const { target, instance, unmount, flushSync } = await mountStack({
+    item,
+    onRule: (_itemId, ruling) => {
+      rules.push(ruling);
+    },
+    onSkip: () => {},
+  });
+  const textarea = target.querySelector("textarea") as HTMLTextAreaElement | null;
+  expect(textarea).not.toBeNull();
+  textarea?.focus();
+  flushSync();
+  textarea?.dispatchEvent(new window.KeyboardEvent("keydown", { key: "y", bubbles: true }));
+  expect(rules).toEqual([]);
+  unmount(instance);
+  target.remove();
+});
+
+test("StackView required note opens the answer area and does not rule", async () => {
+  const item = loadItems(packetOf([choiceItem("idea-1", { note: "required" })]))[0]!;
+  const rules: unknown[] = [];
+  const { target, instance, unmount } = await mountStack({
+    item,
+    onRule: (_itemId, ruling) => {
+      rules.push(ruling);
+    },
+    onSkip: () => {},
+  });
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "y", bubbles: true }));
+  expect(rules).toEqual([]);
+  expect(target.querySelector("textarea")).not.toBeNull();
+  unmount(instance);
+  target.remove();
+});

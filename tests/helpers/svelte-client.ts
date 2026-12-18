@@ -106,6 +106,12 @@ const CLIENT_SVELTE_FILES = [
   "src/ruling/components/VerdictGroup.svelte",
   "src/ruling/components/ProseDiffEditor.svelte",
   "src/ruling/components/WaiversPreview.svelte",
+  "src/ruling/components/TabBar.svelte",
+  "src/ruling/components/FeedCard.svelte",
+  "src/ruling/v2/views/StackView.svelte",
+  "src/ruling/v2/views/ListView.svelte",
+  "src/ruling/v2/views/BoardView.svelte",
+  "src/ruling/v2/views/ViewHost.svelte",
 ];
 
 /**
@@ -120,6 +126,8 @@ export function compileClientCardTree(outRoot: string): string {
     compileSvelteFile(join(REPO_ROOT, rel), outRoot);
   }
   compileTsModule(join(REPO_ROOT, "src/ruling/v2/components/answers.ts"), outRoot);
+  compileTsModule(join(REPO_ROOT, "src/ruling/v2/views/view-model.ts"), outRoot);
+  compileTsModule(join(REPO_ROOT, "src/ruling/v2/answer.ts"), outRoot);
   return pathToFileURL(join(outRoot, "src/ruling/v2/components/A2uiCard.svelte.js")).href;
 }
 
