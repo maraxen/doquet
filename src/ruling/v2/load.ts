@@ -626,7 +626,6 @@ function checkItem(item: unknown, index: number, errors: LoadError[]): void {
 function validateV2(
   raw: Record<string, unknown>,
 ): { ok: true; packet: PacketV2 } | { ok: false; errors: LoadError[] } {
-
   const errors: LoadError[] = [];
 
   if (typeof raw.a2ui_version !== "string" || raw.a2ui_version !== "1.0") {
@@ -704,13 +703,20 @@ function validateV2(
 export function loadPacket(
   raw: unknown,
 ): { ok: true; packet: PacketV2; translated: boolean } | { ok: false; errors: LoadError[] } {
-  // HOOK: translateV1 (Task 9) is called here for input whose schema is not "doquet/2".
   if (!isRecord(raw) || raw.schema !== "doquet/2") {
     if (isV1Packet(raw)) {
-      const translated = translateV1(raw as RulingPacket);
-      const loaded = validateV2(translated as unknown as Record<string, unknown>);
-      if (!loaded.ok) return loaded;
-      return { ok: true, packet: loaded.packet, translated: true };
+      try {
+        const translated = translateV1(raw as RulingPacket);
+        const loaded = validateV2(translated as unknown as Record<string, unknown>);
+        if (!loaded.ok) return loaded;
+        return { ok: true, packet: loaded.packet, translated: true };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return {
+          ok: false,
+          errors: [error("unsupported_schema", "$", `could not translate v1 packet: ${msg}`)],
+        };
+      }
     }
     return {
       ok: false,

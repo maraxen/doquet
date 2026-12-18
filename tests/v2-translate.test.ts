@@ -11,7 +11,12 @@ import { savedAnswersOf } from "../src/ruling/v2/shell-save";
 import { SHOWN_V1_FIELDS, translateV1 } from "../src/ruling/v2/translate";
 import type { RulingPacket, SavedAnswerEntry, WorkbenchSnapshot } from "../src/ruling/types";
 import type { PacketV2 } from "../src/ruling/v2/types";
-import { baselinePath, readOrWriteBaseline } from "./helpers/v1-text-baseline";
+import {
+  appearingInVisibleText,
+  baselinePath,
+  missingFromVisibleText,
+  readOrWriteBaseline,
+} from "./helpers/v1-text-baseline";
 
 plugin({
   name: "svelte-v2-translate",
@@ -171,7 +176,24 @@ function packetDerivedStrings(packet: RulingPacket): string[] {
 }
 
 function appearing(strings: readonly string[], html: string): string[] {
-  return strings.filter((text) => html.includes(text)).sort();
+  return appearingInVisibleText(strings, html);
+}
+
+function mapCoversKey(
+  rows: Array<{ path: string }>,
+  scope: "packet" | "item" | "show" | "triage_meta" | "answer",
+  key: string,
+): boolean {
+  const paths = new Set(rows.map((row) => row.path));
+  if (scope === "packet") return paths.has(key);
+  if (scope === "show") return paths.has(`show.${key}`);
+  if (scope === "triage_meta") return paths.has(`triage_meta.${key}`);
+  if (scope === "answer") return paths.has(`answer.${key}`);
+  if (paths.has(`item.${key}`) || paths.has(key)) return true;
+  if (key === "show") return [...paths].some((path) => path.startsWith("show."));
+  if (key === "answer") return [...paths].some((path) => path.startsWith("answer."));
+  if (key === "triage_meta") return [...paths].some((path) => path.startsWith("triage_meta."));
+  return false;
 }
 
 function afterRulingStrings(packet: RulingPacket): Set<string> {
@@ -339,6 +361,55 @@ test("(a) TRANSLATOR_MAP.md has a non-dropped row for every SHOWN_V1_FIELDS path
   }
 });
 
+test("every producer fixture key has a TRANSLATOR_MAP.md row", () => {
+  const markdown = readFileSync(mapPath, "utf8");
+  const rows = parseMapRows(markdown);
+  expect(rows.length).toBeGreaterThan(0);
+  const missing: string[] = [];
+  for (const name of producerFiles()) {
+    const packet = readProducer(name);
+    for (const key of Object.keys(packet)) {
+      if (!mapCoversKey(rows, "packet", key)) missing.push(`${name} packet.${key}`);
+    }
+    for (const [index, item] of packet.items.entries()) {
+      if (!isRecord(item)) continue;
+      for (const key of Object.keys(item)) {
+        if (!mapCoversKey(rows, "item", key)) missing.push(`${name} items[${index}].${key}`);
+      }
+      if (isRecord(item.show)) {
+        for (const key of Object.keys(item.show)) {
+          if (!mapCoversKey(rows, "show", key)) missing.push(`${name} items[${index}].show.${key}`);
+        }
+      }
+      if (isRecord(item.answer)) {
+        for (const key of Object.keys(item.answer)) {
+          if (!mapCoversKey(rows, "answer", key)) missing.push(`${name} items[${index}].answer.${key}`);
+        }
+      }
+      if ("triage_meta" in item && isRecord(item.triage_meta)) {
+        for (const key of Object.keys(item.triage_meta)) {
+          if (!mapCoversKey(rows, "triage_meta", key)) {
+            missing.push(`${name} items[${index}].triage_meta.${key}`);
+          }
+        }
+      }
+    }
+  }
+  expect(missing).toEqual([]);
+  const byPath = new Map(rows.map((row) => [row.path, row]));
+  for (const path of [
+    "item.adapter",
+    "item.feature",
+    "item.answer_status",
+    "item.origin_label",
+    "item.origin",
+    "item.is_probe",
+    "waivers[].content_hash",
+  ]) {
+    expect(byPath.has(path)).toBe(true);
+  }
+});
+
 test("producer fixtures together cover every declared show and triage_meta field", () => {
   const packets = producerFiles().map(readProducer);
   for (const path of [...DECLARED_SHOW, ...DECLARED_TRIAGE_META]) {
@@ -375,11 +446,28 @@ test("(b) packet-derived visible text matches v1 in unruled and ruled states", a
     const ruledV2 = await renderV2(loadedRuled.packet, true);
     expect(appearing(derived.filter((text) => !hidden.has(text)), unruledV2)).toEqual(unruledSet);
     for (const text of ruledOnly) {
-      expect(unruledV2.includes(text)).toBe(false);
-      expect(ruledV2.includes(text)).toBe(true);
+      expect(missingFromVisibleText([text], unruledV2)).toEqual([text]);
+      expect(appearing([text], ruledV2)).toEqual([text]);
     }
     expect(appearing([...hidden], ruledV2)).toEqual(baseline.ruled);
   }
+});
+
+test("(b) negative: removing a shown field from the translated card reports it missing", async () => {
+  const packet = readProducer("prose-tags.json");
+  const unique = "Deck: prose-demo. Surface: slide_text.";
+  const translated = translateV1(packet);
+  const item = translated.items[0]!;
+  item.card = item.card.filter((node) => node.id !== "context");
+  const root = item.card.find((node) => node.id === "root");
+  if (root && Array.isArray(root.children)) {
+    root.children = root.children.filter((id) => id !== "context");
+  }
+  const loaded = loadPacket(translated);
+  expect(loaded.ok).toBe(true);
+  if (!loaded.ok) return;
+  const html = await renderV2(loaded.packet, false);
+  expect(missingFromVisibleText([unique], html)).toEqual([unique]);
 });
 
 test("(c) every translated fixture loads with translated === true", () => {

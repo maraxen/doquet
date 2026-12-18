@@ -528,6 +528,12 @@ export function translateV1(packet: RulingPacket): PacketV2 {
   return translated;
 }
 
+function isV1Item(item: unknown): boolean {
+  if (!isRecord(item)) return false;
+  if (!isRecord(item.answer) || typeof item.answer.kind !== "string") return false;
+  return isRecord(item.show) || typeof item.client_id === "string";
+}
+
 /** True when `raw` looks like a v1 ruling packet rather than a mistyped v2 envelope. */
 export function isV1Packet(raw: unknown): raw is RulingPacket {
   if (!isRecord(raw)) return false;
@@ -535,5 +541,6 @@ export function isV1Packet(raw: unknown): raw is RulingPacket {
   if (typeof raw.schema === "string" && raw.schema !== "") return false;
   if (raw.epistemic_mode !== "blind" && raw.epistemic_mode !== "triage") return false;
   if (typeof raw.packet_id !== "string" || raw.packet_id === "") return false;
-  return Array.isArray(raw.items);
+  if (!Array.isArray(raw.items)) return false;
+  return raw.items.every(isV1Item);
 }

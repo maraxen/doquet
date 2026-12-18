@@ -719,3 +719,132 @@ test("a string action that is not rule, open or copy is refused", () => {
   });
   expectLoadError(raw, "unknown_action", "submit", "$.items[0].card[1].action");
 });
+
+test("a schema-less v2 packet with packet_id returns ok:false without throwing", () => {
+  const raw = {
+    ...validChoicePacket(),
+    packet_id: "pkt-v2-no-schema",
+  } as Record<string, unknown>;
+  delete raw.schema;
+  expect(() => loadPacket(raw)).not.toThrow();
+  const result = loadPacket(raw);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.some((error) => error.code === "unsupported_schema")).toBe(true);
+});
+
+test("a v1 item with no answer returns ok:false without throwing", () => {
+  const raw = {
+    packet_id: "pkt-no-answer",
+    created_at: "2026-12-18T00:00:00Z",
+    epistemic_mode: "triage",
+    origin: {
+      host: "local",
+      store_kind: "idea_store",
+      store_path: "store/ideas",
+      session_id: "sess-ideas",
+      task_id: "task-ideas",
+    },
+    items: [
+      {
+        client_id: "idea_item_001",
+        item_id: "ideas|idea-001",
+        feature: "ideas.triage",
+        adapter: "ideas.triage",
+        inputs_sha256: "1111111111111111111111111111111111111111111111111111111111111111",
+        show: { text: "Cache the ruling queue between visits." },
+      },
+    ],
+  };
+  expect(() => loadPacket(raw)).not.toThrow();
+  const result = loadPacket(raw);
+  expect(result.ok).toBe(false);
+});
+
+test("loadPacket over 10 odd v1-shaped inputs never throws and returns ok:false", () => {
+  const origin = {
+    host: "local",
+    store_kind: "idea_store",
+    store_path: "store/ideas",
+    session_id: "sess-ideas",
+    task_id: "task-ideas",
+  };
+  const oddInputs: unknown[] = [
+    {
+      packet_id: "pkt-fuzz-1",
+      epistemic_mode: "triage",
+      origin,
+      items: [null],
+    },
+    {
+      packet_id: "pkt-fuzz-2",
+      epistemic_mode: "triage",
+      origin,
+      items: [5],
+    },
+    {
+      packet_id: "pkt-fuzz-3",
+      epistemic_mode: "blind",
+      origin,
+      items: [{ client_id: "a", show: { text: "x" }, answer: "binary" }],
+    },
+    {
+      packet_id: "pkt-fuzz-4",
+      epistemic_mode: "triage",
+      origin,
+      items: [{ client_id: "a", show: { text: "x" }, answer: { kind: 1 } }],
+    },
+    {
+      packet_id: "pkt-fuzz-5",
+      epistemic_mode: "triage",
+      origin,
+      items: [{ answer: { kind: "binary", positive: "y", negative: "n" } }],
+    },
+    {
+      packet_id: "pkt-fuzz-6",
+      epistemic_mode: "triage",
+      origin,
+      items: "nope",
+    },
+    {
+      packet_id: "pkt-fuzz-7",
+      epistemic_mode: "triage",
+      origin,
+      items: [{ client_id: "a", show: "text", answer: { kind: "binary" } }],
+    },
+    {
+      packet_id: "pkt-fuzz-8",
+      epistemic_mode: "triage",
+      origin,
+      items: [{ client_id: 5, show: [], answer: { kind: "binary", positive: "y", negative: "n" } }],
+    },
+    {
+      packet_id: "pkt-fuzz-9",
+      epistemic_mode: "triage",
+      origin,
+      items: [
+        {
+          client_id: "a",
+          item_id: "a",
+          feature: "f",
+          adapter: "a",
+          inputs_sha256: "00",
+          show: { text: "x" },
+          answer: { kind: "binary" },
+        },
+      ],
+    },
+    {
+      packet_id: "pkt-fuzz-10",
+      epistemic_mode: "triage",
+      origin,
+      items: [undefined],
+    },
+  ];
+  expect(oddInputs.length).toBe(10);
+  for (const input of oddInputs) {
+    expect(() => loadPacket(input)).not.toThrow();
+    const result = loadPacket(input);
+    expect(result.ok).toBe(false);
+  }
+});

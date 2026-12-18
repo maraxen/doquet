@@ -8,6 +8,7 @@
     "claim_scope",
     "conflict",
     "judge",
+    "proves <N> on every <Y>",
     "tenfold speedup on every target"
   ],
   "ruled": []

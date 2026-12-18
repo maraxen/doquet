@@ -34,7 +34,7 @@
 | show.match | Text | shown on classify items |
 | show.field | Text | shown on classify items |
 | show.panel | Text | shown on classify items |
-| show.idea_body | data.item.idea_body | not shown in v1; kept on the item and omitted from the card so visible text stays equal |
+| show.idea_body | data.item.idea_body | not shown by v1; kept on data.item; producers that want it shown declare a Markdown node in v2 |
 | triage_meta.workflow_status | Text | detail chip |
 | triage_meta.source | Text | detail chip and source line |
 | triage_meta.tag | Text | queue and detail chip |
@@ -98,5 +98,12 @@
 | item.item_id | item_id | triage items keep item_id; client_id wins when both exist |
 | item.inputs_sha256 | inputs_sha256 | copied |
 | item.facets | facets | copied; blind keeps only BlindFacets keys |
+| item.adapter | Text | triage cards show the adapter; v1 queue and detail chips already render it |
+| item.feature | dropped | not shown as card text in v1 |
+| item.answer_status | dropped | used by queue filters; not shown as packet-derived card text |
+| item.origin_label | dropped | not shown in v1 |
+| item.origin | dropped | not shown in v1 |
+| item.is_probe | Text | detail shows the word probe |
+| waivers[].content_hash | dropped | v1 shows a 12-character prefix; the translator copies code, target, reason and command |
 | answer.kind binary keys | choices[].key | v1 maps positive to y and negative to n |
 | answer.kind classify keys | choices[].key | v1 has no per-choice keys for classify; key stays unset |
