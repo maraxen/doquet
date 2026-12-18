@@ -35,7 +35,7 @@ function rewriteSpecifier(fromFile: string, specifier: string, outRoot: string):
   }
   const found = existingPath(abs);
   const resolved = found ?? abs;
-  if (resolved.endsWith(`${join("src/ruling/v2/components", "answers.ts")}`) || resolved.endsWith("answers.ts")) {
+  if (resolved === resolve(REPO_ROOT, "src/ruling/v2/components/answers.ts")) {
     const compiled = join(outRoot, relative(REPO_ROOT, resolved) + ".js");
     const fromOut = join(outRoot, relative(REPO_ROOT, fromFile) + ".js");
     let rel = relative(dirname(fromOut), compiled);

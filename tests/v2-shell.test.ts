@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { plugin } from "bun";
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { compile, compileModule } from "svelte/compiler";
@@ -20,6 +20,12 @@ import { compileClientAnswers, compileClientCardTree } from "./helpers/svelte-cl
 plugin({
   name: "svelte-v2-shell",
   setup(build) {
+    build.onResolve({ filter: /^svelte$/ }, ({ importer }) => {
+      if (importer.includes(".v2-shell-client")) {
+        return { path: join(import.meta.dir, "../node_modules/svelte/src/index-client.js") };
+      }
+      return undefined;
+    });
     build.onLoad({ filter: /\.svelte$/ }, ({ path }) => {
       const source = readFileSync(path, "utf8");
       const { js } = compile(source, { filename: path, generate: "server" });
@@ -39,6 +45,21 @@ plugin({
 
 const clientOut = join(import.meta.dir, ".v2-shell-client");
 const fixtures = join(import.meta.dir, "../fixtures/ruling");
+const svelteClientUrl = pathToFileURL(join(import.meta.dir, "../node_modules/svelte/src/index-client.js")).href;
+
+function retargetSvelteClientImports(dir: string): void {
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) {
+      retargetSvelteClientImports(path);
+      continue;
+    }
+    if (!path.endsWith(".js")) continue;
+    const source = readFileSync(path, "utf8");
+    const next = source.replace(/(from\s+|import\s*\(\s*)(["'])svelte\2/g, `$1"${svelteClientUrl}"`);
+    if (next !== source) writeFileSync(path, next);
+  }
+}
 
 afterAll(() => {
   try {
@@ -46,6 +67,8 @@ afterAll(() => {
   } catch {
     // Client output is written only by the mount tests.
   }
+  (globalThis as { __v2ShellCompiled?: boolean }).__v2ShellCompiled = false;
+  (globalThis as { __v2ShellDom?: boolean }).__v2ShellDom = false;
 });
 
 function origin(): RulingPacket["origin"] {
@@ -366,17 +389,24 @@ async function mountClient(
   unmount: (instance: unknown) => void;
   flushSync: (fn?: () => void) => void;
 }> {
-  installHappyDom();
+  if ((globalThis as { __v2ShellDom?: boolean }).__v2ShellDom !== true) {
+    installHappyDom();
+    (globalThis as { __v2ShellDom?: boolean }).__v2ShellDom = true;
+  }
   if (embed !== undefined) embedPacketInDom(embed);
   mkdirSync(clientOut, { recursive: true });
-  compileClientCardTree(clientOut);
+  if (!(globalThis as { __v2ShellCompiled?: boolean }).__v2ShellCompiled) {
+    compileClientCardTree(clientOut);
+    retargetSvelteClientImports(clientOut);
+    (globalThis as { __v2ShellCompiled?: boolean }).__v2ShellCompiled = true;
+  }
   const answersUrl = compileClientAnswers(clientOut);
-  const { registerAnswerSurfaces } = (await import(answersUrl + "?t=" + Date.now())) as {
+  const { registerAnswerSurfaces } = (await import(answersUrl)) as {
     registerAnswerSurfaces: () => void;
   };
   registerAnswerSurfaces();
   const url = pathToFileURL(join(clientOut, componentPath + ".js")).href;
-  const { default: Component } = (await import(url + "?t=" + Date.now())) as { default: unknown };
+  const { default: Component } = (await import(url)) as { default: unknown };
   const { mount, unmount, flushSync } = (await import(
     pathToFileURL(join(import.meta.dir, "../node_modules/svelte/src/index-client.js")).href
   )) as {
@@ -411,6 +441,53 @@ function entryCore(entry: SavedAnswerEntry | undefined): { answer: unknown; rewr
     rewrite: entry?.rewrite ?? null,
     ...(entry?.skipped !== undefined ? { skipped: entry.skipped } : {}),
   };
+}
+
+function wrapChannel(
+  channel: RulingChannel,
+  submitRule: RulingChannel["submitRule"],
+): RulingChannel {
+  return {
+    get status() {
+      return channel.status;
+    },
+    get epistemicMode() {
+      return channel.epistemicMode;
+    },
+    get readOnly() {
+      return channel.readOnly;
+    },
+    get canRule() {
+      return channel.canRule;
+    },
+    get accessNote() {
+      return channel.accessNote;
+    },
+    get lastError() {
+      return channel.lastError;
+    },
+    get conflicts() {
+      return channel.conflicts;
+    },
+    get snapshot() {
+      return channel.snapshot;
+    },
+    submitRule,
+    subscribe: (listener) => channel.subscribe(listener),
+    destroy: () => channel.destroy(),
+  };
+}
+
+function skipShaped(entry: SavedAnswerEntry | undefined): boolean {
+  return entry?.answer?.skipped === true || entry?.skipped === true;
+}
+
+function alertText(target: HTMLElement): string {
+  return [...target.querySelectorAll("[role='alert']")].map((node) => node.textContent ?? "").join("\n");
+}
+
+function boardColumn(target: HTMLElement, label: string): HTMLElement | null {
+  return target.querySelector(`section[aria-label='${label}']`);
 }
 
 test("a v1 embedded packet still mounts the v1 workbench", async () => {
@@ -729,4 +806,189 @@ test("skip saves what v1 saves for Decide later", async () => {
   skipMounted.unmount(skipMounted.instance);
   skipMounted.target.remove();
   skipChannel.destroy();
+});
+
+test("undo of a first ruling saves v1 Decide later skip and shows skipped", async () => {
+  const packet = v2Packet([choiceItem("idea-1", { reveal: true })]);
+  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "Write a spec");
+  await waitFor(() => (mounted.target.textContent ?? "").includes("RULED_PROMOTE"));
+  clickButton(mounted.target, "Undo");
+  await waitFor(() => skipShaped(channel.snapshot?.answers["idea-1"]));
+  mounted.flushSync();
+  expect(channel.snapshot?.answers["idea-1"]?.answer).toEqual({ skipped: true });
+  expect(mounted.target.textContent).toContain("SKIPPED_MARK");
+  expect(mounted.target.textContent).not.toContain("RULED_PROMOTE");
+  expect(boardColumn(mounted.target, "Decide later")?.textContent).toContain("idea-1");
+  expect(mounted.target.textContent).toContain("Moved to Decide later");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+
+  const reloaded = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  await waitFor(() => (reloaded.target.textContent ?? "").includes("SKIPPED_MARK"));
+  expect(reloaded.target.textContent).toContain("SKIPPED_MARK");
+  expect(reloaded.target.textContent).not.toContain("RULED_PROMOTE");
+  expect(boardColumn(reloaded.target, "Decide later")?.textContent).toContain("idea-1");
+  reloaded.unmount(reloaded.instance);
+  reloaded.target.remove();
+  channel.destroy();
+});
+
+test("rule A, rule B, undo leaves A in the channel and /ruling", async () => {
+  const packet = v2Packet([choiceItem("idea-1", { reveal: true })]);
+  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "Write a spec");
+  await waitFor(() => (mounted.target.textContent ?? "").includes("RULED_PROMOTE"));
+  clickButton(mounted.target, "Park it");
+  await waitFor(() => (mounted.target.textContent ?? "").includes("RULED_DEFER"));
+  clickButton(mounted.target, "Undo");
+  await waitFor(() => {
+    const answer = channel.snapshot?.answers["idea-1"]?.answer as { value?: string } | undefined;
+    return answer?.value === "promote_to_spec" && (mounted.target.textContent ?? "").includes("RULED_PROMOTE");
+  });
+  mounted.flushSync();
+  expect(channel.snapshot?.answers["idea-1"]?.answer).toEqual({ value: "promote_to_spec" });
+  expect(mounted.target.textContent).toContain("RULED_PROMOTE");
+  expect(mounted.target.textContent).not.toContain("RULED_DEFER");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("failed undo leaves state unchanged and shows the error", async () => {
+  const packet = v2Packet([choiceItem("idea-1", { reveal: true })]);
+  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  let submits = 0;
+  const channel = wrapChannel(inner, async (submission) => {
+    submits += 1;
+    if (submits > 1) {
+      return { ok: false, reason: "rev_conflict", error: "stale revision" };
+    }
+    return inner.submitRule(submission);
+  });
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "Write a spec");
+  await waitFor(() => (mounted.target.textContent ?? "").includes("RULED_PROMOTE"));
+  clickButton(mounted.target, "Undo");
+  await waitFor(() => alertText(mounted.target).includes("stale revision"));
+  mounted.flushSync();
+  expect(channel.snapshot?.answers["idea-1"]?.answer).toEqual({ value: "promote_to_spec" });
+  expect(mounted.target.textContent).toContain("RULED_PROMOTE");
+  expect(mounted.target.textContent).not.toContain("SKIPPED_MARK");
+  expect(alertText(mounted.target)).toContain("stale revision");
+  expect(mounted.target.querySelector(".wb-banner.bad[role='alert']")).not.toBeNull();
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  inner.destroy();
+});
+
+test("failed save shows the channel error and a later success clears it", async () => {
+  const packet = v2Packet([choiceItem("idea-1", { reveal: true })]);
+  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  let failNext = true;
+  const channel = wrapChannel(inner, async (submission) => {
+    if (failNext) {
+      failNext = false;
+      return { ok: false, reason: "save_failed", error: "could not save ruling" };
+    }
+    return inner.submitRule(submission);
+  });
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "Write a spec");
+  await waitFor(() => alertText(mounted.target).includes("could not save ruling"));
+  mounted.flushSync();
+  expect(channel.snapshot?.answers["idea-1"]).toBeUndefined();
+  expect(mounted.target.textContent).not.toContain("RULED_PROMOTE");
+  clickButton(mounted.target, "Park it");
+  await waitFor(() => (mounted.target.textContent ?? "").includes("RULED_DEFER"));
+  mounted.flushSync();
+  expect(channel.snapshot?.answers["idea-1"]?.answer).toEqual({ value: "defer" });
+  expect(alertText(mounted.target)).not.toContain("could not save ruling");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  inner.destroy();
+});
+
+test("a rule during an in-flight save is queued and the last choice wins", async () => {
+  const packet = v2Packet([choiceItem("idea-1", { reveal: true })]);
+  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = wrapChannel(inner, async (submission) => {
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    return inner.submitRule(submission);
+  });
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "Write a spec");
+  clickButton(mounted.target, "Park it");
+  await waitFor(() => {
+    const answer = channel.snapshot?.answers["idea-1"]?.answer as { value?: string } | undefined;
+    return answer?.value === "defer" && (mounted.target.textContent ?? "").includes("RULED_DEFER");
+  }, 1500);
+  mounted.flushSync();
+  expect(channel.snapshot?.answers["idea-1"]?.answer).toEqual({ value: "defer" });
+  expect(mounted.target.textContent).toContain("RULED_DEFER");
+  expect(mounted.target.textContent).not.toContain("RULED_PROMOTE");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  inner.destroy();
+});
+
+test("a throwing submit clears busy and shows the error", async () => {
+  const packet = v2Packet([choiceItem("idea-1", { reveal: true })]);
+  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  let shouldThrow = true;
+  const channel = wrapChannel(inner, async (submission) => {
+    if (shouldThrow) {
+      shouldThrow = false;
+      throw new Error("channel exploded");
+    }
+    return inner.submitRule(submission);
+  });
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "Write a spec");
+  await waitFor(() => alertText(mounted.target).includes("channel exploded"));
+  mounted.flushSync();
+  expect(mounted.target.textContent).not.toContain("RULED_PROMOTE");
+  clickButton(mounted.target, "Park it");
+  await waitFor(() => (mounted.target.textContent ?? "").includes("RULED_DEFER"));
+  expect(channel.snapshot?.answers["idea-1"]?.answer).toEqual({ value: "defer" });
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  inner.destroy();
+});
+
+test("RulingShell boots the v1 workbench from onMount", async () => {
+  const source = readFileSync(join(import.meta.dir, "../src/ruling/components/RulingShell.svelte"), "utf8");
+  expect(source).toContain("onMount");
+  expect(source).toMatch(/onMount\(\s*\(\)\s*=>\s*\{\s*void resolveRuntime\(\);/);
+  expect(source).not.toMatch(/\$effect\(\(\)\s*=>\s*\{[\s\S]*resolveRuntime/);
 });

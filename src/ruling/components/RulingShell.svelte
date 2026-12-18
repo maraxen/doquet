@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { assertBlindSafePacket, BLIND_REFUSAL_TEXT, refusalText } from "../blind-filter";
   import { readEmbeddedPacket, readWorkbenchApiMeta } from "../channel-factory";
   import type { EpistemicMode, RulingPacket } from "../types";
@@ -93,10 +94,7 @@
     }
   }
 
-  let runtimeStarted = false;
-  $effect(() => {
-    if (runtimeStarted) return;
-    runtimeStarted = true;
+  onMount(() => {
     void resolveRuntime();
   });
 </script>

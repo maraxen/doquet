@@ -7,7 +7,7 @@
     initialNarrow,
     watchNarrow,
   } from "../layout";
-  import type { RulingChannel, SavedAnswerEntry } from "../types";
+  import type { RuleResult, RulingChannel, SavedAnswerEntry } from "../types";
   import { answerValue } from "./answer";
   import { registerAnswerSurfaces } from "./components/answers";
   import {
@@ -28,6 +28,15 @@
     touch?: boolean;
   }
 
+  type SaveJob = {
+    itemId: string;
+    answer: Record<string, unknown>;
+    rewrite: string | null;
+    note: string | undefined;
+  };
+
+  type QueueItem = { kind: "save"; job: SaveJob } | { kind: "undo" };
+
   let { packet: packetProp, channelFactory, touch: touchProp }: Props = $props();
 
   const packet = JSON.parse(JSON.stringify(packetProp)) as PacketV2;
@@ -39,6 +48,8 @@
   let channel = $state<RulingChannel | null>(null);
   let detectedTouch = $state(initialNarrow(browserMatchMedia()));
   const touch = $derived(touchProp ?? detectedTouch);
+  let saveError = $state<string | null>(null);
+  let undoNotice = $state<string | null>(null);
 
   let busy = false;
   let savedAnswersLoaded = false;
@@ -47,6 +58,7 @@
     previous: RulingState;
     previousEntry: SavedAnswerEntry | undefined;
   }> = [];
+  const queue: QueueItem[] = [];
 
   function currentState(itemId: string): RulingState {
     return states.get(itemId) ?? { status: "unruled", value: null };
@@ -64,6 +76,25 @@
       if (!entry?.answer) continue;
       applyState(itemId, rulingStateFromEntry(entry));
     }
+  }
+
+  function channelErrorText(ch: RulingChannel, res?: RuleResult, thrown?: unknown): string {
+    if (thrown !== undefined) {
+      return thrown instanceof Error ? thrown.message : String(thrown);
+    }
+    if (typeof res?.error === "string" && res.error !== "") return res.error;
+    if (typeof ch.lastError === "string" && ch.lastError !== "") return ch.lastError;
+    if (typeof res?.reason === "string" && res.reason !== "") return res.reason;
+    if (typeof ch.accessNote === "string" && ch.accessNote !== "") return ch.accessNote;
+    return "Save failed";
+  }
+
+  function enqueueSave(job: SaveJob): void {
+    for (let i = queue.length - 1; i >= 0; i -= 1) {
+      const item = queue[i];
+      if (item?.kind === "save" && item.job.itemId === job.itemId) queue.splice(i, 1);
+    }
+    queue.push({ kind: "save", job });
   }
 
   function onSurfaceAction(itemId: string, action: SurfaceAction): void {
@@ -91,37 +122,66 @@
     seedFromAnswers(savedAnswersOf(packet));
   });
 
+  async function pump(): Promise<void> {
+    if (busy) return;
+    const next = queue.shift();
+    if (!next) return;
+    if (next.kind === "save") await executeSave(next.job);
+    else await executeUndo();
+  }
+
+  async function executeSave(job: SaveJob): Promise<void> {
+    const item = itemById(packet, job.itemId);
+    const ch = channel;
+    if (!item || !ch || !ch.canRule || !ch.snapshot) return;
+    const previous = currentState(job.itemId);
+    const previousEntry = ch.snapshot.answers[job.itemId];
+    busy = true;
+    try {
+      const res = await ch.submitRule({
+        client_id: job.itemId,
+        packet_id: ch.snapshot.packet_id,
+        inputs_sha256: item.inputs_sha256,
+        expected_rev: ch.snapshot.revs[job.itemId] ?? 0,
+        answer: job.answer,
+        rewrite: job.rewrite,
+      });
+      if (!res.ok) {
+        saveError = channelErrorText(ch, res);
+        return;
+      }
+      const saved = ch.snapshot?.answers[job.itemId];
+      const skipped = job.answer.skipped === true;
+      applyState(job.itemId, saved?.answer
+        ? rulingStateFromEntry(saved)
+        : {
+            status: skipped ? "skipped" : "ruled",
+            value: skipped ? null : rulingValueOf(job.answer),
+            ...(job.note !== undefined ? { note: job.note } : {}),
+          });
+      undoStack.push({ itemId: job.itemId, previous, previousEntry });
+      saveError = null;
+      undoNotice = null;
+    } catch (err) {
+      saveError = channelErrorText(ch, undefined, err);
+    } finally {
+      busy = false;
+      await pump();
+    }
+  }
+
   async function saveAnswer(
     itemId: string,
     answer: Record<string, unknown>,
     rewrite: string | null,
     note: string | undefined,
   ): Promise<void> {
-    const item = itemById(packet, itemId);
-    const ch = channel;
-    if (!item || !ch || !ch.canRule || busy || !ch.snapshot) return;
-    const previous = currentState(itemId);
-    const previousEntry = ch.snapshot.answers[itemId];
-    busy = true;
-    const res = await ch.submitRule({
-      client_id: itemId,
-      packet_id: ch.snapshot.packet_id,
-      inputs_sha256: item.inputs_sha256,
-      expected_rev: ch.snapshot.revs[itemId] ?? 0,
-      answer,
-      rewrite,
-    });
-    busy = false;
-    if (!res.ok) return;
-    const saved = ch.snapshot?.answers[itemId];
-    const skipped = answer.skipped === true;
-    applyState(itemId, {
-      status: skipped ? "skipped" : "ruled",
-      value: skipped ? null : rulingValueOf(answer),
-      ...(note !== undefined ? { note } : {}),
-      ...(typeof saved?.ruled_at === "string" ? { ruled_at: saved.ruled_at } : {}),
-    });
-    undoStack.push({ itemId, previous, previousEntry });
+    const job = { itemId, answer, rewrite, note };
+    if (busy) {
+      enqueueSave(job);
+      return;
+    }
+    await executeSave(job);
   }
 
   function onRule(itemId: string, ruling: { value: unknown; note: string | undefined }): void {
@@ -139,25 +199,56 @@
     void saveAnswer(itemId, { skipped: true }, null, undefined);
   }
 
-  async function onUndo(): Promise<void> {
-    const frame = undoStack.pop();
+  async function executeUndo(): Promise<void> {
+    const frame = undoStack[undoStack.length - 1];
     const ch = channel;
     if (!frame || !ch) return;
-    applyState(frame.itemId, frame.previous);
-    if (frame.previous.status === "unruled" || !frame.previousEntry?.answer) return;
-    if (!ch.canRule || !ch.snapshot || busy) return;
     const item = itemById(packet, frame.itemId);
-    if (!item) return;
+    if (!item || !ch.snapshot) return;
+    if (!ch.canRule) {
+      saveError = channelErrorText(ch);
+      return;
+    }
+    const firstRuling = frame.previous.status === "unruled" || !frame.previousEntry?.answer;
     busy = true;
-    await ch.submitRule({
-      client_id: frame.itemId,
-      packet_id: ch.snapshot.packet_id,
-      inputs_sha256: item.inputs_sha256,
-      expected_rev: ch.snapshot.revs[frame.itemId] ?? 0,
-      answer: frame.previousEntry.answer,
-      rewrite: frame.previousEntry.rewrite ?? null,
-    });
-    busy = false;
+    try {
+      const res = await ch.submitRule({
+        client_id: frame.itemId,
+        packet_id: ch.snapshot.packet_id,
+        inputs_sha256: item.inputs_sha256,
+        expected_rev: ch.snapshot.revs[frame.itemId] ?? 0,
+        answer: firstRuling ? { skipped: true } : frame.previousEntry!.answer,
+        rewrite: firstRuling ? null : (frame.previousEntry!.rewrite ?? null),
+      });
+      if (!res.ok) {
+        saveError = channelErrorText(ch, res);
+        return;
+      }
+      undoStack.pop();
+      const saved = ch.snapshot?.answers[frame.itemId];
+      if (saved?.answer) {
+        applyState(frame.itemId, rulingStateFromEntry(saved));
+      } else if (firstRuling) {
+        applyState(frame.itemId, { status: "skipped", value: null });
+      } else {
+        applyState(frame.itemId, frame.previous);
+      }
+      saveError = null;
+      undoNotice = firstRuling ? "Moved to Decide later" : null;
+    } catch (err) {
+      saveError = channelErrorText(ch, undefined, err);
+    } finally {
+      busy = false;
+      await pump();
+    }
+  }
+
+  async function onUndo(): Promise<void> {
+    if (busy) {
+      queue.push({ kind: "undo" });
+      return;
+    }
+    await executeUndo();
   }
 
   let channelStarted = false;
@@ -193,4 +284,10 @@
   });
 </script>
 
+{#if saveError}
+  <div class="wb-banner bad" role="alert">{saveError}</div>
+{/if}
+{#if undoNotice}
+  <div class="wb-banner" role="status">{undoNotice}</div>
+{/if}
 <ViewHost {packet} {surfaces} {states} {touch} {onRule} {onSkip} onUndo={() => void onUndo()} />
