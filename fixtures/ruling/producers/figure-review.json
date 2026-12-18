@@ -1,0 +1,42 @@
+{
+  "schema_version": "ruling.v1",
+  "packet_v": 1,
+  "packet_id": "pkt-figure-review",
+  "title": "Figure review",
+  "created_at": "2026-12-18T00:00:00Z",
+  "epistemic_mode": "blind",
+  "origin": {
+    "host": "local",
+    "store_kind": "figure_store",
+    "store_path": "store/figures",
+    "session_id": "sess-fig",
+    "task_id": "task-fig"
+  },
+  "items": [
+    {
+      "client_id": "blind_fig_0001",
+      "feature": "fig_legend_clip",
+      "adapter": "figure.check",
+      "inputs_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "answer": {
+        "kind": "binary",
+        "positive": "present",
+        "negative": "absent"
+      },
+      "show": {
+        "text": "Does the legend clip plotted marks?",
+        "context": "Deck: figure-demo. Surface: figure.",
+        "surface": "figure",
+        "image_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 40 20\"><rect width=\"40\" height=\"20\" fill=\"#ffffff\"/><circle cx=\"12\" cy=\"10\" r=\"6\" fill=\"#1f5f8b\"/></svg>",
+        "image_png": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+        "target_width_px": 320
+      },
+      "facets": {
+        "deck": "figure-demo",
+        "surface": "figure",
+        "adapter": "figure.check",
+        "feature": "fig_legend_clip"
+      }
+    }
+  ]
+}

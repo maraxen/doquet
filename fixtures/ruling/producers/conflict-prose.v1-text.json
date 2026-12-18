@@ -1,0 +1,14 @@
+{
+  "unruled": [
+    "Only one target was measured.",
+    "R_UNIVERSAL_QUANTIFIER",
+    "Scope the speedup to the measured target.",
+    "The benchmark proves a tenfold speedup on every target.",
+    "Universal speed claim",
+    "claim_scope",
+    "conflict",
+    "judge",
+    "tenfold speedup on every target"
+  ],
+  "ruled": []
+}

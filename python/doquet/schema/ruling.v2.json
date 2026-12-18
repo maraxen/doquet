@@ -26,6 +26,15 @@
     "saved_answers": {
       "type": "array",
       "items": { "type": "object" }
+    },
+    "packet_id": { "type": "string" },
+    "created_at": { "type": "string" },
+    "read_only": { "type": "boolean" },
+    "title": { "type": "string" },
+    "answers": { "type": "object" },
+    "revs": {
+      "type": "object",
+      "additionalProperties": { "type": "number" }
     }
   },
   "$defs": {

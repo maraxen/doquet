@@ -1,6 +1,8 @@
+import type { RulingPacket } from "../types";
 import { isCall } from "./a2ui/resolve";
 import { findBlindLeaks } from "./blind";
 import { CATALOG_ID, rulingCatalog, validateProps } from "./catalog";
+import { isV1Packet, translateV1 } from "./translate";
 import type { A2uiComponent, LoadError, PacketV2 } from "./types";
 
 export { CATALOG_ID };
@@ -621,27 +623,9 @@ function checkItem(item: unknown, index: number, errors: LoadError[]): void {
   checkCatalog(item.card, path, errors);
 }
 
-/**
- * Loads a ruling packet. v2 packets (`schema: "doquet/2"`) are validated in
- * place. Any other input is refused until the v1 translator lands.
- */
-export function loadPacket(
-  raw: unknown,
-): { ok: true; packet: PacketV2; translated: boolean } | { ok: false; errors: LoadError[] } {
-  // HOOK: translateV1 (Task 9) will be called here for input whose schema is not "doquet/2".
-  // Until the translator lands, non-v2 packets are refused with unsupported_schema.
-  if (!isRecord(raw) || raw.schema !== "doquet/2") {
-    return {
-      ok: false,
-      errors: [
-        error(
-          "unsupported_schema",
-          "$.schema",
-          `Unsupported schema "${schemaLabel(raw)}"; expected "doquet/2"`,
-        ),
-      ],
-    };
-  }
+function validateV2(
+  raw: Record<string, unknown>,
+): { ok: true; packet: PacketV2 } | { ok: false; errors: LoadError[] } {
 
   const errors: LoadError[] = [];
 
@@ -710,5 +694,37 @@ export function loadPacket(
     return { ok: false, errors };
   }
 
-  return { ok: true, packet: normalizePacket(raw), translated: false };
+  return { ok: true, packet: normalizePacket(raw) };
+}
+
+/**
+ * Loads a ruling packet. v2 packets (`schema: "doquet/2"`) are validated in
+ * place. A v1 packet is passed through `translateV1` and then validated.
+ */
+export function loadPacket(
+  raw: unknown,
+): { ok: true; packet: PacketV2; translated: boolean } | { ok: false; errors: LoadError[] } {
+  // HOOK: translateV1 (Task 9) is called here for input whose schema is not "doquet/2".
+  if (!isRecord(raw) || raw.schema !== "doquet/2") {
+    if (isV1Packet(raw)) {
+      const translated = translateV1(raw as RulingPacket);
+      const loaded = validateV2(translated as unknown as Record<string, unknown>);
+      if (!loaded.ok) return loaded;
+      return { ok: true, packet: loaded.packet, translated: true };
+    }
+    return {
+      ok: false,
+      errors: [
+        error(
+          "unsupported_schema",
+          "$.schema",
+          `Unsupported schema "${schemaLabel(raw)}"; expected "doquet/2"`,
+        ),
+      ],
+    };
+  }
+
+  const loaded = validateV2(raw);
+  if (!loaded.ok) return loaded;
+  return { ok: true, packet: loaded.packet, translated: false };
 }

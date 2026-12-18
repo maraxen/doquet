@@ -101,6 +101,12 @@ export type PacketV2 = {
   origin?: PacketOrigin;
   seed?: unknown;
   saved_answers?: SavedAnswerEntry[];
+  packet_id?: string;
+  created_at?: string;
+  read_only?: boolean;
+  title?: string;
+  answers?: Record<string, SavedAnswerEntry>;
+  revs?: Record<string, number>;
 };
 
 export type LoadErrorCode =

@@ -1,0 +1,67 @@
+{
+  "schema_version": "ruling.v1",
+  "packet_v": 1,
+  "packet_id": "pkt-conflict-prose",
+  "title": "Conflict prose",
+  "created_at": "2026-12-18T00:00:00Z",
+  "epistemic_mode": "triage",
+  "shell_mode": "static",
+  "total_open_count": 1,
+  "remaining_count": 0,
+  "origin": {
+    "host": "local",
+    "store_kind": "rubric_store",
+    "store_path": "store/conflict",
+    "session_id": "sess-conflict",
+    "task_id": "task-conflict"
+  },
+  "items": [
+    {
+      "client_id": "conflict_item_001",
+      "item_id": "prose.triage|c1",
+      "feature": "prose.rubric",
+      "adapter": "prose.triage",
+      "inputs_sha256": "abababababababababababababababababababababababababababababababab",
+      "is_probe": true,
+      "answer": {
+        "kind": "conflict_choice",
+        "tags": ["claim_scope"],
+        "severities": ["clear", "mild"],
+        "allow_rewrite": true
+      },
+      "show": {
+        "text": "The benchmark proves a tenfold speedup on every target."
+      },
+      "facets": {
+        "pattern_cluster": "cl_speed_1",
+        "is_probe": "probe",
+        "source": "judge"
+      },
+      "triage_meta": {
+        "workflow_status": "conflict",
+        "source": "judge",
+        "disagreement": "conflict",
+        "is_probe": true,
+        "detector_rules": ["R_UNIVERSAL_QUANTIFIER"],
+        "pattern_cluster": {
+          "cluster_id": "cl_speed_1",
+          "label": "Universal speed claim",
+          "tag": "claim_scope",
+          "detector_rules": ["R_UNIVERSAL_QUANTIFIER"],
+          "surface": "slide_text",
+          "sentence_shape": "proves <N> on every <Y>",
+          "n": 4,
+          "n_clear": 3,
+          "n_mild": 1,
+          "cohort_share": 0.25,
+          "seeded_n": 2
+        },
+        "suggestion": "Scope the speedup to the measured target.",
+        "quote": "tenfold speedup on every target",
+        "reason": "Only one target was measured."
+      }
+    }
+  ],
+  "sheet_only": ["sheet-1"],
+  "sheet_items": []
+}
