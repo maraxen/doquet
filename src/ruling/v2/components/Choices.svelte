@@ -38,6 +38,14 @@
     }
     return out;
   });
+  const rulingState = $derived(surface.model.data.ruling);
+  const chosen = $derived.by(() => {
+    if (rulingState === null || typeof rulingState !== "object" || Array.isArray(rulingState)) {
+      return null;
+    }
+    const rec = rulingState as { status?: unknown; value?: unknown };
+    return rec.status === "ruled" && typeof rec.value === "string" ? rec.value : null;
+  });
   const showQuote = $derived(spec.kind === "ack" && spec.needs_quote === true);
   const showLock = $derived(spec.kind === "approve" && spec.flow_lock === true);
   const disabledValues = $derived(
@@ -129,7 +137,7 @@
     <VerdictGroup
       {choices}
       primary={primaryChoice(spec)}
-      chosen={null}
+      {chosen}
       size="large"
       disabled={false}
       irreversible={spec.kind === "choice" ? [] : (spec.irreversible ?? [])}

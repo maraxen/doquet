@@ -9,13 +9,13 @@ import { findBlindLeaks } from "../src/ruling/v2/blind";
 import { loadPacket } from "../src/ruling/v2/load";
 import { savedAnswersOf } from "../src/ruling/v2/shell-save";
 import { SHOWN_V1_FIELDS, translateV1 } from "../src/ruling/v2/translate";
-import type { RulingPacket, SavedAnswerEntry, WorkbenchSnapshot } from "../src/ruling/types";
+import type { RulingPacket, SavedAnswerEntry } from "../src/ruling/types";
 import type { PacketV2 } from "../src/ruling/v2/types";
 import {
   appearingInVisibleText,
   baselinePath,
   missingFromVisibleText,
-  readOrWriteBaseline,
+  readBaseline,
 } from "./helpers/v1-text-baseline";
 
 plugin({
@@ -206,11 +206,6 @@ function afterRulingStrings(packet: RulingPacket): Set<string> {
   return hidden;
 }
 
-function stripAnswers(packet: RulingPacket): RulingPacket {
-  const { answers: _answers, revs: _revs, ...rest } = packet;
-  return rest;
-}
-
 function ruledPacket(packet: RulingPacket): RulingPacket {
   const answers: Record<string, SavedAnswerEntry> = { ...(packet.answers ?? {}) };
   const revs: Record<string, number> = { ...(packet.revs ?? {}) };
@@ -237,35 +232,6 @@ function ruledPacket(packet: RulingPacket): RulingPacket {
     revs[id] = 1;
   }
   return { ...packet, answers, revs };
-}
-
-function snapshotOf(packet: RulingPacket): WorkbenchSnapshot {
-  return {
-    packet_v: packet.packet_v ?? 1,
-    packet_id: packet.packet_id,
-    epistemic_mode: packet.epistemic_mode,
-    read_only: Boolean(packet.read_only),
-    total_open_count: packet.total_open_count ?? packet.items.length,
-    remaining_count: packet.remaining_count ?? 0,
-    items: packet.items,
-    revs: packet.revs ?? {},
-    answers: packet.answers ?? {},
-    packet,
-    waivers: packet.waivers,
-  };
-}
-
-async function renderV1(packet: RulingPacket): Promise<string> {
-  if (packet.epistemic_mode === "blind") {
-    const { default: BlindWorkbench } = await import("../src/ruling/components/BlindWorkbench.svelte");
-    return render(BlindWorkbench, {
-      props: { initialPacket: packet, initialSnapshot: snapshotOf(packet), narrow: false },
-    }).body;
-  }
-  const { default: TriageWorkbench } = await import("../src/ruling/components/TriageWorkbench.svelte");
-  return render(TriageWorkbench, {
-    props: { initialPacket: packet, initialSnapshot: snapshotOf(packet), narrow: false },
-  }).body;
 }
 
 async function renderV2(packet: PacketV2, ruled: boolean): Promise<string> {
@@ -417,24 +383,12 @@ test("producer fixtures together cover every declared show and triage_meta field
   }
 });
 
-test("(b) packet-derived visible text matches v1 in unruled and ruled states", async () => {
+test("(b) packet-derived visible text matches frozen v1 baselines in unruled and ruled states", async () => {
   for (const name of producerFiles()) {
     const packet = readProducer(name);
     const derived = packetDerivedStrings(packet);
     const hidden = afterRulingStrings(packet);
-    const unruledV1 = await renderV1(stripAnswers(packet));
-    const ruledV1 = await renderV1(ruledPacket(packet));
-    const unruledSet = appearing(
-      derived.filter((text) => !hidden.has(text)),
-      unruledV1,
-    );
-    const ruledOnly = appearing([...hidden], ruledV1);
-    const baseline = readOrWriteBaseline(baselinePath(join(producersDir, name)), {
-      unruled: unruledSet,
-      ruled: ruledOnly,
-    });
-    expect(unruledSet).toEqual(baseline.unruled);
-    expect(ruledOnly).toEqual(baseline.ruled);
+    const baseline = readBaseline(baselinePath(join(producersDir, name)));
 
     const loadedUnruled = loadPacket(translateV1(packet));
     expect(loadedUnruled.ok).toBe(true);
@@ -444,8 +398,8 @@ test("(b) packet-derived visible text matches v1 in unruled and ruled states", a
     expect(loadedRuled.ok).toBe(true);
     if (!loadedRuled.ok) continue;
     const ruledV2 = await renderV2(loadedRuled.packet, true);
-    expect(appearing(derived.filter((text) => !hidden.has(text)), unruledV2)).toEqual(unruledSet);
-    for (const text of ruledOnly) {
+    expect(appearing(derived.filter((text) => !hidden.has(text)), unruledV2)).toEqual(baseline.unruled);
+    for (const text of baseline.ruled) {
       expect(missingFromVisibleText([text], unruledV2)).toEqual([text]);
       expect(appearing([text], ruledV2)).toEqual([text]);
     }

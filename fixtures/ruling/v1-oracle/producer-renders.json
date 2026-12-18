@@ -1,0 +1,170 @@
+{
+  "after-ruling.json": {
+    "unruled": [
+      "Park it",
+      "Reveal the agent suggestion only after a ruling.",
+      "Write a spec"
+    ],
+    "ruled": [
+      "Hidden until the owner rules."
+    ],
+    "unruledVisible": "After ruling suggestion To rule 1 Later 0 Done 0 Search and filters Triage Mode connecting ? Shortcuts 1 to rule 0 of 1 done ideas.triage, after_item_001 Reveal the agent suggestion only after a ruling. Write a spec Park it ideas.triage open Item 1 of 1 Reveal the agent suggestion only after a ruling. Details Suggestion: Hidden until the owner rules. Your ruling Write a spec [y] Park it [n] Decide later [s]",
+    "ruledVisible": "After ruling suggestion To rule 0 Later 0 Done 1 Search and filters Triage Mode connecting ? Shortcuts 0 to rule 1 of 1 done Nothing to rule. ideas.triage confirmed Item 1 of 1 Reveal the agent suggestion only after a ruling. Details Suggestion: Hidden until the owner rules. Your ruling Write a spec [y] Park it [n] Decide later [s]"
+  },
+  "blind-tags.json": {
+    "unruled": [
+      "Deck: blind-demo. Surface: slide_text.",
+      "The result may hold on the held-out split.",
+      "slide_text"
+    ],
+    "ruled": [],
+    "unruledVisible": "Blind tags To rule 1 Later 0 Done 0 Search and filters Blind Calibration connecting ? Shortcuts 1 to rule 0 of 1 done blind-demo slide_text The result may hold on the held-out split. Open blind-demo slide_text unruled Item 1 of 1 The result may hold on the held-out split. Deck: blind-demo. Surface: slide_text. Your ruling Fine (no defect) [f] Decide later [s] 1. hedge_discipline clear mild Original text The result may hold on the held-out split. Owner rewrite (optional, r to edit) Save & Next [Enter]",
+    "ruledVisible": "Blind tags To rule 0 Later 0 Done 1 Search and filters Blind Calibration connecting ? Shortcuts 0 to rule 1 of 1 done Nothing to rule. blind-demo slide_text ruled Item 1 of 1 The result may hold on the held-out split. Deck: blind-demo. Surface: slide_text. Your ruling Fine (no defect) [f] Decide later [s] 1. hedge_discipline clear mild Original text The result may hold on the held-out split. Owner rewrite (optional, r to edit) Save & Next [Enter]"
+  },
+  "conflict-prose.json": {
+    "unruled": [
+      "Only one target was measured.",
+      "R_UNIVERSAL_QUANTIFIER",
+      "Scope the speedup to the measured target.",
+      "The benchmark proves a tenfold speedup on every target.",
+      "Universal speed claim",
+      "claim_scope",
+      "conflict",
+      "judge",
+      "proves <N> on every <Y>",
+      "tenfold speedup on every target"
+    ],
+    "ruled": [],
+    "unruledVisible": "Conflict prose To rule 1 Later 0 Done 0 Search and filters Triage Mode connecting ? Shortcuts 1 to rule 0 of 1 done judge, conflict_item_001 conflict conflict The benchmark proves a tenfold speedup on every target. Open 1 item needs the offline sheet prose.triage conflict judge probe Item 1 of 1 The benchmark proves a tenfold speedup on every target. Details Judge quote: tenfold speedup on every target Reason: Only one target was measured. Suggestion: Scope the speedup to the measured target. Detector rules: R_UNIVERSAL_QUANTIFIER Pattern cluster: Universal speed claim · shape: proves <N> on every <Y> · n=4 (clear=3, mild=1) · share=25.0% Your ruling Fine (no defect) [f] Decide later [s] 1. claim_scope clear mild Original text The benchmark proves a tenfold speedup on every target. Owner rewrite (optional, r to edit) Save & Next [Enter]",
+    "ruledVisible": "Conflict prose To rule 0 Later 0 Done 1 Search and filters Triage Mode connecting ? Shortcuts 0 to rule 1 of 1 done Nothing to rule. 1 item needs the offline sheet prose.triage confirmed judge probe Item 1 of 1 The benchmark proves a tenfold speedup on every target. Details Judge quote: tenfold speedup on every target Reason: Only one target was measured. Suggestion: Scope the speedup to the measured target. Detector rules: R_UNIVERSAL_QUANTIFIER Pattern cluster: Universal speed claim · shape: proves <N> on every <Y> · n=4 (clear=3, mild=1) · share=25.0% Your ruling Fine (no defect) [f] Decide later [s] 1. claim_scope clear mild Original text The benchmark proves a tenfold speedup on every target. Owner rewrite (optional, r to edit) Save & Next [Enter]"
+  },
+  "figure-review.json": {
+    "unruled": [
+      "Deck: figure-demo. Surface: figure.",
+      "Does the legend clip plotted marks?",
+      "figure"
+    ],
+    "ruled": [],
+    "unruledVisible": "Figure review To rule 1 Later 0 Done 0 Search and filters Blind Calibration connecting ? Shortcuts 1 to rule 0 of 1 done figure-demo figure Does the legend clip plotted marks? Yes, defect present No, absent figure-demo figure unruled Item 1 of 1 Does the legend clip plotted marks? Deck: figure-demo. Surface: figure. Target 320px · 100% - 100% + Your ruling Yes, defect present [y] No, absent [n] Decide later [s]",
+    "ruledVisible": "Figure review To rule 0 Later 0 Done 1 Search and filters Blind Calibration connecting ? Shortcuts 0 to rule 1 of 1 done Nothing to rule. figure-demo figure ruled Item 1 of 1 Does the legend clip plotted marks? Deck: figure-demo. Surface: figure. Target 320px · 100% - 100% + Your ruling Yes, defect present [y] No, absent [n] Decide later [s]"
+  },
+  "ideas-triage.json": {
+    "unruled": [
+      "Cache the ruling queue between visits.",
+      "Deck: ideas. Surface: card.",
+      "Park it",
+      "Promote this idea to a spec.",
+      "Write a spec",
+      "card",
+      "idea_inbox",
+      "open"
+    ],
+    "ruled": [],
+    "unruledVisible": "Ideas queue To rule 1 Later 0 Done 0 Search and filters Triage Mode connecting ? Shortcuts 1 to rule 0 of 1 done idea_inbox, idea_item_001 ideas card Cache the ruling queue between visits. Write a spec Park it ideas.triage open ideas card idea_inbox Item 1 of 1 Cache the ruling queue between visits. Deck: ideas. Surface: card. Details Suggestion: Promote this idea to a spec. Your ruling Write a spec [y] Park it [n] Decide later [s]",
+    "ruledVisible": "Ideas queue To rule 0 Later 0 Done 1 Search and filters Triage Mode connecting ? Shortcuts 0 to rule 1 of 1 done Nothing to rule. ideas.triage confirmed ideas card idea_inbox Item 1 of 1 Cache the ruling queue between visits. Deck: ideas. Surface: card. Details Suggestion: Promote this idea to a spec. Your ruling Write a spec [y] Park it [n] Decide later [s]"
+  },
+  "preview-command.json": {
+    "unruled": [
+      "Read-only audit command for the confirmed item.",
+      "acked",
+      "tool audit show --id cmd-1"
+    ],
+    "ruled": [],
+    "unruledVisible": "Preview command To rule 1 Later 0 Done 0 Search and filters Triage Mode connecting ? Shortcuts 0 to rule 0 of 1 done audit.preview, preview_item_001 Read-only audit command for the confirmed item. Open audit.preview acked Item 1 of 1 Read-only audit command for the confirmed item. Your ruling Read-only CLI command (run with ! prefix in terminal): tool audit show --id cmd-1 Copy command",
+    "ruledVisible": "Preview command To rule 1 Later 0 Done 0 Search and filters Triage Mode connecting ? Shortcuts 0 to rule 0 of 1 done audit.preview, preview_item_001 Read-only audit command for the confirmed item. Open audit.preview acked Item 1 of 1 Read-only audit command for the confirmed item. Your ruling Read-only CLI command (run with ! prefix in terminal): tool audit show --id cmd-1 Copy command"
+  },
+  "prose-tags.json": {
+    "unruled": [
+      "Deck: prose-demo. Surface: slide_text.",
+      "The claim is broader than the reported split.",
+      "The method improves accuracy on every benchmark.",
+      "accuracy on every benchmark",
+      "claim_scope",
+      "mild",
+      "open"
+    ],
+    "ruled": [],
+    "unruledVisible": "Prose tags To rule 1 Later 0 Done 0 Search and filters Triage Mode connecting ? Shortcuts 1 to rule 0 of 1 done prose.text, prose_item_001 claim_scope mild prose-demo slide_text The method improves accuracy on every benchmark. Open prose.text open prose-demo slide_text claim_scope mild Item 1 of 1 The method improves accuracy on every benchmark. Deck: prose-demo. Surface: slide_text. Details Judge quote: accuracy on every benchmark Reason: The claim is broader than the reported split. Your ruling Fine (no defect) [f] Decide later [s] 1. claim_scope clear mild 2. hedge_discipline clear mild Original text The method improves accuracy on every benchmark. Owner rewrite (optional, r to edit) The method improves accuracy on the tested split. Diff preview The method improves accuracy on every the benchmark. tested split. Save & Next [Enter]",
+    "ruledVisible": "Prose tags To rule 0 Later 0 Done 1 Search and filters Triage Mode connecting ? Shortcuts 0 to rule 1 of 1 done Nothing to rule. prose.text confirmed prose-demo slide_text claim_scope mild Item 1 of 1 The method improves accuracy on every benchmark. Deck: prose-demo. Surface: slide_text. Details Judge quote: accuracy on every benchmark Reason: The claim is broader than the reported split. Your ruling Fine (no defect) [f] Decide later [s] 1. claim_scope clear mild 2. hedge_discipline clear mild Original text The method improves accuracy on every benchmark. Owner rewrite (optional, r to edit) Save & Next [Enter]"
+  },
+  "reader-classify.json": {
+    "unruled": [
+      "Accepted",
+      "False positive",
+      "Fixed",
+      "R_AXIS_LABEL",
+      "The reader flagged a mismatched axis label.",
+      "axis label mismatch",
+      "caption",
+      "open",
+      "panel-b",
+      "reader_flag"
+    ],
+    "ruled": [],
+    "unruledVisible": "Reader classify To rule 1 Later 0 Done 0 Search and filters Triage Mode connecting ? Shortcuts 1 to rule 0 of 1 done reader.text, classify_item_001 reader_flag The reader flagged a mismatched axis label. Fixed False positive Accepted reader.text open Item 1 of 1 The reader flagged a mismatched axis label. Your ruling Rule: R_AXIS_LABEL Match: axis label mismatch Field: caption Panel: panel-b Fixed False positive Accepted Decide later [s]",
+    "ruledVisible": "Reader classify To rule 0 Later 0 Done 1 Search and filters Triage Mode connecting ? Shortcuts 0 to rule 1 of 1 done Nothing to rule. reader.text confirmed Item 1 of 1 The reader flagged a mismatched axis label. Your ruling Rule: R_AXIS_LABEL Match: axis label mismatch Field: caption Panel: panel-b Fixed False positive Accepted Decide later [s]"
+  },
+  "relayed-approve.json": {
+    "unruled": [
+      "9999999999999999999999999999999999999999999999999999999999999999",
+      "Approve pin",
+      "Dismiss pin",
+      "Peak",
+      "Pin the overview figure to the refreshed source.",
+      "Repin the overview figure after the source refresh.",
+      "Source digest changed.",
+      "approve",
+      "eq",
+      "fig-alpha",
+      "frames",
+      "https://example.org/outputs/overview.svg",
+      "https://example.org/sources/overview.csv",
+      "lte",
+      "mild",
+      "peak_value",
+      "rel-approve-1",
+      "relay",
+      "relayed",
+      "row_count",
+      "run-repin-9",
+      "series",
+      "session_relayed",
+      "stale",
+      "u"
+    ],
+    "ruled": [],
+    "unruledVisible": "Relayed approve To rule 1 Later 0 Done 0 Search and filters Triage Mode connecting ? Shortcuts 1 to rule 0 of 1 done session_relayed, approve_item_001 relayed stale + series check failed Repin the overview figure after the source refresh. Open repin.requests relayed session_relayed source: stale + series check failed Open in Editor [o] Item 1 of 1 Repin the overview figure after the source refresh. Source freshness: stale + series check failed · figure fig-alpha Source path: https://example.org/sources/overview.csv Digest: pinned aaaaaaaaaaaa · current ffffeeeeeeee Failed count assertions (1): row_count : expected 10, actual 8 Failed series assertions (1): peak_value (\"Peak\"): expected lte 1.5, actual 2 u · series/frames Source errors: Source digest changed. Relayed candidates (1): rel-approve-1 · verdicts: {\"claim_scope\":\"mild\"} Rewrite: Pin the overview figure to the refreshed source. Promote candidate Your ruling Run: run-repin-9 Output: https://example.org/outputs/overview.svg SHA256: 9999999999999999999999999999999999999999999999999999999999999999 stale Target figure (.figure.toml) fig-alpha — Alpha panel Lock quote Reviewed Candidate Approve pin Dismiss pin Graduate to figure Decide later [s]",
+    "ruledVisible": "Relayed approve To rule 0 Later 0 Done 1 Search and filters Triage Mode connecting ? Shortcuts 0 to rule 1 of 1 done Nothing to rule. repin.requests confirmed session_relayed source: stale + series check failed Open in Editor [o] Item 1 of 1 Repin the overview figure after the source refresh. Source freshness: stale + series check failed · figure fig-alpha Source path: https://example.org/sources/overview.csv Digest: pinned aaaaaaaaaaaa · current ffffeeeeeeee Failed count assertions (1): row_count : expected 10, actual 8 Failed series assertions (1): peak_value (\"Peak\"): expected lte 1.5, actual 2 u · series/frames Source errors: Source digest changed. Relayed candidates (1): rel-approve-1 · verdicts: {\"claim_scope\":\"mild\"} Rewrite: Pin the overview figure to the refreshed source. Promote candidate Your ruling Run: run-repin-9 Output: https://example.org/outputs/overview.svg SHA256: 9999999999999999999999999999999999999999999999999999999999999999 stale Target figure (.figure.toml) fig-alpha — Alpha panel Lock quote Reviewed Candidate Approve pin Dismiss pin Graduate to figure Decide later [s]"
+  },
+  "shadow-binary.json": {
+    "unruled": [
+      "Deck: shadow-demo. Surface: unit.",
+      "Drop unit",
+      "Keep unit",
+      "Should this calibration unit stay in the deck?"
+    ],
+    "ruled": [],
+    "unruledVisible": "Shadow binary To rule 1 Later 0 Done 0 Search and filters Blind Calibration connecting ? Shortcuts 1 to rule 0 of 1 done shadow-demo unit Should this calibration unit stay in the deck? Keep unit Drop unit shadow-demo unit unruled Item 1 of 1 Should this calibration unit stay in the deck? Deck: shadow-demo. Surface: unit. Your ruling Keep unit [y] Drop unit [n] Decide later [s]",
+    "ruledVisible": "Shadow binary To rule 0 Later 0 Done 1 Search and filters Blind Calibration connecting ? Shortcuts 0 to rule 1 of 1 done Nothing to rule. shadow-demo unit ruled Item 1 of 1 Should this calibration unit stay in the deck? Deck: shadow-demo. Surface: unit. Your ruling Keep unit [y] Drop unit [n] Decide later [s]"
+  },
+  "waivers-ack.json": {
+    "unruled": [
+      "Acknowledge",
+      "Deck: ops. Surface: alarm.",
+      "Dismiss",
+      "Item-level waiver preview.",
+      "Owner confirmation is required for this alarm.",
+      "Packet-level waiver preview.",
+      "W_ITEM",
+      "W_PACKET",
+      "deck-ops",
+      "pending",
+      "slide-02",
+      "tool waiver apply --id item-w1",
+      "tool waiver apply --id packet-w1"
+    ],
+    "ruled": [],
+    "unruledVisible": "Waivers ack To rule 1 Later 0 Done 0 Search and filters Triage Mode connecting ? Shortcuts 1 to rule 0 of 1 done waivers.preview, waiver_item_001 ops alarm Owner confirmation is required for this alarm. Open waivers.preview pending ops alarm Item 1 of 1 Owner confirmation is required for this alarm. Deck: ops. Surface: alarm. Your ruling Algedonic alarm (owner confirmation required) Verbatim quote Acknowledge Dismiss Decide later [s] Waivers preview (read-only · run in terminal with ! prefix) 2 waiver(s) W_PACKET deck-ops ef12ef12ef12 Packet-level waiver preview. tool waiver apply --id packet-w1 Copy command W_ITEM slide-02 abcdabcdabcd Item-level waiver preview. tool waiver apply --id item-w1 Copy command",
+    "ruledVisible": "Waivers ack To rule 0 Later 0 Done 1 Search and filters Triage Mode connecting ? Shortcuts 0 to rule 1 of 1 done Nothing to rule. waivers.preview confirmed ops alarm Item 1 of 1 Owner confirmation is required for this alarm. Deck: ops. Surface: alarm. Your ruling Algedonic alarm (owner confirmation required) Verbatim quote Noted. Acknowledge Dismiss Decide later [s] Waivers preview (read-only · run in terminal with ! prefix) 2 waiver(s) W_PACKET deck-ops ef12ef12ef12 Packet-level waiver preview. tool waiver apply --id packet-w1 Copy command W_ITEM slide-02 abcdabcdabcd Item-level waiver preview. tool waiver apply --id item-w1 Copy command"
+  }
+}

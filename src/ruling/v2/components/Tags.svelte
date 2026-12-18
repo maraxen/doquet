@@ -9,7 +9,7 @@
   );
 </script>
 
-<ul class="a2ui-tags">
+<ul class="a2ui-chips">
   {#each tags as tag, i (i)}
     <li class="wb-chip">{tag}</li>
   {/each}

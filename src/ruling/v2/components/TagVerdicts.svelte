@@ -67,7 +67,7 @@
 </script>
 
 {#if spec.kind === "tags"}
-  <div class="a2ui-tag-verdicts wb-controls">
+  <div class="a2ui-mark-verdicts wb-controls">
     <div class="wb-action-row">
       <button
         type="button"

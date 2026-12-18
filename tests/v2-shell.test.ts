@@ -490,23 +490,22 @@ function boardColumn(target: HTMLElement, label: string): HTMLElement | null {
   return target.querySelector(`section[aria-label='${label}']`);
 }
 
-test("a v1 embedded packet still mounts the v1 workbench", async () => {
+test("a v1 embedded packet loads through V2Shell", async () => {
   const restore = embedPacket(v1TriagePacket());
   try {
     const { default: RulingShell } = await import("../src/ruling/components/RulingShell.svelte");
     const html = render(RulingShell, { props: {} }).body;
-    expect(html).toContain("Loading workbench");
-    expect(html).not.toContain("v2-host");
+    expect(html).toContain("v2-host");
+    expect(html).not.toContain("Loading workbench");
   } finally {
     restore();
   }
 
   const mounted = await mountClient("src/ruling/components/RulingShell.svelte", {}, v1TriagePacket());
   await settle();
-  await waitFor(() => (mounted.target.textContent ?? "").includes("Triage"), 1500);
-  expect(mounted.target.textContent).toContain("Triage");
-  expect(mounted.target.innerHTML).not.toContain("v2-host");
-  expect(mounted.target.querySelector("[data-epistemic-mode='triage']")).not.toBeNull();
+  await waitFor(() => (mounted.target.innerHTML ?? "").includes("v2-host"), 1500);
+  expect(mounted.target.innerHTML).toContain("v2-host");
+  expect(mounted.target.querySelector("[data-epistemic-mode='triage']")).toBeNull();
   mounted.unmount(mounted.instance);
   mounted.target.remove();
 });
@@ -986,9 +985,13 @@ test("a throwing submit clears busy and shows the error", async () => {
   inner.destroy();
 });
 
-test("RulingShell boots the v1 workbench from onMount", async () => {
+test("RulingShell boots from onMount and routes every packet through loadPacket", async () => {
   const source = readFileSync(join(import.meta.dir, "../src/ruling/components/RulingShell.svelte"), "utf8");
   expect(source).toContain("onMount");
   expect(source).toMatch(/onMount\(\s*\(\)\s*=>\s*\{\s*void resolveRuntime\(\);/);
   expect(source).not.toMatch(/\$effect\(\(\)\s*=>\s*\{[\s\S]*resolveRuntime/);
+  expect(source).toContain("loadPacket");
+  expect(source).toContain("V2Shell");
+  expect(source).not.toContain("TriageWorkbench");
+  expect(source).not.toContain("BlindWorkbench");
 });

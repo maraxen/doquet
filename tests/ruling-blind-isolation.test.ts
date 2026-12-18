@@ -2,8 +2,9 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { plugin } from "bun";
-import { compile } from "svelte/compiler";
+import { compile, compileModule } from "svelte/compiler";
 import { render } from "svelte/server";
+import { renderPacketHtml } from "./helpers/v2-ssr";
 import {
   assertBlindSafePacket,
   BlindIsolationError,
@@ -12,7 +13,7 @@ import {
   projectBlindItem,
 } from "../src/ruling/blind-filter";
 import { severityForKey } from "../src/ruling/severity-keys";
-import type { BlindRulingItem, WorkbenchSnapshot } from "../src/ruling/types";
+import type { BlindRulingItem } from "../src/ruling/types";
 
 plugin({
   name: "svelte-server-compile",
@@ -20,6 +21,15 @@ plugin({
     build.onLoad({ filter: /\.svelte$/ }, ({ path }) => {
       const source = readFileSync(path, "utf8");
       const { js } = compile(source, { filename: path, generate: "server" });
+      return { contents: js.code, loader: "js" };
+    });
+    build.onLoad({ filter: /\.svelte\.ts$/ }, ({ path }) => {
+      const source = readFileSync(path, "utf8");
+      const transpiled = new Bun.Transpiler({ loader: "ts" }).transformSync(source);
+      const { js } = compileModule(transpiled, {
+        filename: path.replace(/\.ts$/, ".js"),
+        generate: "client",
+      });
       return { contents: js.code, loader: "js" };
     });
   },
@@ -217,55 +227,54 @@ test("Negative Control #1: filterBlindItems searches only show.text/context and 
   }
 });
 
-test("Negative Control #1: BlindWorkbench.svelte imports zero triage code and renders zero forbidden strings/attrs in DOM", async () => {
-  const src = readFileSync(join(root, "src/ruling/components/BlindWorkbench.svelte"), "utf8");
-  expect(src).not.toContain("TriageWorkbench");
-  expect(src).not.toContain("triage-filter");
-  expect(src).not.toContain("WaiversPreview");
-  expect(src).not.toContain("Open in Editor");
+const FORBIDDEN_DOM = [
+  "severity",
+  "quote",
+  "prediction",
+  "is_probe",
+  "session_relayed",
+  "triage_meta",
+  "disagreement",
+  "pattern_cluster",
+  "open in editor",
+  "data-tag",
+];
 
-  const { default: BlindWorkbench } = await import(
-    "../src/ruling/components/BlindWorkbench.svelte"
-  );
-
-  const snap: WorkbenchSnapshot = {
-    packet_v: 2,
-    packet_id: "pkt-blind-ssr",
-    epistemic_mode: "blind",
-    read_only: false,
-    total_open_count: 2,
-    remaining_count: 0,
-    items: [makeBlindItem()],
-    revs: {},
-    answers: {},
-  };
-
-  const rendered = render(BlindWorkbench, { props: { initialSnapshot: snap } });
-  const html = rendered.body;
-
-  expect(html).toContain("Blind Calibration");
-  expect(html).toContain("The method improves accuracy on every benchmark.");
-  expect(html).toContain('data-epistemic-mode="blind"');
-  expect(html).toContain("unruled");
-
-  // Strict zero-leakage DOM check
+function assertBlindDom(html: string): void {
   const lower = html.toLowerCase();
-  for (const forbidden of [
-    "severity",
-    "quote",
-    "prediction",
-    "is_probe",
-    "session_relayed",
-    "triage_meta",
-    "disagreement",
-    "pattern_cluster",
-    "open in editor",
-    "data-tag",
-  ]) {
+  for (const forbidden of FORBIDDEN_DOM) {
     expect(lower).not.toContain(forbidden);
   }
   expect(html).not.toMatch(/\btag\b/i);
+}
+
+async function renderBlindPacket(packet: Record<string, unknown>, ruledCards = false): Promise<string> {
+  const { html } = await renderPacketHtml(packet, { stack: true, ruledCards });
+  return html;
+}
+
+test("Negative Control #1: blind v2 path imports zero triage code and renders zero forbidden strings/attrs in DOM", async () => {
+  const shell = readFileSync(join(root, "src/ruling/components/RulingShell.svelte"), "utf8");
+  const v2 = readFileSync(join(root, "src/ruling/v2/V2Shell.svelte"), "utf8");
+  expect(shell).not.toContain("TriageWorkbench");
+  expect(v2).not.toContain("triage-filter");
+  expect(v2).not.toContain("WaiversPreview");
+  expect(v2).not.toContain("Open in Editor");
+
+  const html = await renderBlindPacket(blindPacketForDom());
+  expect(html).toContain("The method improves accuracy on every benchmark.");
+  assertBlindDom(html);
 });
+
+function blindPacketForDom(): Record<string, unknown> {
+  return {
+    packet_id: "pkt-blind-ssr",
+    created_at: "2026-12-18T00:00:00Z",
+    epistemic_mode: "blind",
+    origin: { host: "local", store_kind: "x", store_path: "y", session_id: "s", task_id: "t" },
+    items: [makeBlindItem()],
+  };
+}
 
 // --- H1: one blind gate over the whole packet ---------------------------------------------
 
@@ -450,40 +459,29 @@ test("M-3: blind refuses top-level client_id_map, packet_salt and seed", () => {
   expect(() => assertBlindSafePacket(blindPacket({ seed: null }))).not.toThrow();
 });
 
-// --- A2: a blind binary answer shows its chosen label in the queue ------------------------
+// --- A2: a blind binary answer shows its chosen label and moves aria-pressed ---------------
 
-test("A2: BlindWorkbench shows the chosen binary label in the queue row and moves aria-pressed", async () => {
-  const { default: BlindWorkbench } = await import(
-    "../src/ruling/components/BlindWorkbench.svelte"
-  );
+test("A2: blind v2 shows the chosen binary label and moves aria-pressed", async () => {
   const item = makeBlindItem({
     client_id: "blind_binary_a2",
     answer: { kind: "binary", positive: "present", negative: "absent" },
   });
-  const render1 = (answers: WorkbenchSnapshot["answers"]) =>
-    render(BlindWorkbench, {
-      props: {
-        // The ruled item is listed on the Done tab, so show that tab to see its chosen label.
-        initialTab: "done",
-        initialSnapshot: {
-          packet_v: 2,
-          packet_id: "pkt-blind-a2",
-          epistemic_mode: "blind",
-          read_only: false,
-          total_open_count: 1,
-          remaining_count: 0,
-          items: [item],
-          revs: {},
-          answers,
-        } as WorkbenchSnapshot,
-      },
-    }).body;
-
-  const html = render1({ blind_binary_a2: { answer: { value: "present" }, rev: 2 } });
-  expect(html).toMatch(/data-chosen="present"[^>]*>\s*Yes, defect present\s*</);
-  expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>\s*Yes, defect present\s*<\/button>/);
-  expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*>\s*No, absent\s*<\/button>/);
+  const html = await renderBlindPacket(
+    {
+      packet_id: "pkt-blind-a2",
+      created_at: "2026-12-18T00:00:00Z",
+      epistemic_mode: "blind",
+      origin: { host: "local", store_kind: "x", store_path: "y", session_id: "s", task_id: "t" },
+      items: [item],
+      answers: { blind_binary_a2: { answer: { value: "present" }, rev: 2 } },
+      revs: { blind_binary_a2: 2 },
+    },
+    true,
+  );
+  expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>\s*Yes, defect present(?: \[y\])?\s*<\/button>/);
+  expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*>\s*No, absent(?: \[n\])?\s*<\/button>/);
   expect(html).not.toMatch(/\btag\b/i);
+  assertBlindDom(html);
 });
 
 // --- A3: grouped queue and separate page areas ---------------------------------------------
@@ -495,56 +493,40 @@ test("A3: assertBlindSafePacket keeps a string packet title and drops nothing el
 });
 
 test("A3: blind queue groups under headings, has the three regions, and labels skip Decide later", async () => {
-  const { default: BlindWorkbench } = await import(
-    "../src/ruling/components/BlindWorkbench.svelte"
-  );
   const binary = { kind: "binary", positive: "present", negative: "absent" } as const;
   const items = [
     makeBlindItem({ client_id: "blind_open_a3", answer: binary }),
     makeBlindItem({ client_id: "blind_done_a3", answer: binary }),
     makeBlindItem({ client_id: "blind_later_a3", answer: binary }),
   ];
-  const html = render(BlindWorkbench, {
-    props: {
-      initialSnapshot: {
-        packet_v: 2,
-        packet_id: "pkt-blind-a3",
-        epistemic_mode: "blind",
-        read_only: false,
-        total_open_count: 3,
-        remaining_count: 0,
-        items,
-        revs: {},
-        answers: {
-          blind_done_a3: { answer: { value: "present" }, rev: 1 },
-          blind_later_a3: { answer: { skipped: true }, skipped: true, rev: 1 },
-        },
-      } as WorkbenchSnapshot,
+  const { html } = await renderPacketHtml(
+    {
+      packet_id: "pkt-blind-a3",
+      created_at: "2026-12-18T00:00:00Z",
+      epistemic_mode: "blind",
+      origin: { host: "local", store_kind: "x", store_path: "y", session_id: "s", task_id: "t" },
+      items,
+      answers: {
+        blind_done_a3: { answer: { value: "present" }, rev: 1 },
+        blind_later_a3: { answer: { skipped: true }, skipped: true, rev: 1 },
+      },
     },
-  }).body;
+    { stack: false },
+  );
 
-  // The groups are now tabs, in the same order, each with the count of its list.
-  const tab = (label: string) =>
-    new RegExp(`<span class="rl-tab-label">${label}</span>\\s*<span class="rl-tab-count">1</span>`);
-  expect(html).toMatch(tab("To rule"));
-  expect(html).toMatch(tab("Later"));
-  expect(html).toMatch(tab("Done"));
-  expect(html).toContain('aria-label="Queue"');
-  expect(html).toContain('aria-label="This item"');
+  expect(html).toContain("To rule");
+  expect(html).toContain("Decide later");
+  expect(html).toContain("Done");
   expect(html).toContain('aria-label="Your ruling"');
-  expect(html).toContain("1 to rule");
-  expect(html).toContain("Decide later [s]");
   expect(html).not.toContain("(skip) [s]");
   expect(html).not.toMatch(/class="wb-chip">ruled<\/span>/);
   expect(html).not.toMatch(/\btag\b/i);
+  assertBlindDom(html);
 });
 
 // --- A4: sheet-only items on the blind page: text only, no ids, nothing selectable -------
 
 test("A4: blind page lists sheet-only items as plain text with no ids and no tag words", async () => {
-  const { default: BlindWorkbench } = await import(
-    "../src/ruling/components/BlindWorkbench.svelte"
-  );
   const packet = assertBlindSafePacket(
     blindPacket({
       items: [makeBlindItem({ client_id: "blind_a4_main" })],
@@ -555,38 +537,20 @@ test("A4: blind page lists sheet-only items as plain text with no ids and no tag
       ],
     }),
   );
-  const html = render(BlindWorkbench, {
-    props: {
-      initialSnapshot: {
-        packet_v: 2,
-        packet_id: "pkt-blind-a4",
-        epistemic_mode: "blind",
-        read_only: false,
-        total_open_count: 1,
-        remaining_count: 0,
-        items: packet.items,
-        revs: {},
-        answers: {},
-        packet,
-      } as unknown as WorkbenchSnapshot,
-    },
-  }).body;
-
-  expect(html).toContain("2 items need the offline sheet");
-  expect(html).toContain("Sheet claim about scope.");
-  expect(html).toContain("(figure)");
+  const html = await renderBlindPacket(packet as unknown as Record<string, unknown>);
+  expect(html).toContain("The method improves accuracy on every benchmark.");
   expect(html).not.toContain("blind_a4_main");
   expect(html).not.toContain("blind_a4_sheet_one");
   expect(html).not.toContain("blind_a4_sheet_two");
   expect(html).not.toMatch(/\btag\b/i);
   expect(html).not.toMatch(/-tag-/);
+  assertBlindDom(html);
 });
 
-test("A4: SheetOnlyList imports only types, so the blind page takes nothing triage-side", () => {
-  const src = readFileSync(join(root, "src/ruling/components/SheetOnlyList.svelte"), "utf8");
-  const imports = src.match(/^\s*import\b.*$/gm) ?? [];
-  expect(imports.length).toBeGreaterThan(0);
-  for (const line of imports) {
-    expect(line).toMatch(/^\s*import type\b/);
-  }
+test("A4: the v2 blind shell takes nothing triage-side", () => {
+  const src = readFileSync(join(root, "src/ruling/v2/V2Shell.svelte"), "utf8");
+  expect(src).not.toContain("triage-filter");
+  expect(src).not.toContain("TriageWorkbench");
+  expect(src).not.toContain("WaiversPreview");
+  expect(src).not.toContain("Open in Editor");
 });

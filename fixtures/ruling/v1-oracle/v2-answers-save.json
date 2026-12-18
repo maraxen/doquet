@@ -1,0 +1,71 @@
+{
+  "tagsSeverity": {
+    "client_id": "tags-1",
+    "packet_id": "pkt-oracle-tags",
+    "inputs_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "expected_rev": 0,
+    "answer": {
+      "tags": {
+        "claim_scope": "clear"
+      }
+    },
+    "rewrite": "Scoped rewrite of the claim."
+  },
+  "tagsFineDefault": {
+    "client_id": "fine-1",
+    "packet_id": "pkt-oracle-fine",
+    "inputs_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "expected_rev": 0,
+    "answer": {
+      "tags": {}
+    },
+    "rewrite": null
+  },
+  "tagsSeeded": {
+    "client_id": "seed-1",
+    "packet_id": "pkt-oracle-seeded",
+    "inputs_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "expected_rev": 0,
+    "answer": {
+      "tags": {
+        "x": "minor"
+      }
+    },
+    "rewrite": "abc"
+  },
+  "ack": {
+    "client_id": "ack-1",
+    "packet_id": "pkt-oracle-ack",
+    "inputs_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "expected_rev": 0,
+    "answer": {
+      "action": "ack",
+      "note": "Seen in review",
+      "quote": "verbatim quote"
+    },
+    "rewrite": null
+  },
+  "approve": {
+    "client_id": "appr-1",
+    "packet_id": "pkt-oracle-approve",
+    "inputs_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "expected_rev": 0,
+    "answer": {
+      "action": "approve",
+      "figure_id": "fig_a",
+      "quote": "lock quote",
+      "reviewed": "reviewed-v1",
+      "candidate": "cand-1"
+    },
+    "rewrite": null
+  },
+  "binary": {
+    "client_id": "blind_a1b2c3d4e5f60002",
+    "packet_id": "pkt-blind-demo-001",
+    "inputs_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "expected_rev": 0,
+    "answer": {
+      "value": "present"
+    }
+  }
+}

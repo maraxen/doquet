@@ -55,6 +55,9 @@ plugin({
 
 const clientOut = join(import.meta.dir, ".v2-answers-client");
 const fixtures = join(import.meta.dir, "../fixtures/ruling");
+const frozenSaves = JSON.parse(
+  readFileSync(join(fixtures, "v1-oracle/v2-answers-save.json"), "utf8"),
+) as Record<string, { answer: Record<string, unknown>; rewrite?: string | null }>;
 
 afterAll(() => {
   try {
@@ -292,6 +295,34 @@ async function settle(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
   await Promise.resolve();
 }
+
+test("frozen v1 save oracle matches the hand-copied v1 answer helpers", () => {
+  expect(frozenSaves.tagsSeverity?.answer).toEqual(v1TagsAnswer(false, { claim_scope: "clear" }));
+  expect(frozenSaves.tagsSeverity?.rewrite).toBe(v1Rewrite("  Scoped rewrite of the claim.  "));
+  expect(frozenSaves.tagsFineDefault?.answer).toEqual(v1TagsAnswer(true, {}));
+  const seeded = v1SeededDraft({ default_verdicts: { x: "minor" }, default_rewrite: "abc" });
+  expect(frozenSaves.tagsSeeded?.answer).toEqual(v1TagsAnswer(seeded.fine, seeded.tags));
+  expect(frozenSaves.tagsSeeded?.rewrite).toBe(v1Rewrite(seeded.rewrite));
+  expect(frozenSaves.ack?.answer).toEqual(
+    v1AckAnswer(
+      { kind: "ack", actions: ["ack", "dismiss"], needs_quote: true, require_note: true },
+      "ack",
+      "Seen in review",
+      "verbatim quote",
+    ),
+  );
+  expect(frozenSaves.approve?.answer).toEqual(
+    v1ApproveAnswer(
+      { kind: "approve", actions: ["approve", "dismiss"], candidates: [{ figure_id: "fig_a", title: "Strip" }] },
+      "approve",
+      "fig_a",
+      "lock quote",
+      "reviewed-v1",
+      "cand-1",
+    ),
+  );
+  expect(frozenSaves.binary?.answer).toEqual({ value: "present" });
+});
 
 test("answerValue for a choice spec built from v1 binary equals the v1 binary payload", async () => {
   const { createItemSurface } = await loadSurfaceApi();

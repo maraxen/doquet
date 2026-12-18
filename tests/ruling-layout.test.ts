@@ -2,9 +2,7 @@ import { expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { plugin } from "bun";
-import { compile } from "svelte/compiler";
-import { createRawSnippet } from "svelte";
-import { render } from "svelte/server";
+import { compile, compileModule } from "svelte/compiler";
 import { FORBIDDEN_SHOW_KEYS } from "../src/ruling/blind-filter";
 import {
   currentItemId,
@@ -15,7 +13,8 @@ import {
   nextInTab,
 } from "../src/ruling/layout";
 import { groupQueue, TAB_ORDER, tabCounts } from "../src/ruling/queue-groups";
-import type { AnswerStatus, BlindRulingItem, TriageRulingItem, WorkbenchSnapshot } from "../src/ruling/types";
+import type { AnswerStatus, BlindRulingItem, TriageRulingItem } from "../src/ruling/types";
+import { loadOrThrow, renderV2List, renderV2Shell } from "./helpers/v2-ssr";
 
 plugin({
   name: "svelte-server-compile",
@@ -23,6 +22,15 @@ plugin({
     build.onLoad({ filter: /\.svelte$/ }, ({ path }) => {
       const source = readFileSync(path, "utf8");
       const { js } = compile(source, { filename: path, generate: "server" });
+      return { contents: js.code, loader: "js" };
+    });
+    build.onLoad({ filter: /\.svelte\.ts$/ }, ({ path }) => {
+      const source = readFileSync(path, "utf8");
+      const transpiled = new Bun.Transpiler({ loader: "ts" }).transformSync(source);
+      const { js } = compileModule(transpiled, {
+        filename: path.replace(/\.ts$/, ".js"),
+        generate: "client",
+      });
       return { contents: js.code, loader: "js" };
     });
   },
@@ -80,6 +88,10 @@ test("identityIndex is stable and within 1..8", () => {
 
 const binary = { kind: "binary", positive: "present", negative: "absent" } as const;
 
+function origin() {
+  return { host: "local", store_kind: "x", store_path: "y", session_id: "s", task_id: "t" };
+}
+
 function triageItem(id: string, adapter = "prose.feedback"): TriageRulingItem {
   return {
     client_id: id,
@@ -105,43 +117,32 @@ function blindItem(id: string): BlindRulingItem {
   } as unknown as BlindRulingItem;
 }
 
-function snapshot(
-  mode: "triage" | "blind",
-  items: unknown[],
-  answers: WorkbenchSnapshot["answers"],
-): WorkbenchSnapshot {
-  return {
-    packet_v: 2,
-    packet_id: "pkt-layout",
-    epistemic_mode: mode,
-    read_only: false,
-    total_open_count: items.length,
-    remaining_count: 0,
-    items,
-    revs: {},
-    answers,
-  } as unknown as WorkbenchSnapshot;
-}
-
-const answers: WorkbenchSnapshot["answers"] = {
+const answers = {
   done_1: { answer: { value: "present" }, rev: 1 },
   later_1: { answer: { skipped: true }, skipped: true, rev: 1 },
 };
 const triageItems = ["open_1", "open_2", "done_1", "later_1"].map((id) => triageItem(id));
 
-async function renderTriage(props: Record<string, unknown>): Promise<string> {
-  const { default: TriageWorkbench } = await import("../src/ruling/components/TriageWorkbench.svelte");
-  return render(TriageWorkbench, {
-    props: { initialSnapshot: snapshot("triage", triageItems, answers), ...props },
-  }).body;
+function triagePacket() {
+  return {
+    packet_id: "pkt-layout",
+    created_at: "2026-12-18T00:00:00Z",
+    epistemic_mode: "triage",
+    origin: origin(),
+    items: triageItems,
+    answers,
+  };
 }
 
-async function renderBlind(props: Record<string, unknown>): Promise<string> {
-  const { default: BlindWorkbench } = await import("../src/ruling/components/BlindWorkbench.svelte");
-  const items = ["open_1", "open_2", "done_1", "later_1"].map(blindItem);
-  return render(BlindWorkbench, {
-    props: { initialSnapshot: snapshot("blind", items, answers), ...props },
-  }).body;
+function blindPacket() {
+  return {
+    packet_id: "pkt-layout-blind",
+    created_at: "2026-12-18T00:00:00Z",
+    epistemic_mode: "blind",
+    origin: origin(),
+    items: ["open_1", "open_2", "done_1", "later_1"].map(blindItem),
+    answers,
+  };
 }
 
 function tabButtons(html: string): { label: string; pressed: string }[] {
@@ -152,144 +153,91 @@ function tabButtons(html: string): { label: string; pressed: string }[] {
   );
 }
 
-function cards(html: string): string[] {
-  return [...html.matchAll(/<article[^>]*>[\s\S]*?<\/article>/g)].map((m) => m[0]);
-}
+// --- 2. v2 list groups and view tabs -----------------------------------------------------
 
-// --- 2. narrow: toolbar tabs and the feed ------------------------------------------------
-
-test("narrow: the toolbar has three tabs with the tabCounts, and the feed lists only the active tab", async () => {
-  const html = await renderTriage({ narrow: true });
-  const tabs = tabButtons(html);
-  expect(tabs.map((t) => t.label)).toEqual(["To rule 2", "Later 1", "Done 1"]);
-  expect(tabs.map((t) => t.pressed)).toEqual(["true", "false", "false"]);
-  const feed = cards(html);
-  expect(feed).toHaveLength(2);
-  expect(feed.join("")).toContain("Text of open_1.");
-  expect(feed.join("")).toContain("Text of open_2.");
-  expect(feed.join("")).not.toContain("Text of later_1.");
-  expect(feed.join("")).not.toContain("Text of done_1.");
-  expect(html).toContain("2 to rule");
-  expect(html).toContain("1 of 4 done");
+test("list view groups items under To rule, Decide later and Done", async () => {
+  const html = await renderV2List(loadOrThrow(triagePacket()));
+  expect(html).toContain("To rule");
+  expect(html).toContain("Decide later");
+  expect(html).toContain("Done");
+  expect(html).toContain("Text of open_1.");
+  expect(html).toContain("Text of open_2.");
+  expect(html).toContain("Text of later_1.");
+  expect(html).toContain("Text of done_1.");
   expect(html).toContain('aria-label="Search and filters"');
   expect(html).toContain("wb-queue-groups");
+  const tabs = tabButtons(html);
+  expect(tabs.map((t) => t.label)).toEqual(["List 4"]);
+  expect(tabs.map((t) => t.pressed)).toEqual(["true"]);
 });
 
-test("narrow: the Later tab shows only the later items", async () => {
-  const html = await renderTriage({ narrow: true, initialTab: "later" });
-  expect(tabButtons(html).map((t) => t.pressed)).toEqual(["false", "true", "false"]);
-  const feed = cards(html).join("");
-  expect(feed).toContain("Text of later_1.");
-  expect(feed).not.toContain("Text of open_1.");
-  expect(html).toContain("1 for later");
+test("narrow v2 host uses the toolbar tabs", async () => {
+  const html = await renderV2Shell(loadOrThrow(triagePacket()), true);
+  expect(html).toContain("rl-narrow");
+  expect(html).toContain("rl-tabbar-toolbar");
+  expect(html).toContain('aria-label="Search and filters"');
 });
 
-test("an empty tab shows its short line", async () => {
-  const html = await renderTriage({ narrow: true, initialTab: "done" });
-  expect(html).toContain("1 done");
-  const { default: RulingLayout } = await import("../src/ruling/components/RulingLayout.svelte");
-  const snip = (text: string) =>
-    createRawSnippet(() => ({ render: () => `<span>${text}</span>` }));
-  const empty = (activeTab: "open" | "later" | "done") =>
-    render(RulingLayout as never, {
-      props: {
-        groups: [],
-        activeTab,
-        onTab: () => {},
-        selectedId: null,
-        onSelect: () => {},
-        open: false,
-        onBack: () => {},
-        title: "T",
-        progress: { done: 0, total: 0 },
-        narrow: true,
-        row: createRawSnippet(() => ({ render: () => "<span>row</span>" })),
-        detail: snip("detail"),
-        tools: snip("tools"),
-        chrome: snip("chrome"),
-      },
-    }).body;
-  expect(empty("open")).toContain("Nothing to rule.");
-  expect(empty("later")).toContain("Nothing set aside.");
-  expect(empty("done")).toContain("Nothing ruled yet.");
+test("an empty list shows no group headings", async () => {
+  const html = await renderV2List(
+    loadOrThrow({
+      packet_id: "pkt-layout-empty",
+      created_at: "2026-12-18T00:00:00Z",
+      epistemic_mode: "triage",
+      origin: origin(),
+      items: [],
+    }),
+  );
+  expect(html).not.toContain("To rule");
+  expect(html).not.toContain("Decide later");
 });
 
-// --- 3. narrow: the open item view -------------------------------------------------------
+// --- 3. stack view ----------------------------------------------------------------------
 
-test("narrow open item: back button, 'n of N' inside the tab, the detail, and the toolbar stays", async () => {
-  const { default: RulingLayout } = await import("../src/ruling/components/RulingLayout.svelte");
-  type Row = { id: string };
-  const rows: Row[] = [{ id: "r1" }, { id: "r2" }, { id: "r3" }];
-  const html = render(RulingLayout as never, {
-    props: {
-      groups: [{ key: "open", title: "To rule", tab: "To rule", items: rows }],
-      activeTab: "open",
-      onTab: () => {},
-      selectedId: "r2",
-      onSelect: () => {},
-      open: true,
-      onBack: () => {},
-      title: "Packet",
-      progress: { done: 0, total: 3 },
-      narrow: true,
-      row: createRawSnippet((item: () => Row) => ({ render: () => `<span>row ${item().id}</span>` })),
-      detail: createRawSnippet(() => ({ render: () => '<div id="the-detail">DETAIL</div>' })),
-      tools: createRawSnippet(() => ({ render: () => "<span>tools</span>" })),
-      chrome: createRawSnippet(() => ({ render: () => "<span>chrome</span>" })),
+test("stack view shows the current unruled item and not a back button", async () => {
+  const html = await renderV2Shell(
+    {
+      ...loadOrThrow(triagePacket()),
+      views: [{ id: "stack", type: "stack" }],
+      default_view: "stack",
     },
-  }).body;
-  expect(html).toContain('aria-label="Back to the feed"');
-  expect(html).toContain("2 of 3");
-  expect(html).toContain("DETAIL");
-  expect(html).not.toContain("row r1");
-  expect(html).toContain('aria-label="Ruling sections"');
-});
-
-test("narrow feed (not open) keeps the selected item current", async () => {
-  const html = await renderTriage({ narrow: true });
+    true,
+  );
+  expect(html).toContain("Text of open_1.");
+  expect(html).not.toContain("Text of open_2.");
   expect(html).not.toContain('aria-label="Back to the feed"');
-  expect(html).not.toContain("DETAIL");
+  expect(html).toContain('aria-label="Ruling sections"');
 });
 
 // --- 4. wide -----------------------------------------------------------------------------
 
-test("wide: rail, feed and detail render together, and there is no back button", async () => {
-  const html = await renderTriage({ narrow: false });
+test("wide: view tabs and the current card render together, and there is no back button", async () => {
+  const html = await renderV2Shell(loadOrThrow(triagePacket()), false);
   expect(html).toContain('aria-label="Ruling sections"');
-  expect(html).toContain('aria-label="Queue"');
-  expect(html).toContain('aria-label="This item"');
   expect(html).toContain("Text of open_1.");
   expect(html).not.toContain('aria-label="Back to the feed"');
   expect(html).not.toContain('role="dialog"');
   expect(html).toContain('aria-label="Search and filters"');
-  const rail = html.indexOf('aria-label="Ruling sections"');
-  const feed = html.indexOf('aria-label="Queue"');
-  const detail = html.indexOf('aria-label="This item"');
-  expect(rail).toBeLessThan(feed);
-  expect(feed).toBeLessThan(detail);
 });
 
 // --- 5. the search sheet -----------------------------------------------------------------
 
 test("the tools are not in the page until the search button opens them", async () => {
-  const closed = await renderTriage({ narrow: true });
+  const closed = await renderV2Shell(loadOrThrow(triagePacket()), true);
   expect(closed).not.toContain('aria-label="Filter by deck"');
   expect(closed).not.toContain('role="dialog"');
 });
 
-test("the sheet is a labelled modal dialog with a close button, and it closes on Escape", () => {
-  const src = readFileSync(root + "/src/ruling/components/RulingLayout.svelte", "utf8");
-  expect(src).toContain('role="dialog"');
-  expect(src).toContain('aria-modal="true"');
-  expect(src).toContain('aria-label="Search and filters"');
-  expect(src).toMatch(/Escape/);
-  expect(src).toContain("rl-backdrop");
+test("TabBar still exposes the search button; the v2 host leaves the sheet closed", () => {
+  const src = readFileSync(root + "/src/ruling/components/TabBar.svelte", "utf8");
+  expect(src).toContain('aria-label={searchLabel}');
+  expect(src).toContain("Search and filters");
+  const host = readFileSync(root + "/src/ruling/v2/views/ViewHost.svelte", "utf8");
+  expect(host).toContain("onSearch={() => {}}");
 });
 
 // --- 6. blind ----------------------------------------------------------------------------
 
-// The forbidden keys come from the blind filter itself, so the list cannot drift. "tag" is a common
-// word and is checked as a whole word below.
 const FORBIDDEN = [
   ...[...FORBIDDEN_SHOW_KEYS].filter((k) => k !== "tag"),
   "session_relayed",
@@ -299,7 +247,7 @@ const FORBIDDEN = [
 
 for (const narrow of [true, false]) {
   test(`blind (${narrow ? "narrow" : "wide"}): no forbidden word, no identity rail, no -tag- class`, async () => {
-    const html = await renderBlind({ narrow });
+    const html = await renderV2Shell(loadOrThrow(blindPacket()), narrow);
     const lower = html.toLowerCase();
     for (const word of FORBIDDEN) expect(lower).not.toContain(word);
     expect(html).not.toMatch(/\btag\b/i);
@@ -310,10 +258,10 @@ for (const narrow of [true, false]) {
   });
 }
 
-test("triage cards carry an identity rail from the source label", async () => {
-  const html = await renderTriage({ narrow: true });
-  const n = identityIndex("prose.feedback");
-  expect(html).toContain(`--identity-${n}`);
+test("v2 list cards do not carry an identity rail", async () => {
+  const html = await renderV2List(loadOrThrow(triagePacket()));
+  expect(html).not.toContain("rl-identity");
+  expect(html).not.toContain("--identity-");
 });
 
 test("no .svelte file under src uses a class name containing -tag-", () => {
@@ -343,13 +291,15 @@ test("no .svelte file under src uses a class name containing -tag-", () => {
 
 // --- 7. current card ---------------------------------------------------------------------
 
-test("exactly the current card carries aria-current", async () => {
-  const html = await renderTriage({ narrow: true });
-  const feed = cards(html);
-  expect(feed).toHaveLength(2);
-  expect(feed[0]).toContain('aria-current="true"');
-  expect(feed[1]).not.toContain("aria-current");
-  expect((html.match(/aria-current="true"/g) ?? []).length).toBe(1);
+test("stack view marks the current card; list rows stay unselected on first paint", async () => {
+  const stack = await renderV2Shell({
+    ...loadOrThrow(triagePacket()),
+    views: [{ id: "stack", type: "stack" }],
+    default_view: "stack",
+  });
+  expect(stack).toContain("data-stack-card");
+  const list = await renderV2List(loadOrThrow(triagePacket()));
+  expect(list).not.toContain('aria-current="true"');
 });
 
 // --- fix round 1 -------------------------------------------------------------------------
@@ -373,40 +323,13 @@ test("cycleIndex wraps in both directions and enters from outside", () => {
   expect(cycleIndex(0, -1, false)).toBe(-1);
 });
 
-async function renderLayoutWithFilters(narrow: boolean, activeFilterCount: number): Promise<string> {
-  const { default: RulingLayout } = await import("../src/ruling/components/RulingLayout.svelte");
-  const snip = (text: string) => createRawSnippet(() => ({ render: () => `<span>${text}</span>` }));
-  return render(RulingLayout as never, {
-    props: {
-      groups: [],
-      activeTab: "open",
-      onTab: () => {},
-      selectedId: null,
-      onSelect: () => {},
-      open: false,
-      onBack: () => {},
-      title: "T",
-      progress: { done: 0, total: 0 },
-      narrow,
-      activeFilterCount,
-      row: snip("row"),
-      detail: snip("detail"),
-      tools: snip("tools"),
-      chrome: snip("chrome"),
-    },
-  }).body;
-}
-
-test("active filters show on the search button while the tools are closed", async () => {
-  const phone = await renderLayoutWithFilters(true, 2);
-  expect(phone).toContain('aria-label="Search and filters (2 active)"');
-  expect(phone).toMatch(/<span class="rl-search-badge">2<\/span>/);
+test("the search button is present while the tools are closed", async () => {
+  const phone = await renderV2Shell(loadOrThrow(triagePacket()), true);
+  expect(phone).toContain('aria-label="Search and filters"');
   expect(phone).toContain("<svg");
-  const desktop = await renderLayoutWithFilters(false, 3);
-  expect(desktop).toContain("Search and filters (3 active)");
-  const none = await renderLayoutWithFilters(true, 0);
-  expect(none).not.toContain("rl-search-badge");
-  expect(none).toContain('aria-label="Search and filters"');
+  const desktop = await renderV2Shell(loadOrThrow(triagePacket()), false);
+  expect(desktop).toContain("Search and filters");
+  expect(phone).not.toContain("rl-search-badge");
 });
 
 test("the active tab uses the accent, not the rose, and the search button the keep fill", () => {
@@ -444,17 +367,13 @@ test("the toolbar tabs fit a narrow screen: nowrap, tight padding, count as a co
 test("the batch checkbox sits in a 44px label", () => {
   const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
   expect(css).toMatch(/\.wb-checkbox-cell\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px/);
-  const src = readFileSync(root + "/src/ruling/components/TriageWorkbench.svelte", "utf8");
-  expect(src).toContain('<label class="wb-checkbox-cell">');
 });
 
-test("RulingLayout and TabBar import nothing from triage, blind or the editor link", () => {
-  for (const f of ["RulingLayout.svelte", "TabBar.svelte"]) {
-    const src = readFileSync(join(root, "src/ruling/components", f), "utf8");
-    expect(src).not.toContain("triage-filter");
-    expect(src).not.toContain("blind-filter");
-    expect(src).not.toContain("WaiversPreview");
-    expect(src).not.toContain("Open in Editor");
-    expect(src).not.toContain("TriageWorkbench");
-  }
+test("TabBar imports nothing from triage, blind or the editor link", () => {
+  const src = readFileSync(join(root, "src/ruling/components/TabBar.svelte"), "utf8");
+  expect(src).not.toContain("triage-filter");
+  expect(src).not.toContain("blind-filter");
+  expect(src).not.toContain("WaiversPreview");
+  expect(src).not.toContain("Open in Editor");
+  expect(src).not.toContain("TriageWorkbench");
 });

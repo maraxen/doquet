@@ -1,5 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 
 export type V1TextBaseline = {
   unruled: string[];
@@ -8,10 +7,6 @@ export type V1TextBaseline = {
 
 export function baselinePath(fixturePath: string): string {
   return fixturePath.replace(/\.json$/, ".v1-text.json");
-}
-
-export function writeBaselinesEnabled(): boolean {
-  return process.env.DOQUET_WRITE_BASELINES === "1";
 }
 
 const NAMED_ENTITIES: Record<string, string> = {
@@ -64,17 +59,8 @@ export function missingFromVisibleText(strings: readonly string[], html: string)
   return strings.filter((text) => !visible.includes(normalizeShown(text))).sort();
 }
 
-/** Writes the baseline when DOQUET_WRITE_BASELINES=1; otherwise reads the committed file. */
-export function readOrWriteBaseline(path: string, current: V1TextBaseline): V1TextBaseline {
-  const normalized: V1TextBaseline = {
-    unruled: [...current.unruled].sort(),
-    ruled: [...current.ruled].sort(),
-  };
-  if (writeBaselinesEnabled()) {
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, `${JSON.stringify(normalized, null, 2)}\n`, "utf8");
-    return normalized;
-  }
+/** Reads a frozen v1 text baseline. The v1 renderer is gone, so baselines are never rewritten. */
+export function readBaseline(path: string): V1TextBaseline {
   if (!existsSync(path)) {
     throw new Error(`Missing v1 text baseline ${path}`);
   }

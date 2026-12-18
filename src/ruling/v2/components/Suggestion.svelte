@@ -30,13 +30,24 @@
       rulingCatalog.functions,
     ) === true,
   );
+  const suggestionText = $derived(typeof text === "string" ? text : "");
 </script>
 
 <div class="a2ui-suggestion">
-  {#if typeof text === "string" && text !== ""}
-    <p class="a2ui-suggestion-text">{text}</p>
+  {#if suggestionText !== ""}
+    <p class="a2ui-suggestion-text">{suggestionText}</p>
   {/if}
   {#if ruled}
+    <div
+      class="a2ui-just-ruled"
+      data-suggestion-agreement={agrees ? "agree" : "differ"}
+    >
+      <strong>Just ruled</strong>
+      {#if suggestionText !== ""}
+        <span class="a2ui-just-ruled-suggestion">{suggestionText}</span>
+      {/if}
+      <span class="a2ui-just-ruled-agreement">{agrees ? "agreed" : "differed"}</span>
+    </div>
     {#if agrees}
       <span class="wb-chip a2ui-suggestion-chip">Matches the agent</span>
     {:else}
