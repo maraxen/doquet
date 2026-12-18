@@ -118,6 +118,7 @@ const CLIENT_SVELTE_FILES = [
   "src/ruling/v2/views/StackView.svelte",
   "src/ruling/v2/views/ListView.svelte",
   "src/ruling/v2/views/BoardView.svelte",
+  "src/ruling/v2/views/FilterPanel.svelte",
   "src/ruling/v2/views/ViewHost.svelte",
   "src/ruling/components/RulingShell.svelte",
   "src/ruling/v2/V2Shell.svelte",

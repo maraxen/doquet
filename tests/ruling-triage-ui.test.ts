@@ -16,7 +16,7 @@ import {
 } from "../src/ruling/triage-filter";
 import type { SeriesAssertionFailure, TriageRulingItem } from "../src/ruling/types";
 import { loadPacket } from "../src/ruling/v2/load";
-import { loadOrThrow, renderPacketHtml, renderV2List } from "./helpers/v2-ssr";
+import { loadOrThrow, renderPacketHtml, renderV2List, renderV2Shell } from "./helpers/v2-ssr";
 
 plugin({
   name: "svelte-server-compile",
@@ -162,7 +162,7 @@ test("v2 triage cards render triage context and a read-only waivers preview (OQ-
   expect(html).toContain("! mrx waive W-PROSE-01");
   expect(html).not.toContain("Apply waiver");
   expect(html).not.toContain("Finalize --approve");
-  expect(html).not.toContain("Open in Editor");
+  expect(html).toContain("Open in Editor");
 });
 
 test("a blind v1 packet loads through the translator onto the v2 shell", () => {
@@ -356,7 +356,7 @@ test("Wave 22 §2.4: v2 cards render source_freshness state, figure, path, and f
   expect(html).toContain("data/signed_table.csv");
   expect(html).toContain("total_tubes");
   expect(html).toContain("expected 19, actual 31");
-  expect(html).not.toContain("Open in Editor");
+  expect(html).toContain("Open in Editor");
 
   for (const state of ["fresh", "error", "unpinned"] as const) {
     const item: TriageRulingItem = {
@@ -808,6 +808,13 @@ test("A3: a packet title is carried on the translated packet", () => {
   expect(packet.title).toBe("Ideas to triage");
 });
 
+test("A3: a packet title is drawn in the v2 shell header", async () => {
+  const html = await renderV2List(
+    loadOrThrow(triagePacket([a3Item("open_1", a3Binary)], { title: "Ideas to triage" })),
+  );
+  expect(html).toContain("Ideas to triage");
+});
+
 test("A3: producer metadata is visible on the card", async () => {
   const item = a3Item("open_1", a3Binary, {
     triage_meta: {
@@ -890,4 +897,48 @@ test("A4: sheet-only ids stay out of the v2 DOM", async () => {
   });
   expect(html).not.toContain("sheet_id_a4_one");
   expect(html).not.toContain("sheet_id_a4_two");
+});
+
+test("A4: triage sheet-only items show their text in every view and hide ids", async () => {
+  const extra = {
+    sheet_only: ["sheet_id_a4_one", "sheet_id_a4_two"],
+    sheet_items: [
+      {
+        client_id: "sheet_id_a4_one",
+        feature: "prose.flow",
+        adapter: "prose.flow",
+        inputs_sha256: "8".repeat(64),
+        answer: { kind: "approve", actions: ["graduate_to_figure"] },
+        show: { text: "First sheet figure" },
+        triage_meta: {},
+      },
+      {
+        client_id: "sheet_id_a4_two",
+        feature: "prose.flow",
+        adapter: "prose.flow",
+        inputs_sha256: "9".repeat(64),
+        answer: { kind: "approve", actions: ["graduate_to_figure"] },
+        show: {},
+        triage_meta: {},
+      },
+    ],
+  };
+  const packet = loadOrThrow(triagePacket([a3Item("open_1", a3Binary)], extra));
+  for (const view of ["list", "stack", "board"] as const) {
+    const html = await renderV2Shell({
+      ...packet,
+      views: [{ id: view, type: view }],
+      default_view: view,
+    });
+    expect(html).toContain("2 items need the offline sheet");
+    expect(html).toContain("First sheet figure");
+    expect(html).toContain("(figure)");
+    expect(html).not.toContain("sheet_id_a4_one");
+    expect(html).not.toContain("sheet_id_a4_two");
+  }
+});
+
+test("triage cards offer Open in Editor", async () => {
+  const html = await renderTriage([a3Item("open_1", a3Binary)]);
+  expect(html).toContain("Open in Editor");
 });

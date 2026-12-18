@@ -90,6 +90,11 @@ export type ItemV2 = {
   card: A2uiComponent[];
 };
 
+export type SheetItemV2 = {
+  item_id: string;
+  text: string;
+};
+
 export type PacketV2 = {
   schema: "doquet/2";
   epistemic_mode: EpistemicMode;
@@ -107,6 +112,8 @@ export type PacketV2 = {
   title?: string;
   answers?: Record<string, SavedAnswerEntry>;
   revs?: Record<string, number>;
+  sheet_items?: SheetItemV2[];
+  sheet_only?: string[];
 };
 
 export type LoadErrorCode =

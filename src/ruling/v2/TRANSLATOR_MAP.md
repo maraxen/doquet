@@ -13,8 +13,8 @@
 | origin | origin | copied |
 | origins | dropped | not shown in v1 |
 | items | items | each item becomes an ItemV2 |
-| sheet_only | dropped | v2 queue has no sheet-only list |
-| sheet_items | dropped | v2 queue has no sheet-only list |
+| sheet_only | sheet_only | carried so the offline-sheet heading can count ids |
+| sheet_items | sheet_items | [{item_id, text}] from each sheet item's id and show.text; empty text becomes (figure) |
 | total_open_count | dropped | not shown as packet-derived card text |
 | remaining_count | dropped | not shown as packet-derived card text |
 | answers | answers | carried so V2Shell seeds /ruling |

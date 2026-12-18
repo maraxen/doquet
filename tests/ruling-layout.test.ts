@@ -233,7 +233,17 @@ test("TabBar still exposes the search button; the v2 host leaves the sheet close
   expect(src).toContain('aria-label={searchLabel}');
   expect(src).toContain("Search and filters");
   const host = readFileSync(root + "/src/ruling/v2/views/ViewHost.svelte", "utf8");
-  expect(host).toContain("onSearch={() => {}}");
+  expect(host).not.toContain("onSearch={() => {}}");
+  expect(host).toMatch(/onSearch=/);
+});
+
+test("the sheet is a labelled modal dialog with a close button, and it closes on Escape", () => {
+  const src = readFileSync(root + "/src/ruling/v2/views/ViewHost.svelte", "utf8");
+  expect(src).toContain('role="dialog"');
+  expect(src).toContain('aria-modal="true"');
+  expect(src).toContain('aria-label="Search and filters"');
+  expect(src).toMatch(/Escape/);
+  expect(src).toContain("rl-backdrop");
 });
 
 // --- 6. blind ----------------------------------------------------------------------------

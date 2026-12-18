@@ -8,8 +8,9 @@
     watchNarrow,
   } from "../layout";
   import type { RuleResult, RulingChannel, SavedAnswerEntry } from "../types";
-  import { answerValue } from "./answer";
+  import { answerValue, asChoiceList } from "./answer";
   import { registerAnswerSurfaces } from "./components/answers";
+  import { sheetCountOf, sheetItemsOf } from "./item-adapt";
   import {
     channelPacketFromV2,
     itemById,
@@ -19,7 +20,8 @@
     savedAnswersOf,
   } from "./shell-save";
   import { createItemSurface, type ItemSurface, type SurfaceAction } from "./surface";
-  import type { PacketV2, RulingState } from "./types";
+  import type { ItemV2, PacketV2, RulingState } from "./types";
+  import { keyMap } from "./views/view-model";
   import ViewHost from "./views/ViewHost.svelte";
 
   interface Props {
@@ -35,7 +37,12 @@
     note: string | undefined;
   };
 
-  type QueueItem = { kind: "save"; job: SaveJob } | { kind: "undo" };
+  type UndoEntry = {
+    itemId: string;
+    previous: RulingState;
+    previousEntry: SavedAnswerEntry | undefined;
+  };
+  type QueueItem = { kind: "save"; job: SaveJob } | { kind: "undo" } | { kind: "batch"; jobs: SaveJob[] };
 
   let { packet: packetProp, channelFactory, touch: touchProp }: Props = $props();
 
@@ -50,15 +57,20 @@
   const touch = $derived(touchProp ?? detectedTouch);
   let saveError = $state<string | null>(null);
   let undoNotice = $state<string | null>(null);
+  let editorHint = $state<string | null>(null);
+  let showShortcuts = $state(false);
+  let currentItem = $state<ItemV2 | null>(null);
 
   let busy = false;
   let savedAnswersLoaded = false;
-  const undoStack: Array<{
-    itemId: string;
-    previous: RulingState;
-    previousEntry: SavedAnswerEntry | undefined;
-  }> = [];
+  const undoStack: UndoEntry[][] = [];
   const queue: QueueItem[] = [];
+  const sheetItems = sheetItemsOf(packet);
+  const sheetCount = sheetCountOf(packet);
+  const sheetHeading = `${sheetCount} ${sheetCount === 1 ? "item needs" : "items need"} the offline sheet`;
+  const packetTitle =
+    typeof packet.title === "string" && packet.title.trim() !== "" ? packet.title : null;
+  const showEditor = packet.epistemic_mode === "triage";
 
   function currentState(itemId: string): RulingState {
     return states.get(itemId) ?? { status: "unruled", value: null };
@@ -127,6 +139,7 @@
     const next = queue.shift();
     if (!next) return;
     if (next.kind === "save") await executeSave(next.job);
+    else if (next.kind === "batch") await executeBatch(next.jobs);
     else await executeUndo();
   }
 
@@ -159,7 +172,7 @@
             value: skipped ? null : rulingValueOf(job.answer),
             ...(job.note !== undefined ? { note: job.note } : {}),
           });
-      undoStack.push({ itemId: job.itemId, previous, previousEntry });
+      undoStack.push([{ itemId: job.itemId, previous, previousEntry }]);
       saveError = null;
       undoNotice = null;
     } catch (err) {
@@ -199,42 +212,134 @@
     void saveAnswer(itemId, { skipped: true }, null, undefined);
   }
 
+  function jobForChoice(itemId: string, value: unknown): SaveJob | null {
+    const item = itemById(packet, itemId);
+    if (!item) return null;
+    let payload: unknown = value;
+    if (item.ruling.kind === "choice" && typeof value === "string") {
+      payload = answerValue(item.ruling, { kind: "choice", value });
+    } else if (item.ruling.kind === "ack" && typeof value === "string") {
+      payload = answerValue(item.ruling, { kind: "ack", action: value });
+    }
+    const answer = savedAnswerOf(item.ruling, payload, null);
+    return { itemId, answer, rewrite: null, note: undefined };
+  }
+
+  async function executeBatch(jobs: SaveJob[]): Promise<void> {
+    const frame: UndoEntry[] = [];
+    for (const job of jobs) {
+      const item = itemById(packet, job.itemId);
+      const ch = channel;
+      if (!item || !ch || !ch.canRule || !ch.snapshot) return;
+      const previous = currentState(job.itemId);
+      const previousEntry = ch.snapshot.answers[job.itemId];
+      busy = true;
+      try {
+        const res = await ch.submitRule({
+          client_id: job.itemId,
+          packet_id: ch.snapshot.packet_id,
+          inputs_sha256: item.inputs_sha256,
+          expected_rev: ch.snapshot.revs[job.itemId] ?? 0,
+          answer: job.answer,
+          rewrite: job.rewrite,
+        });
+        if (!res.ok) {
+          saveError = channelErrorText(ch, res);
+          busy = false;
+          if (frame.length > 0) undoStack.push(frame);
+          await pump();
+          return;
+        }
+        const saved = ch.snapshot?.answers[job.itemId];
+        applyState(job.itemId, saved?.answer
+          ? rulingStateFromEntry(saved)
+          : {
+              status: "ruled",
+              value: rulingValueOf(job.answer),
+            });
+        frame.push({ itemId: job.itemId, previous, previousEntry });
+        saveError = null;
+        undoNotice = null;
+      } catch (err) {
+        saveError = channelErrorText(ch, undefined, err);
+        busy = false;
+        if (frame.length > 0) undoStack.push(frame);
+        await pump();
+        return;
+      }
+      busy = false;
+    }
+    if (frame.length > 0) undoStack.push(frame);
+    await pump();
+  }
+
+  function onBatch(itemIds: string[], value: unknown): void {
+    const jobs = itemIds.map((id) => jobForChoice(id, value)).filter((job): job is SaveJob => job !== null);
+    if (jobs.length === 0) return;
+    if (busy) {
+      queue.push({ kind: "batch", jobs });
+      return;
+    }
+    void executeBatch(jobs);
+  }
+
+  async function onOpenEditor(itemId: string): Promise<void> {
+    const ch = channel;
+    if (!ch?.getEditorLink) {
+      editorHint = "Editor unavailable";
+      return;
+    }
+    const link = await ch.getEditorLink(itemId);
+    if (link.available && link.url) {
+      editorHint = null;
+      if (typeof window !== "undefined") {
+        window.open(link.url, "_blank", "noopener,noreferrer");
+      }
+    } else {
+      editorHint = link.hint ? `Editor not running — launch via: ! ${link.hint}` : "Editor unavailable";
+    }
+  }
+
   async function executeUndo(): Promise<void> {
     const frame = undoStack[undoStack.length - 1];
     const ch = channel;
-    if (!frame || !ch) return;
-    const item = itemById(packet, frame.itemId);
-    if (!item || !ch.snapshot) return;
+    if (!frame || frame.length === 0 || !ch) return;
     if (!ch.canRule) {
       saveError = channelErrorText(ch);
       return;
     }
-    const firstRuling = frame.previous.status === "unruled" || !frame.previousEntry?.answer;
     busy = true;
+    let firstRulingAll = true;
     try {
-      const res = await ch.submitRule({
-        client_id: frame.itemId,
-        packet_id: ch.snapshot.packet_id,
-        inputs_sha256: item.inputs_sha256,
-        expected_rev: ch.snapshot.revs[frame.itemId] ?? 0,
-        answer: firstRuling ? { skipped: true } : frame.previousEntry!.answer,
-        rewrite: firstRuling ? null : (frame.previousEntry!.rewrite ?? null),
-      });
-      if (!res.ok) {
-        saveError = channelErrorText(ch, res);
-        return;
+      for (const entry of [...frame].reverse()) {
+        const item = itemById(packet, entry.itemId);
+        if (!item || !ch.snapshot) return;
+        const firstRuling = entry.previous.status === "unruled" || !entry.previousEntry?.answer;
+        if (!firstRuling) firstRulingAll = false;
+        const res = await ch.submitRule({
+          client_id: entry.itemId,
+          packet_id: ch.snapshot.packet_id,
+          inputs_sha256: item.inputs_sha256,
+          expected_rev: ch.snapshot.revs[entry.itemId] ?? 0,
+          answer: firstRuling ? { skipped: true } : entry.previousEntry!.answer,
+          rewrite: firstRuling ? null : (entry.previousEntry!.rewrite ?? null),
+        });
+        if (!res.ok) {
+          saveError = channelErrorText(ch, res);
+          return;
+        }
+        const saved = ch.snapshot?.answers[entry.itemId];
+        if (saved?.answer) {
+          applyState(entry.itemId, rulingStateFromEntry(saved));
+        } else if (firstRuling) {
+          applyState(entry.itemId, { status: "skipped", value: null });
+        } else {
+          applyState(entry.itemId, entry.previous);
+        }
       }
       undoStack.pop();
-      const saved = ch.snapshot?.answers[frame.itemId];
-      if (saved?.answer) {
-        applyState(frame.itemId, rulingStateFromEntry(saved));
-      } else if (firstRuling) {
-        applyState(frame.itemId, { status: "skipped", value: null });
-      } else {
-        applyState(frame.itemId, frame.previous);
-      }
       saveError = null;
-      undoNotice = firstRuling ? "Moved to Decide later" : null;
+      undoNotice = firstRulingAll ? "Moved to Decide later" : null;
     } catch (err) {
       saveError = channelErrorText(ch, undefined, err);
     } finally {
@@ -282,12 +387,114 @@
       channel = null;
     };
   });
+
+  function onShellKeydown(ev: KeyboardEvent): void {
+    if (ev.key === "?" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      const target = ev.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      ev.preventDefault();
+      showShortcuts = !showShortcuts;
+    } else if (showShortcuts && (ev.key === "Escape" || ev.key === "?")) {
+      ev.preventDefault();
+      showShortcuts = false;
+    }
+  }
+
+  const legendItem = $derived(currentItem ?? packet.items[0] ?? null);
+  const legendKeys = $derived.by(() => {
+    const rows: Array<{ keys: string; label: string }> = [];
+    if (legendItem) {
+      for (const [key, value] of keyMap(legendItem)) {
+        const choice = legendItem.ruling.kind === "choice"
+          ? legendItem.ruling.choices.find((entry) => entry.value === value)
+          : undefined;
+        rows.push({ keys: key, label: choice?.label ?? value });
+      }
+      if (legendItem.ruling.kind !== "choice") {
+        for (const choice of asChoiceList(legendItem.ruling)) {
+          if (choice.key) rows.push({ keys: choice.key, label: choice.label });
+        }
+      }
+    }
+    rows.push({ keys: "s", label: "Decide later" });
+    rows.push({ keys: "u / z", label: "Undo" });
+    rows.push({ keys: "j / k", label: "Next / previous item" });
+    rows.push({ keys: "?", label: "Toggle this shortcuts dialog" });
+    return rows;
+  });
 </script>
 
+<svelte:window onkeydown={onShellKeydown} />
+
+{#if packetTitle}
+  <header class="v2-shell-head">
+    <h1 class="rl-headline">{packetTitle}</h1>
+  </header>
+{/if}
 {#if saveError}
   <div class="wb-banner bad" role="alert">{saveError}</div>
 {/if}
 {#if undoNotice}
   <div class="wb-banner" role="status">{undoNotice}</div>
 {/if}
-<ViewHost {packet} {surfaces} {states} {touch} {onRule} {onSkip} onUndo={() => void onUndo()} />
+{#if editorHint}
+  <div class="wb-banner" role="status">{editorHint}</div>
+{/if}
+<div class="v2-shell-chrome">
+  <button type="button" class="wb-btn-sm" onclick={() => (showShortcuts = true)}>
+    ? Shortcuts
+  </button>
+</div>
+<ViewHost
+  {packet}
+  {surfaces}
+  {states}
+  {touch}
+  {onRule}
+  {onSkip}
+  onUndo={() => void onUndo()}
+  {onBatch}
+  onOpenEditor={(itemId) => void onOpenEditor(itemId)}
+  {showEditor}
+  onCurrentItem={(item) => (currentItem = item)}
+/>
+{#if sheetCount > 0}
+  <section class="wb-sheet-only" aria-label="Items on the offline sheet">
+    <h2 class="wb-sheet-heading">{sheetHeading}</h2>
+    {#if sheetItems.length > 0}
+      <ul class="wb-sheet-list">
+        {#each sheetItems as item, i (i)}
+          <li class="wb-sheet-row">
+            <div class="wb-queue-snippet">{item.text}</div>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
+{/if}
+{#if showShortcuts}
+  <div
+    class="wb-modal-backdrop"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="wb-shortcuts-title"
+    tabindex="-1"
+  >
+    <div class="wb-modal">
+      <div class="wb-modal-head">
+        <h2 id="wb-shortcuts-title">Keyboard shortcuts</h2>
+        <button type="button" class="wb-btn-sm" onclick={() => (showShortcuts = false)} aria-label="Close shortcuts">
+          Close (Esc)
+        </button>
+      </div>
+      <table class="wb-shortcuts-table">
+        <tbody>
+          {#each legendKeys as row (row.keys + row.label)}
+            <tr><td><kbd>{row.keys}</kbd></td><td>{row.label}</td></tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  </div>
+{/if}

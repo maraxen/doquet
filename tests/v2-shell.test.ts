@@ -985,6 +985,202 @@ test("a throwing submit clears busy and shows the error", async () => {
   inner.destroy();
 });
 
+function ackBatchItem(itemId: string): ItemV2 {
+  return {
+    item_id: itemId,
+    inputs_sha256: "d".repeat(64),
+    ruling: { kind: "ack", actions: ["ack", "dismiss"], batch_kind: "ack" },
+    data: {
+      item: { title: `Ack ${itemId}`, text: `Ack ${itemId}` },
+      agent: { triage_meta: { batch_kind: "ack", workflow_status: "open" } },
+    },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["answer"] },
+      { id: "answer", component: "Choices" },
+    ],
+  };
+}
+
+function checkboxFor(target: HTMLElement, itemId: string): HTMLInputElement | null {
+  return target.querySelector(`input[aria-label="Select ${itemId} for batch action"]`);
+}
+
+test("batch select 3 and apply saves 3 v1-identical ack entries; one undo reverts all", async () => {
+  const packet = v2Packet([ackBatchItem("ack-1"), ackBatchItem("ack-2"), ackBatchItem("ack-3")], {
+    views: [{ id: "list", type: "list" }],
+    default_view: "list",
+  });
+  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  for (const id of ["ack-1", "ack-2", "ack-3"]) {
+    const box = checkboxFor(mounted.target, id);
+    expect(box).not.toBeNull();
+    box?.click();
+    mounted.flushSync();
+  }
+  clickButton(mounted.target, "Acknowledge selected");
+  await waitFor(() =>
+    ["ack-1", "ack-2", "ack-3"].every((id) => channel.snapshot?.answers[id]?.answer !== undefined),
+  );
+  for (const id of ["ack-1", "ack-2", "ack-3"]) {
+    expect(channel.snapshot?.answers[id]?.answer).toEqual({ action: "ack", note: null });
+  }
+  clickButton(mounted.target, "Undo");
+  await waitFor(() =>
+    ["ack-1", "ack-2", "ack-3"].every((id) => skipShaped(channel.snapshot?.answers[id])),
+  );
+  for (const id of ["ack-1", "ack-2", "ack-3"]) {
+    expect(skipShaped(channel.snapshot?.answers[id])).toBe(true);
+  }
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("shift-click range-selects eligible batch rows", async () => {
+  const packet = v2Packet(
+    [ackBatchItem("ack-1"), ackBatchItem("ack-2"), ackBatchItem("ack-3"), choiceItem("idea-x")],
+    { views: [{ id: "list", type: "list" }], default_view: "list" },
+  );
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", { packet, touch: false });
+  await settle();
+  const first = checkboxFor(mounted.target, "ack-1");
+  const third = checkboxFor(mounted.target, "ack-3");
+  expect(first).not.toBeNull();
+  expect(third).not.toBeNull();
+  first?.click();
+  mounted.flushSync();
+  third?.dispatchEvent(new window.MouseEvent("click", { bubbles: true, shiftKey: true }));
+  mounted.flushSync();
+  expect(checkboxFor(mounted.target, "ack-1")?.checked).toBe(true);
+  expect(checkboxFor(mounted.target, "ack-2")?.checked).toBe(true);
+  expect(checkboxFor(mounted.target, "ack-3")?.checked).toBe(true);
+  expect(checkboxFor(mounted.target, "idea-x")).toBeNull();
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+});
+
+test("Open in Editor opens a returned url and shows the editorHint fallback otherwise", async () => {
+  const packet = v2Packet([choiceItem("idea-1")], {
+    views: [{ id: "stack", type: "stack" }],
+    default_view: "stack",
+  });
+  const opened: string[] = [];
+  const originalOpen = window.open;
+  window.open = ((url?: string | URL) => {
+    opened.push(String(url ?? ""));
+    return null;
+  }) as typeof window.open;
+
+  const withUrl = await liveLocalChannel(channelPacketFromV2(packet));
+  const urlChannel: RulingChannel = {
+    ...withUrl,
+    get status() {
+      return withUrl.status;
+    },
+    get epistemicMode() {
+      return withUrl.epistemicMode;
+    },
+    get readOnly() {
+      return withUrl.readOnly;
+    },
+    get canRule() {
+      return withUrl.canRule;
+    },
+    get accessNote() {
+      return withUrl.accessNote;
+    },
+    get lastError() {
+      return withUrl.lastError;
+    },
+    get snapshot() {
+      return withUrl.snapshot;
+    },
+    submitRule: (submission) => withUrl.submitRule(submission),
+    subscribe: (listener) => withUrl.subscribe(listener),
+    destroy: () => withUrl.destroy(),
+    getEditorLink: async () => ({ available: true, url: "https://editor.example/item" }),
+  };
+  const mountedUrl = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => urlChannel,
+  });
+  await settle();
+  clickButton(mountedUrl.target, "Open in Editor");
+  await waitFor(() => opened.length === 1);
+  expect(opened).toEqual(["https://editor.example/item"]);
+  mountedUrl.unmount(mountedUrl.instance);
+  mountedUrl.target.remove();
+  withUrl.destroy();
+
+  const withHint = await liveLocalChannel(channelPacketFromV2(packet));
+  const hintChannel: RulingChannel = {
+    ...withHint,
+    get status() {
+      return withHint.status;
+    },
+    get epistemicMode() {
+      return withHint.epistemicMode;
+    },
+    get readOnly() {
+      return withHint.readOnly;
+    },
+    get canRule() {
+      return withHint.canRule;
+    },
+    get accessNote() {
+      return withHint.accessNote;
+    },
+    get lastError() {
+      return withHint.lastError;
+    },
+    get snapshot() {
+      return withHint.snapshot;
+    },
+    submitRule: (submission) => withHint.submitRule(submission),
+    subscribe: (listener) => withHint.subscribe(listener),
+    destroy: () => withHint.destroy(),
+    getEditorLink: async () => ({ available: false, hint: "mrx edit open" }),
+  };
+  const mountedHint = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => hintChannel,
+  });
+  await settle();
+  clickButton(mountedHint.target, "Open in Editor");
+  await waitFor(() => (mountedHint.target.textContent ?? "").includes("Editor not running"));
+  expect(mountedHint.target.textContent).toContain("Editor not running — launch via: ! mrx edit open");
+  mountedHint.unmount(mountedHint.instance);
+  mountedHint.target.remove();
+  withHint.destroy();
+  window.open = originalOpen;
+});
+
+test("keyboard legend lists the current item choice keys plus undo, skip and next", async () => {
+  const packet = v2Packet([choiceItem("idea-1")], {
+    views: [{ id: "stack", type: "stack" }],
+    default_view: "stack",
+  });
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", { packet });
+  await settle();
+  clickButton(mounted.target, "? Shortcuts");
+  mounted.flushSync();
+  const dialog = mounted.target.querySelector('[aria-labelledby="wb-shortcuts-title"]');
+  expect(dialog).not.toBeNull();
+  const text = dialog?.textContent ?? "";
+  expect(text).toContain("y");
+  expect(text).toContain("h");
+  expect(text.toLowerCase()).toContain("undo");
+  expect(text).toContain("Decide later");
+  expect(text.toLowerCase()).toMatch(/next/);
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+});
+
 test("RulingShell boots from onMount and routes every packet through loadPacket", async () => {
   const source = readFileSync(join(import.meta.dir, "../src/ruling/components/RulingShell.svelte"), "utf8");
   expect(source).toContain("onMount");

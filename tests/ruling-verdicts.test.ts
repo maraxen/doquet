@@ -167,10 +167,24 @@ test("current v2 card shows the item text; other list rows stay collapsed; blind
   expect(blind).toContain("Blind text of o1.");
 });
 
-test("v2 has no batch checkbox column on narrow or wide", async () => {
+test("ineligible binary items have no batch checkbox on narrow or wide", async () => {
   const packet = loadOrThrow(triagePacket([triageItem("one"), triageItem("two")]));
-  expect(await renderV2Shell(packet, true)).not.toContain("wb-checkbox-cell");
-  expect(await renderV2Shell(packet, false)).not.toContain("wb-checkbox-cell");
+  expect(await renderV2List(packet, true)).not.toContain("wb-checkbox-cell");
+  expect(await renderV2List(packet, false)).not.toContain("wb-checkbox-cell");
+});
+
+test("batch-eligible ack items show a checkbox in the list view", async () => {
+  const packet = loadOrThrow(
+    triagePacket([
+      {
+        ...triageItem("ack_one", { kind: "ack", actions: ["ack"] }),
+        triage_meta: { batch_kind: "ack" },
+      },
+    ]),
+  );
+  const html = await renderV2List(packet);
+  expect(html).toContain("wb-checkbox-cell");
+  expect(html).toContain("Select ack_one for batch action");
 });
 
 test("a repin approve still shows its sha and the approve choices", async () => {

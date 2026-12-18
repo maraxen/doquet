@@ -496,3 +496,51 @@ test("ack require_note becomes note required", () => {
   expect(item.ruling.note).toBe("required");
   expect(item.ruling.require_note).toBe(true);
 });
+
+test("translator carries sheet_only and sheet_items as envelope sheet_items", () => {
+  const packet: RulingPacket = {
+    packet_id: "pkt-sheet",
+    created_at: "2026-12-18T00:00:00Z",
+    epistemic_mode: "triage",
+    origin: {
+      host: "local",
+      store_kind: "x",
+      store_path: "y",
+      session_id: "s",
+      task_id: "t",
+    },
+    items: [],
+    sheet_only: ["sheet_id_one", "sheet_id_two"],
+    sheet_items: [
+      {
+        item_id: "sheet_id_one",
+        client_id: "sheet_id_one",
+        feature: "prose.flow",
+        adapter: "prose.flow",
+        inputs_sha256: "8".repeat(64),
+        answer: { kind: "approve", actions: ["graduate_to_figure"] },
+        show: { text: "First sheet figure" },
+      },
+      {
+        item_id: "sheet_id_two",
+        client_id: "sheet_id_two",
+        feature: "prose.flow",
+        adapter: "prose.flow",
+        inputs_sha256: "9".repeat(64),
+        answer: { kind: "approve", actions: ["graduate_to_figure"] },
+        show: {},
+      },
+    ],
+  };
+  const translated = translateV1(packet) as PacketV2 & {
+    sheet_items?: Array<{ item_id: string; text: string }>;
+    sheet_only?: string[];
+  };
+  expect(translated.sheet_items).toEqual([
+    { item_id: "sheet_id_one", text: "First sheet figure" },
+    { item_id: "sheet_id_two", text: "(figure)" },
+  ]);
+  expect(translated.sheet_only).toEqual(["sheet_id_one", "sheet_id_two"]);
+  const loaded = loadPacket(translated);
+  expect(loaded.ok).toBe(true);
+});

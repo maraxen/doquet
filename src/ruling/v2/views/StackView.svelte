@@ -13,9 +13,12 @@
     onRule: (itemId: string, ruling: { value: unknown; note: string | undefined }) => void;
     onSkip: (itemId: string) => void;
     onUndo: () => void;
+    onOpenEditor?: (itemId: string) => void;
+    showEditor?: boolean;
+    onCurrentItem?: (item: ItemV2 | null) => void;
   }
 
-  let { items, surfaces, states, sortBy, onRule, onSkip, onUndo }: Props = $props();
+  let { items, surfaces, states, sortBy, onRule, onSkip, onUndo, onOpenEditor, showEditor = false, onCurrentItem }: Props = $props();
 
   const ordered = $derived(sortItems(items, sortBy));
   const unruledItems = $derived(
@@ -115,6 +118,15 @@
       onUndo();
       return;
     }
+    if (ev.key === "s") {
+      ev.preventDefault();
+      skipCurrent();
+      return;
+    }
+    if (ev.key === "j" || ev.key === "ArrowDown" || ev.key === "k" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      return;
+    }
     const value = matchChoiceKey(keyMap(current), ev.key);
     if (value === undefined) return;
     ev.preventDefault();
@@ -148,11 +160,20 @@
     window.addEventListener("keydown", onKeydown);
     return () => window.removeEventListener("keydown", onKeydown);
   });
+
+  $effect(() => {
+    onCurrentItem?.(current);
+  });
 </script>
 
 <div class="v2-stack">
   <div class="v2-stack-toolbar">
     <button type="button" class="wb-btn" onclick={() => onUndo()}>Undo</button>
+    {#if showEditor && current}
+      <button type="button" class="wb-btn" onclick={() => onOpenEditor?.(current.item_id)}>
+        Open in Editor
+      </button>
+    {/if}
   </div>
   {#if current && surface}
     <div

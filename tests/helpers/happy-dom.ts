@@ -34,7 +34,12 @@ const SKIP_KEYS = new Set([
  * Installs a happy-dom Window onto globalThis so Svelte client `mount` can run.
  * happy-dom 21 does not ship GlobalRegistrator; this is the equivalent setup.
  */
+let installed: Window | undefined;
+
 export function installHappyDom(url = "https://doquet.invalid/"): Window {
+  // A second Window would replace document while leaving Node/HTMLElement
+  // constructors from the first Window, which breaks Svelte sibling walks.
+  if (installed) return installed;
   const window = new Window({ url });
   const g = globalThis as Record<string, unknown>;
 
@@ -53,5 +58,6 @@ export function installHappyDom(url = "https://doquet.invalid/"): Window {
     }
   }
 
+  installed = window;
   return window;
 }

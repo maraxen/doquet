@@ -297,6 +297,8 @@ test("text fallback keeps commas inside a label", () => {
 
 test("blind mode: the filter blocks suggestion and suggestion_reveal", () => {
   expect(FORBIDDEN_SHOW_KEYS.has("suggestion")).toBe(true);
+  expect(FORBIDDEN_SHOW_KEYS.has("suggested_value")).toBe(true);
+  expect(FORBIDDEN_SHOW_KEYS.has("suggestion_reveal")).toBe(true);
   const leaky: PacketV2 = {
     schema: "doquet/2",
     epistemic_mode: "blind",

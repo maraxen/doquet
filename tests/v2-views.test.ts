@@ -783,3 +783,132 @@ test("StackView source keeps no noteDraft of its own", async () => {
   expect(source).not.toContain("noteDraft");
   expect(source).not.toContain("v2-stack-note");
 });
+
+async function mountHost(packet: PacketV2, touch = false): Promise<{
+  target: HTMLElement;
+  instance: unknown;
+  unmount: (instance: unknown) => void;
+  flushSync: (fn?: () => void) => void;
+}> {
+  installHappyDom();
+  mkdirSync(clientOut, { recursive: true });
+  compileClientCardTree(clientOut);
+  const answersUrl = compileClientAnswers(clientOut);
+  const { registerAnswerSurfaces } = (await import(answersUrl + "?t=" + Date.now())) as {
+    registerAnswerSurfaces: () => void;
+  };
+  registerAnswerSurfaces();
+  const { createItemSurface } = await loadSurfaceApi();
+  const hostUrl = pathToFileURL(join(clientOut, "src/ruling/v2/views/ViewHost.svelte.js")).href;
+  const { default: ViewHost } = (await import(hostUrl + "?t=" + Date.now())) as { default: unknown };
+  const { mount, unmount, flushSync } = (await import(
+    pathToFileURL(join(import.meta.dir, "../node_modules/svelte/src/index-client.js")).href
+  )) as {
+    mount: (component: unknown, options: { target: Element; props: Record<string, unknown> }) => unknown;
+    unmount: (instance: unknown) => void;
+    flushSync: (fn?: () => void) => void;
+  };
+  const items = loadItems(packet);
+  const surfaces = surfacesFor(items, createItemSurface);
+  const target = document.createElement("div");
+  document.body.appendChild(target);
+  const instance = mount(ViewHost, {
+    target,
+    props: {
+      packet: { ...packet, items },
+      surfaces,
+      states: new Map(),
+      touch,
+      onRule: () => {},
+      onSkip: () => {},
+      onUndo: () => {},
+    },
+  });
+  flushSync();
+  return { target, instance, unmount, flushSync };
+}
+
+test("search narrows the list", async () => {
+  const packet = packetOf(
+    [
+      choiceItem("keep-me", { title: "Alpha unique keep" }),
+      choiceItem("drop-me", { title: "Beta other item" }),
+    ],
+    { views: [{ id: "list", type: "list" }], default_view: "list" },
+  );
+  const { target, instance, unmount, flushSync } = await mountHost(packet);
+  const searchBtn = [...target.querySelectorAll("button")].find((btn) =>
+    (btn.getAttribute("aria-label") ?? btn.textContent ?? "").includes("Search and filters"),
+  );
+  expect(searchBtn).toBeDefined();
+  searchBtn?.click();
+  flushSync();
+  const input = target.querySelector('input[type="search"]') as HTMLInputElement | null;
+  expect(input).not.toBeNull();
+  if (input) {
+    input.value = "Alpha unique";
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    flushSync();
+  }
+  expect(target.textContent).toContain("Alpha unique keep");
+  expect(target.textContent).not.toContain("Beta other item");
+  unmount(instance);
+  target.remove();
+});
+
+test("a facet filter narrows list, stack and board", async () => {
+  const items = [
+    choiceItem("deck-a", { title: "On deck A", facets: { deck: "alpha", severity: "clear" } }),
+    choiceItem("deck-b", { title: "On deck B", facets: { deck: "beta", severity: "mild" } }),
+  ];
+  for (const type of ["list", "stack", "board"] as const) {
+    const packet = packetOf(items, {
+      views: [{ id: type, type }],
+      default_view: type,
+    });
+    const { target, instance, unmount, flushSync } = await mountHost(packet);
+    const searchBtn = [...target.querySelectorAll("button")].find((btn) =>
+      (btn.getAttribute("aria-label") ?? btn.textContent ?? "").includes("Search and filters"),
+    );
+    searchBtn?.click();
+    flushSync();
+    const select = target.querySelector('select[aria-label="Filter by deck"]') as HTMLSelectElement | null;
+    expect(select).not.toBeNull();
+    if (select) {
+      select.value = "alpha";
+      select.dispatchEvent(new window.Event("change", { bubbles: true }));
+      flushSync();
+    }
+    expect(target.textContent).toContain("On deck A");
+    expect(target.textContent).not.toContain("On deck B");
+    unmount(instance);
+    target.remove();
+  }
+});
+
+test("Escape and the backdrop close the search panel", async () => {
+  const packet = packetOf([choiceItem("idea-1", { facets: { deck: "demo" } })], {
+    views: [{ id: "list", type: "list" }],
+    default_view: "list",
+  });
+  const { target, instance, unmount, flushSync } = await mountHost(packet, true);
+  const searchBtn = [...target.querySelectorAll("button")].find((btn) =>
+    (btn.getAttribute("aria-label") ?? btn.textContent ?? "").includes("Search and filters"),
+  );
+  searchBtn?.click();
+  flushSync();
+  expect(target.querySelector('[role="dialog"]')).not.toBeNull();
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  flushSync();
+  expect(target.querySelector('[aria-label="Search and filters"][role="dialog"]')).toBeNull();
+
+  searchBtn?.click();
+  flushSync();
+  const backdrop = target.querySelector(".rl-backdrop") as HTMLElement | null;
+  expect(backdrop).not.toBeNull();
+  backdrop?.click();
+  flushSync();
+  expect(target.querySelector('[aria-label="Search and filters"][role="dialog"]')).toBeNull();
+  unmount(instance);
+  target.remove();
+});

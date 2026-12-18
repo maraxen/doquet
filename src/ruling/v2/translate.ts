@@ -299,7 +299,10 @@ function buildCard(
   }
 
   if (mode === "triage") {
-    if (textOf(item.adapter)) addText(build, "adapter", item.adapter);
+    if (textOf(item.adapter)) {
+      itemData.adapter = item.adapter;
+      addText(build, "adapter", item.adapter);
+    }
     const kind = item.answer.kind;
     if (kind === "approve") {
       const runId = firstText(show.run_id, meta?.run_id);
@@ -504,6 +507,8 @@ export function translateV1(packet: RulingPacket): PacketV2 {
     answers?: Record<string, SavedAnswerEntry>;
     revs?: Record<string, number>;
     title?: string;
+    sheet_items?: Array<{ item_id: string; text: string }>;
+    sheet_only?: string[];
   } = {
     schema: "doquet/2",
     epistemic_mode: packet.epistemic_mode,
@@ -525,7 +530,25 @@ export function translateV1(packet: RulingPacket): PacketV2 {
   if (packet.revs) translated.revs = packet.revs;
   const saved = savedAnswersArray(packet);
   if (saved) translated.saved_answers = saved;
+  const sheetItems = translateSheetItems(packet);
+  if (sheetItems.length > 0) translated.sheet_items = sheetItems;
+  if (Array.isArray(packet.sheet_only) && packet.sheet_only.length > 0) {
+    translated.sheet_only = packet.sheet_only.filter((id) => typeof id === "string");
+  }
   return translated;
+}
+
+function sheetTextOf(item: AnyRulingItem): string {
+  const text = item.show?.text;
+  return typeof text === "string" && text.trim() !== "" ? text : "(figure)";
+}
+
+function translateSheetItems(packet: RulingPacket): Array<{ item_id: string; text: string }> {
+  const items = Array.isArray(packet.sheet_items) ? packet.sheet_items : [];
+  return items.map((item) => ({
+    item_id: itemIdOf(item),
+    text: sheetTextOf(item),
+  }));
 }
 
 function isV1Item(item: unknown): boolean {

@@ -13,9 +13,11 @@
     onRule: (itemId: string, ruling: { value: unknown; note: string | undefined }) => void;
     onSkip: (itemId: string) => void;
     onUndo: () => void;
+    onOpenEditor?: (itemId: string) => void;
+    showEditor?: boolean;
   }
 
-  let { items, surfaces, states, groupBy, sortBy, onUndo }: Props = $props();
+  let { items, surfaces, states, groupBy, sortBy, onUndo, onOpenEditor, showEditor = false }: Props = $props();
 
   const grouped = $derived(groupItems(sortItems(items, sortBy), states, groupBy ?? "ruling"));
 </script>
@@ -34,6 +36,11 @@
             {#if surface}
               <div class="v2-board-card">
                 <A2uiCard {surface} />
+                {#if showEditor}
+                  <button type="button" class="wb-btn-sm" onclick={() => onOpenEditor?.(item.item_id)}>
+                    Open in Editor
+                  </button>
+                {/if}
               </div>
             {/if}
           {/each}

@@ -848,3 +848,17 @@ test("loadPacket over 10 odd v1-shaped inputs never throws and returns ok:false"
     expect(result.ok).toBe(false);
   }
 });
+
+test("a native v2 packet may carry sheet_items", () => {
+  const packet = {
+    ...validChoicePacket(),
+    sheet_items: [{ item_id: "sheet-1", text: "Offline figure" }],
+    sheet_only: ["sheet-1"],
+  };
+  const result = loadPacket(packet);
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  expect((result.packet as PacketV2 & { sheet_items?: unknown }).sheet_items).toEqual([
+    { item_id: "sheet-1", text: "Offline figure" },
+  ]);
+});

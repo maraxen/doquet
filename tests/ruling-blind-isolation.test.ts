@@ -93,6 +93,8 @@ test("Negative Control #1: projectBlindItem & assertBlindSafePacket reject triag
       }),
     ).toThrow(/forbidden show key/i);
   }
+  expect(FORBIDDEN_SHOW_KEYS.has("suggested_value")).toBe(true);
+  expect(FORBIDDEN_SHOW_KEYS.has("suggestion_reveal")).toBe(true);
 
   // Non-escalation: triage packet rejected in blind projection
   expect(() =>
@@ -539,12 +541,42 @@ test("A4: blind page lists sheet-only items as plain text with no ids and no tag
   );
   const html = await renderBlindPacket(packet as unknown as Record<string, unknown>);
   expect(html).toContain("The method improves accuracy on every benchmark.");
+  expect(html).toContain("2 items need the offline sheet");
+  expect(html).toContain("Sheet claim about scope.");
+  expect(html).toContain("(figure)");
   expect(html).not.toContain("blind_a4_main");
   expect(html).not.toContain("blind_a4_sheet_one");
   expect(html).not.toContain("blind_a4_sheet_two");
   expect(html).not.toMatch(/\btag\b/i);
   expect(html).not.toMatch(/-tag-/);
   assertBlindDom(html);
+});
+
+test("A4: blind sheet-only text is present in every view and ids stay out of text and attributes", async () => {
+  const packet = assertBlindSafePacket(
+    blindPacket({
+      items: [makeBlindItem({ client_id: "blind_a4_main" })],
+      sheet_only: ["blind_a4_sheet_one", "blind_a4_sheet_two"],
+      sheet_items: [
+        makeBlindItem({ client_id: "blind_a4_sheet_one", show: { text: "Sheet claim about scope." } }),
+        makeBlindItem({ client_id: "blind_a4_sheet_two", show: {} }),
+      ],
+    }),
+  );
+  const loaded = (await import("./helpers/v2-ssr")).loadOrThrow(packet);
+  for (const view of ["list", "stack", "board"] as const) {
+    const html = await (await import("./helpers/v2-ssr")).renderV2Shell({
+      ...loaded,
+      views: [{ id: view, type: view }],
+      default_view: view,
+    });
+    expect(html).toContain("Sheet claim about scope.");
+    expect(html).toContain("(figure)");
+    expect(html).not.toContain("blind_a4_sheet_one");
+    expect(html).not.toContain("blind_a4_sheet_two");
+    expect(html).not.toContain("blind_a4_main");
+    assertBlindDom(html);
+  }
 });
 
 test("A4: the v2 blind shell takes nothing triage-side", () => {

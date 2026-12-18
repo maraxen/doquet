@@ -35,6 +35,14 @@
     "revs": {
       "type": "object",
       "additionalProperties": { "type": "number" }
+    },
+    "sheet_only": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "sheet_items": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/sheet_item" }
     }
   },
   "$defs": {
@@ -138,6 +146,14 @@
           "then": { "required": ["tags", "severities"] }
         }
       ]
+    },
+    "sheet_item": {
+      "type": "object",
+      "required": ["item_id", "text"],
+      "properties": {
+        "item_id": { "type": "string" },
+        "text": { "type": "string" }
+      }
     },
     "facet_value": { "type": ["string", "number", "boolean"] },
     "card_component": {
