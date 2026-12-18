@@ -270,3 +270,76 @@ def test_blind_accepts_a_normal_saved_answer():
     assert_blind_safe(
         _blind(answers={"c1": {"answer": {"action": "ack", "note": "ok"}, "rewrite": None, "rev": 1}})
     )
+
+
+CATALOG_V2 = "https://github.com/maraxen/doquet/catalogs/ruling/v1"
+
+
+def _v2_item(**over):
+    item = {
+        "item_id": "item-1",
+        "inputs_sha256": "abc123",
+        "facets": {"deck": "alpha", "surface": "prose"},
+        "ruling": {
+            "kind": "choice",
+            "choices": [
+                {"value": "keep", "label": "Keep", "key": "y"},
+                {"value": "revise", "label": "Revise", "key": "n"},
+            ],
+        },
+        "data": {"item": {"title": "A synthetic card"}},
+        "card": [
+            {"id": "root", "component": "Card", "title": {"@path": "/item/title"}, "children": ["body"]},
+            {"id": "body", "component": "Text", "text": "Hello"},
+        ],
+    }
+    item.update(over)
+    return item
+
+
+def _v2_packet(*, mode="triage", item=None, **over):
+    packet = {
+        "schema": "doquet/2",
+        "epistemic_mode": mode,
+        "catalog": CATALOG_V2,
+        "a2ui_version": "1.0",
+        "items": [item if item is not None else _v2_item()],
+    }
+    packet.update(over)
+    return packet
+
+
+def test_inject_packet_embeds_v2_unchanged():
+    packet = _v2_packet()
+    out = inject_packet(_artifact_html(), packet)
+    assert out.count('id="mrx-ruling-packet"') == 1
+    assert json.loads(TAG.search(out).group(1)) == packet
+
+
+def test_standalone_page_embeds_v2_unchanged():
+    packet = _v2_packet()
+    out = standalone_page(packet)
+    assert out.startswith("<!DOCTYPE html>")
+    assert out.count('id="mrx-ruling-packet"') == 1
+    assert json.loads(TAG.search(out).group(1)) == packet
+
+
+def test_blind_v2_leak_raises_packet_error_before_page():
+    packet = _v2_packet(
+        mode="blind",
+        item=_v2_item(data={"item": {"title": "A synthetic card"}, "agent": {"suggested": "keep"}}),
+    )
+    with pytest.raises(PacketError):
+        inject_packet(_artifact_html(), packet)
+    with pytest.raises(PacketError):
+        standalone_page(packet)
+    with pytest.raises(PacketError):
+        assert_blind_safe(packet)
+
+
+def test_v1_inject_and_standalone_still_embed_unchanged():
+    packet = {"epistemic_mode": "triage", "items": [{"item_id": "a", "show": {"text": "hello"}}]}
+    injected = inject_packet(_artifact_html(), packet)
+    assert json.loads(TAG.search(injected).group(1)) == packet
+    page = standalone_page(packet)
+    assert json.loads(TAG.search(page).group(1)) == packet

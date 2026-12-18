@@ -61,6 +61,65 @@ An ack answer with one label and one unlabelled action:
 
 The first button reads "Seen, no action". The second reads "Promote to spec", from its raw id.
 
+## Packet v2
+
+A doquet/2 packet names `"schema": "doquet/2"` and carries one card tree per item. Bindings use `{"@path": "..."}`. v1 packets still load through the translator; the field map is in `src/ruling/v2/TRANSLATOR_MAP.md`.
+
+```json
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "triage",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "items": [
+    {
+      "item_id": "note-1",
+      "inputs_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "facets": { "deck": "demo", "surface": "prose" },
+      "ruling": {
+        "kind": "choice",
+        "choices": [
+          { "value": "keep", "label": "Keep", "key": "y" },
+          { "value": "revise", "label": "Revise", "key": "n" }
+        ]
+      },
+      "data": {
+        "item": {
+          "title": "A synthetic note",
+          "body": "The river is quiet today."
+        },
+        "agent": { "suggested": "keep" }
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": { "@path": "/item/title" },
+          "children": ["body", "reveal"]
+        },
+        {
+          "id": "body",
+          "component": "Text",
+          "text": { "@path": "/item/body" }
+        },
+        {
+          "id": "reveal",
+          "component": "Reveal",
+          "when": { "@call": "isRuled" },
+          "child": "suggestion"
+        },
+        {
+          "id": "suggestion",
+          "component": "Suggestion",
+          "value": { "@path": "/agent/suggested" },
+          "text": "Suggested: keep"
+        }
+      ]
+    }
+  ]
+}
+```
+
 ## Python API
 
 `doquet` (package `python/doquet/`) exposes:
