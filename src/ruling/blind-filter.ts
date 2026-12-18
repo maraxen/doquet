@@ -50,6 +50,7 @@ export const FORBIDDEN_SHOW_KEYS: ReadonlySet<string> = new Set([
   "reason",
   "suggestion",
   "suggestion_reveal",
+  "suggested_value",
   "is_probe",
   "probe",
   "detector_rules",

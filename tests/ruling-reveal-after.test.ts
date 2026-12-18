@@ -135,7 +135,48 @@ test("reveal helpers", () => {
   expect(suggestionAgreement(SUGGESTION, null, null)).toBe("unknown");
 });
 
+function valueItem(suggestedValue: string, text: string): TriageRulingItem {
+  const base = item("v", "after_ruling") as unknown as Record<string, unknown>;
+  return {
+    ...base,
+    answer: {
+      kind: "ack",
+      actions: ["seen", "dismiss"],
+      labels: { seen: "Seen, no action" },
+    },
+    triage_meta: { suggestion: text, suggestion_reveal: "after_ruling", suggested_value: suggestedValue },
+  } as unknown as TriageRulingItem;
+}
+
+test("suggested_value drives agreement and the chip label, not the text", async () => {
+  const text = "Agent suggests something else entirely \u2014 reason.";
+  const agree = await html(
+    snapshot([valueItem("seen", text)], { v: { answer: { action: "seen" }, rev: 1 } as never }),
+    "done",
+  );
+  expect(agree).toContain('data-suggestion-agreement="agree"');
+  expect(agree).toContain("Suggested: Seen, no action (same)");
+  const differ = await html(
+    snapshot([valueItem("dismiss", text)], { v: { answer: { action: "seen" }, rev: 1 } as never }),
+    "done",
+  );
+  expect(differ).toContain('data-suggestion-agreement="differ"');
+  expect(differ).toContain("Suggested: Dismiss (differs)");
+});
+
+test("text fallback keeps commas inside a label", () => {
+  const t = "Agent suggests Seen, no action \u2014 x";
+  expect(suggestionLabel(t)).toBe("Seen, no action");
+  expect(suggestionLabel("Agent suggests Defer (later) - x")).toBe("Defer");
+  expect(suggestionAgreement(t, "seen", "Seen, no action")).toBe("agree");
+  expect(suggestionAgreement(t, "dismiss", "Dismiss")).toBe("differ");
+  expect(suggestionAgreement(t, "seen", "Seen", "dismiss")).toBe("differ");
+  expect(suggestionAgreement("free", "ack", null, "ack")).toBe("agree");
+  expect(suggestionAgreement("free", null, null, "ack")).toBe("unknown");
+});
+
 test("blind mode: the filter blocks suggestion and suggestion_reveal", () => {
+  expect(FORBIDDEN_SHOW_KEYS.has("suggested_value")).toBe(true);
   expect(FORBIDDEN_SHOW_KEYS.has("suggestion")).toBe(true);
   expect(FORBIDDEN_SHOW_KEYS.has("suggestion_reveal")).toBe(true);
 });

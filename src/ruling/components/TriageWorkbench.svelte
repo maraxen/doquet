@@ -43,7 +43,7 @@
     getTriageWorkflowStatus,
     isBatchEligible,
   } from "../triage-filter";
-  import { choicesFor, chosenLabel, chosenValue, type Choice } from "../choices";
+  import { choicesFor, chosenLabel, chosenValue, labelFor, type Choice } from "../choices";
   import { isRevealed, suggestionAgreement, suggestionLabel, visibleSuggestion } from "../reveal";
   import { primaryOf, ruleIfSelected, sourceLine } from "../verdicts";
   import { dialogClosesOn } from "../dialog-focus";
@@ -284,9 +284,14 @@
     const entry = answers[getTriageItemId(item)];
     return {
       text,
-      label: suggestionLabel(text),
+      label: meta?.suggested_value ? labelFor(item.answer, meta.suggested_value) : suggestionLabel(text),
       revealed: isRevealed(meta, status),
-      agreement: suggestionAgreement(text, chosenValue(entry), chosenLabel(item.answer, entry)),
+      agreement: suggestionAgreement(
+        text,
+        chosenValue(entry),
+        chosenLabel(item.answer, entry),
+        meta?.suggested_value,
+      ),
     };
   }
 

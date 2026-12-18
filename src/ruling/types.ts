@@ -206,6 +206,8 @@ export interface TriageMeta {
   reason?: string;
   suggestion?: string;
   /** "after_ruling" keeps the suggestion out of the page until the item has an answer. Absent means "always". */
+  /** The suggested answer value, in the same space as the item's answer choices. Preferred over parsing `suggestion`. */
+  suggested_value?: string;
   suggestion_reveal?: "always" | "after_ruling";
   detector_rules?: string[];
   prediction?: Record<string, unknown>;

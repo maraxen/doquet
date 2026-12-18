@@ -18,12 +18,14 @@ export function isRevealed(meta: TriageMeta | undefined, status: AnswerStatus): 
   return meta?.suggestion_reveal === "after_ruling" && visibleSuggestion(meta, status) !== undefined;
 }
 
-const LABEL_RE = /suggests\s+(.+?)(?=\s*(?:\u2014|\u2013|--|\s-\s|:|,|\.|;|$))/i;
+// Fallback for packets without `suggested_value`. Commas inside a label are kept; the label ends at
+// an em or en dash, " -- ", " - ", "(" or the end of the text.
+const LABEL_RE = /suggests\s+(.+?)(?=\s*(?:\u2014|\u2013|\s--\s|\s-\s|\(|$))/i;
 
 /** The short ruling name in "Agent suggests Dismiss — reason", or null when the text has none. */
 export function suggestionLabel(text: string): string | null {
   const m = LABEL_RE.exec(text.trim());
-  const label = m?.[1]?.trim();
+  const label = m?.[1]?.replace(/[\s.;:,]+$/, "").trim();
   return label ? label : null;
 }
 
@@ -36,7 +38,12 @@ export function suggestionAgreement(
   text: string,
   chosenRaw: string | null,
   chosenLabelText: string | null,
+  suggestedValue?: string,
 ): SuggestionAgreement {
+  if (typeof suggestedValue === "string" && suggestedValue !== "") {
+    if (chosenRaw === null) return "unknown";
+    return norm(suggestedValue) === norm(chosenRaw) ? "agree" : "differ";
+  }
   const label = suggestionLabel(text);
   if (label === null || chosenRaw === null) return "unknown";
   const want = norm(label);
