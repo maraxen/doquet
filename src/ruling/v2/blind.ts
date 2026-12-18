@@ -4,6 +4,8 @@ import type { LoadError, PacketV2 } from "./types";
 
 const BLIND_FACET_KEYS: ReadonlySet<string> = new Set(["deck", "surface", "adapter", "feature"]);
 const BLIND_CALLS: ReadonlySet<string> = new Set(["agreesWithSuggestion", "isRuledAs"]);
+const BLIND_DATA_ROOTS: ReadonlySet<string> = new Set(["item", "agent"]);
+const BLIND_TOP_LEVEL_KEYS: ReadonlySet<string> = new Set(["seed", "client_id_map", "packet_salt"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -11,6 +13,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function leak(path: string, message: string): LoadError {
   return { code: "blind_leak", path, message };
+}
+
+/** NFKC then lowercase, used for every v2 blind key comparison. */
+function foldKey(key: string): string {
+  return key.normalize("NFKC").toLowerCase();
 }
 
 function scanKeys(
@@ -29,21 +36,25 @@ function scanKeys(
   if (!isRecord(value)) return;
   for (const [key, nested] of Object.entries(value)) {
     const childPath = `${path}.${key}`;
-    if (keys.has(key.toLowerCase())) {
+    if (keys.has(foldKey(key))) {
       errors.push(leak(childPath, `Blind packet refuses ${label} key "${key}" at ${childPath}`));
     }
     scanKeys(nested, childPath, keys, label, errors);
   }
 }
 
-function isAgentPath(path: string): boolean {
-  return path === "/agent" || path.startsWith("/agent/");
+function isAllowedBlindPath(pointer: string): boolean {
+  if (pointer === "/item" || pointer.startsWith("/item/")) return true;
+  if (pointer === "/ruling" || pointer.startsWith("/ruling/")) return true;
+  if (pointer === "/mode") return true;
+  if (pointer === "/facets" || pointer.startsWith("/facets/")) return true;
+  return false;
 }
 
 function walkCardValue(value: unknown, path: string, errors: LoadError[]): void {
   if (isBinding(value)) {
     const pointer = value["@path"];
-    if (isAgentPath(pointer)) {
+    if (!isAllowedBlindPath(pointer)) {
       errors.push(leak(path, `Blind packet refuses binding "${pointer}" at ${path}`));
     }
   }
@@ -67,6 +78,17 @@ function walkCardValue(value: unknown, path: string, errors: LoadError[]): void 
     if (isCall(value) && key === "args") continue;
     if (isBinding(value) && key === "@path") continue;
     walkCardValue(nested, `${path}.${key}`, errors);
+  }
+}
+
+function checkDataRoots(data: unknown, itemPath: string, errors: LoadError[]): void {
+  if (!isRecord(data)) return;
+  for (const key of Object.keys(data)) {
+    if (!BLIND_DATA_ROOTS.has(key)) {
+      errors.push(
+        leak(`${itemPath}.data.${key}`, `Blind packet refuses data key "${key}" at ${itemPath}.data.${key}`),
+      );
+    }
   }
 }
 
@@ -114,6 +136,7 @@ function checkCard(card: unknown, itemPath: string, errors: LoadError[]): void {
 function checkItem(item: unknown, index: number, errors: LoadError[]): void {
   if (!isRecord(item)) return;
   const itemPath = `$.items[${index}]`;
+  checkDataRoots(item.data, itemPath, errors);
   checkAgent(item.data, itemPath, errors);
   if (isRecord(item.data)) {
     scanKeys(item.data.item, `${itemPath}.data.item`, FORBIDDEN_SHOW_KEYS, "forbidden", errors);
@@ -123,13 +146,23 @@ function checkItem(item: unknown, index: number, errors: LoadError[]): void {
   checkCard(item.card, itemPath, errors);
 }
 
+function checkTopLevel(packet: Record<string, unknown>, errors: LoadError[]): void {
+  for (const key of Object.keys(packet)) {
+    if (BLIND_TOP_LEVEL_KEYS.has(foldKey(key))) {
+      errors.push(leak(`$.${key}`, `Blind packet refuses top-level key "${key}" at $.${key}`));
+    }
+  }
+}
+
 /**
  * Finds blind-isolation leaks in a v2 packet. Callers decide whether the
  * packet is in blind mode; this walk always reports what it finds.
  */
 export function findBlindLeaks(packet: PacketV2): LoadError[] {
   const errors: LoadError[] = [];
-  if (!isRecord(packet) || !Array.isArray(packet.items)) return errors;
+  if (!isRecord(packet)) return errors;
+  checkTopLevel(packet, errors);
+  if (!Array.isArray(packet.items)) return errors;
   for (let i = 0; i < packet.items.length; i++) {
     checkItem(packet.items[i], i, errors);
   }

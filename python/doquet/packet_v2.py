@@ -2,14 +2,23 @@
 
 from __future__ import annotations
 
+import unicodedata
 from typing import Any
 
 _BLIND_FACET_KEYS = frozenset({"deck", "surface", "adapter", "feature"})
 _BLIND_CALLS = frozenset({"agreesWithSuggestion", "isRuledAs"})
+_BLIND_DATA_ROOTS = frozenset({"item", "agent"})
+_BLIND_TOP_LEVEL_KEYS = frozenset({"seed", "client_id_map", "packet_salt"})
+_NESTING_TOO_DEEP = "nesting too deep"
 
 
 def _is_dict(value: Any) -> bool:
     return isinstance(value, dict)
+
+
+def _fold_key(key: str) -> str:
+    """NFKC then lowercase, used for every v2 blind key comparison."""
+    return unicodedata.normalize("NFKC", key).lower()
 
 
 def _child_refs(component: dict[str, Any]) -> list[tuple[str, str]]:
@@ -27,13 +36,7 @@ def _child_refs(component: dict[str, Any]) -> list[tuple[str, str]]:
     return refs
 
 
-def check_tree(item: Any) -> list[str]:
-    """Return structural problems in one v2 item's card tree.
-
-    Codes match the TypeScript loader: duplicate_id, missing_root,
-    dangling_child, cycle. Malformed JSON-shaped input yields messages
-    and never raises.
-    """
+def _check_tree(item: Any) -> list[str]:
     errors: list[str] = []
     if not _is_dict(item):
         return ["missing_root: item must be an object with a card array"]
@@ -96,6 +99,19 @@ def check_tree(item: Any) -> list[str]:
     return errors
 
 
+def check_tree(item: Any) -> list[str]:
+    """Return structural problems in one v2 item's card tree.
+
+    Codes match the TypeScript loader: duplicate_id, missing_root,
+    dangling_child, cycle. Malformed JSON-shaped input yields messages
+    and never raises. RecursionError is converted to a nesting error.
+    """
+    try:
+        return _check_tree(item)
+    except RecursionError:
+        return [f"{_NESTING_TOO_DEEP}: card tree nesting too deep"]
+
+
 def _scan_keys(value: Any, path: str, keys: frozenset[str], label: str, errors: list[str]) -> None:
     if isinstance(value, list):
         for index, entry in enumerate(value):
@@ -106,19 +122,27 @@ def _scan_keys(value: Any, path: str, keys: frozenset[str], label: str, errors: 
     for key, nested in value.items():
         name = str(key)
         child_path = f"{path}.{name}"
-        if name.casefold() in keys:
+        if _fold_key(name) in keys:
             errors.append(f'blind_leak: {child_path} refuses {label} key "{name}"')
         _scan_keys(nested, child_path, keys, label, errors)
 
 
-def _is_agent_path(path: str) -> bool:
-    return path == "/agent" or path.startswith("/agent/")
+def _is_allowed_blind_path(pointer: str) -> bool:
+    if pointer == "/item" or pointer.startswith("/item/"):
+        return True
+    if pointer == "/ruling" or pointer.startswith("/ruling/"):
+        return True
+    if pointer == "/mode":
+        return True
+    if pointer == "/facets" or pointer.startswith("/facets/"):
+        return True
+    return False
 
 
 def _walk_card_value(value: Any, path: str, errors: list[str]) -> None:
     if _is_dict(value) and isinstance(value.get("@path"), str):
         pointer = value["@path"]
-        if _is_agent_path(pointer):
+        if not _is_allowed_blind_path(pointer):
             errors.append(f'blind_leak: {path} refuses binding "{pointer}"')
     if _is_dict(value) and isinstance(value.get("@call"), str):
         name = value["@call"]
@@ -141,6 +165,15 @@ def _walk_card_value(value: Any, path: str, errors: list[str]) -> None:
         if isinstance(value.get("@path"), str) and key == "@path":
             continue
         _walk_card_value(nested, f"{path}.{key}", errors)
+
+
+def _check_data_roots(data: Any, item_path: str, errors: list[str]) -> None:
+    if not _is_dict(data):
+        return
+    for key in data:
+        name = str(key)
+        if name not in _BLIND_DATA_ROOTS:
+            errors.append(f'blind_leak: {item_path}.data.{name} refuses data key "{name}"')
 
 
 def _check_agent(data: Any, item_path: str, errors: list[str]) -> None:
@@ -190,6 +223,7 @@ def _check_item(
         return
     item_path = f"$.items[{index}]"
     data = item.get("data")
+    _check_data_roots(data, item_path, errors)
     _check_agent(data, item_path, errors)
     if _is_dict(data):
         _scan_keys(data.get("item"), f"{item_path}.data.item", forbidden, "forbidden", errors)
@@ -198,16 +232,31 @@ def _check_item(
     _check_card(item.get("card"), item_path, errors)
 
 
-def find_blind_leaks(packet: Any) -> list[str]:
-    """Return blind-isolation leaks in a v2 packet. Never raises on JSON-shaped input."""
+def _check_top_level(packet: dict[str, Any], errors: list[str]) -> None:
+    for key in packet:
+        name = str(key)
+        if _fold_key(name) in _BLIND_TOP_LEVEL_KEYS:
+            errors.append(f'blind_leak: $.{name} refuses top-level key "{name}"')
+
+
+def _find_blind_leaks(packet: Any) -> list[str]:
     from doquet.shell import FORBIDDEN_SHOW_KEYS, _BLIND_IDENTITY_KEYS
 
     errors: list[str] = []
     if not _is_dict(packet):
         return errors
+    _check_top_level(packet, errors)
     items = packet.get("items")
     if not isinstance(items, list):
         return errors
     for index, item in enumerate(items):
         _check_item(item, index, FORBIDDEN_SHOW_KEYS, _BLIND_IDENTITY_KEYS, errors)
     return errors
+
+
+def find_blind_leaks(packet: Any) -> list[str]:
+    """Return blind-isolation leaks in a v2 packet. Never raises on JSON-shaped input."""
+    try:
+        return _find_blind_leaks(packet)
+    except RecursionError:
+        return [f"blind_leak: {_NESTING_TOO_DEEP}"]

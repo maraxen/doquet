@@ -329,3 +329,111 @@ def test_assert_blind_safe_v2_malformed_raises_packet_error_only():
     }
     with pytest.raises(PacketError):
         assert_blind_safe(packet)
+
+
+def test_sibling_data_key_with_binding_is_refused():
+    packet = _packet(
+        item=_clean_item(
+            data={"item": {}, "agent": {}, "hint": {"prediction": "promote"}},
+            card=[
+                {
+                    "id": "root",
+                    "component": "Card",
+                    "title": {"@path": "/hint/prediction"},
+                    "children": ["body"],
+                },
+                {"id": "body", "component": "Text", "text": "Hello"},
+            ],
+        )
+    )
+    _assert_leak(packet, "$.items[0].data.hint", "hint")
+    leaks = find_blind_leaks(packet)
+    assert any("$.items[0].card[0].title" in leak for leak in leaks)
+
+
+def test_hint_binding_is_refused():
+    packet = _packet(
+        item=_clean_item(
+            card=[
+                {"id": "root", "component": "Card", "title": {"@path": "/hint/x"}, "children": ["body"]},
+                {"id": "body", "component": "Text", "text": "Hello"},
+            ]
+        )
+    )
+    _assert_leak(packet, "$.items[0].card[0].title", "/hint/x")
+
+
+@pytest.mark.parametrize("pointer", ["", "/"])
+def test_empty_and_slash_bindings_are_refused(pointer):
+    packet = _packet(
+        item=_clean_item(
+            card=[
+                {"id": "root", "component": "Card", "title": {"@path": pointer}, "children": ["body"]},
+                {"id": "body", "component": "Text", "text": "Hello"},
+            ]
+        )
+    )
+    leaks = find_blind_leaks(packet)
+    assert leaks, "expected at least one blind leak"
+    joined = "\n".join(leaks)
+    assert "$.items[0].card[0].title" in joined
+    with pytest.raises(PacketError):
+        assert_blind_safe(packet)
+
+
+def test_agent_slash_binding_is_refused():
+    packet = _packet(
+        item=_clean_item(
+            card=[
+                {"id": "root", "component": "Card", "title": {"@path": "/agent/"}, "children": ["body"]},
+                {"id": "body", "component": "Text", "text": "Hello"},
+            ]
+        )
+    )
+    _assert_leak(packet, "$.items[0].card[0].title", "/agent/")
+
+
+def test_ruling_mode_and_facets_bindings_are_allowed_in_blind():
+    packet = _packet(
+        item=_clean_item(
+            card=[
+                {
+                    "id": "root",
+                    "component": "Card",
+                    "title": {"@path": "/ruling/status"},
+                    "children": ["mode", "deck"],
+                },
+                {"id": "mode", "component": "Text", "text": {"@path": "/mode"}},
+                {"id": "deck", "component": "Text", "text": {"@path": "/facets/deck"}},
+            ]
+        )
+    )
+    assert find_blind_leaks(packet) == []
+    assert_blind_safe(packet)
+
+
+def test_nfkc_and_uppercase_forbidden_keys_are_refused():
+    long_s = _packet(item=_clean_item(data={"item": {"title": "A card", "ſuggestion": "promote"}}))
+    _assert_leak(long_s, "$.items[0].data.item.ſuggestion", "ſuggestion")
+    upper = _packet(item=_clean_item(data={"item": {"title": "A card", "PREDICTION": "promote"}}))
+    _assert_leak(upper, "$.items[0].data.item.PREDICTION", "PREDICTION")
+
+
+@pytest.mark.parametrize("key", ["seed", "client_id_map", "packet_salt"])
+def test_top_level_identity_keys_are_refused_in_blind_v2(key):
+    packet = _packet(**{key: 1 if key == "seed" else {"hidden": True}})
+    _assert_leak(packet, f"$.{key}", key)
+
+
+def test_deep_nesting_under_data_item_is_packet_error():
+    nested: dict = {"title": "A card"}
+    for _ in range(5000):
+        nested = {"n": nested}
+    packet = _packet(item=_clean_item(data={"item": nested}))
+    leaks = find_blind_leaks(packet)
+    assert isinstance(leaks, list)
+    assert any("nesting too deep" in leak for leak in leaks)
+    with pytest.raises(PacketError, match="nesting too deep"):
+        assert_blind_safe(packet)
+    tree_errors = check_tree(packet["items"][0])
+    assert isinstance(tree_errors, list)

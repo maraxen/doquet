@@ -237,3 +237,93 @@ test("loadPacket does not call findBlindLeaks for triage packets", () => {
   expect(findBlindLeaks(raw).length).toBeGreaterThan(0);
   expect(loadPacket(raw).ok).toBe(true);
 });
+
+test("blind_leak: a sibling data key with a binding to that root is refused", () => {
+  const raw = withItem({
+    data: { item: {}, agent: {}, hint: { prediction: "promote" } },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/hint/prediction" }, children: ["body"] },
+      { id: "body", component: "Text", text: "Hello" },
+    ],
+  });
+  expectBlindRefusal(raw, "$.items[0].data.hint", "hint");
+  const leaks = findBlindLeaks(raw);
+  expect(leaks.some((error) => error.path === "$.items[0].card[0].title")).toBe(true);
+});
+
+test("blind_leak: a binding to /hint/x is refused", () => {
+  const raw = withItem({
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/hint/x" }, children: ["body"] },
+      { id: "body", component: "Text", text: "Hello" },
+    ],
+  });
+  expectBlindRefusal(raw, "$.items[0].card[0].title", "/hint/x");
+});
+
+test("blind_leak: empty and slash @path bindings are refused", () => {
+  for (const pointer of ["", "/"]) {
+    const raw = withItem({
+      card: [
+        { id: "root", component: "Card", title: { "@path": pointer }, children: ["body"] },
+        { id: "body", component: "Text", text: "Hello" },
+      ],
+    });
+    const result = loadPacket(raw);
+    expect(result.ok).toBe(false);
+    if (result.ok) continue;
+    const match = result.errors.find(
+      (error) => error.code === "blind_leak" && error.path === "$.items[0].card[0].title",
+    );
+    expect(match).toBeDefined();
+    expect(match?.message).toContain(pointer === "" ? '""' : '"/"');
+    const leaks = findBlindLeaks(raw);
+    expect(leaks.some((error) => error.path === "$.items[0].card[0].title")).toBe(true);
+  }
+});
+
+test("blind_leak: a binding to /agent/ is refused", () => {
+  const raw = withItem({
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/agent/" }, children: ["body"] },
+      { id: "body", component: "Text", text: "Hello" },
+    ],
+  });
+  expectBlindRefusal(raw, "$.items[0].card[0].title", "/agent/");
+});
+
+test("blind allows /ruling/status, /mode and /facets/deck bindings", () => {
+  const raw = withItem({
+    card: [
+      {
+        id: "root",
+        component: "Card",
+        title: { "@path": "/ruling/status" },
+        children: ["mode", "deck"],
+      },
+      { id: "mode", component: "Text", text: { "@path": "/mode" } },
+      { id: "deck", component: "Text", text: { "@path": "/facets/deck" } },
+    ],
+  });
+  expect(findBlindLeaks(raw)).toEqual([]);
+  expect(loadPacket(raw).ok).toBe(true);
+});
+
+test("blind_leak: ſuggestion and PREDICTION keys under /item are refused", () => {
+  const longS = withItem({
+    data: { item: { title: "A card", ſuggestion: "promote" } },
+  });
+  expectBlindRefusal(longS, "$.items[0].data.item.ſuggestion", "ſuggestion");
+
+  const upper = withItem({
+    data: { item: { title: "A card", PREDICTION: "promote" } },
+  });
+  expectBlindRefusal(upper, "$.items[0].data.item.PREDICTION", "PREDICTION");
+});
+
+test("blind_leak: top-level seed, client_id_map and packet_salt are refused", () => {
+  for (const key of ["seed", "client_id_map", "packet_salt"] as const) {
+    const raw = { ...cleanBlindPacket(), [key]: key === "seed" ? 1 : { hidden: true } };
+    expectBlindRefusal(raw, `$.${key}`, key);
+  }
+});

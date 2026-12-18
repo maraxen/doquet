@@ -120,15 +120,18 @@ def _assert_blind_safe_v2(packet: dict[str, Any]) -> None:
     """Structural tree check for every v2 item, plus blind leaks when the packet is blind."""
     from doquet.packet_v2 import check_tree, find_blind_leaks
 
-    problems: list[str] = []
-    items = packet.get("items")
-    if isinstance(items, list):
-        for item in items:
-            problems.extend(check_tree(item))
-    if packet.get("epistemic_mode") == "blind":
-        problems.extend(find_blind_leaks(packet))
-    if problems:
-        raise PacketError(problems[0])
+    try:
+        problems: list[str] = []
+        items = packet.get("items")
+        if isinstance(items, list):
+            for item in items:
+                problems.extend(check_tree(item))
+        if packet.get("epistemic_mode") == "blind":
+            problems.extend(find_blind_leaks(packet))
+        if problems:
+            raise PacketError(problems[0])
+    except RecursionError:
+        raise PacketError("nesting too deep") from None
 
 
 def assert_blind_safe(packet: dict[str, Any]) -> None:
