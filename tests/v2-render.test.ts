@@ -1,0 +1,395 @@
+import { afterAll, expect, test } from "bun:test";
+import { plugin } from "bun";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { compile, compileModule } from "svelte/compiler";
+import { render } from "svelte/server";
+import { CATALOG_ID } from "../src/ruling/v2/catalog";
+import { loadPacket } from "../src/ruling/v2/load";
+import type { ItemV2, PacketV2 } from "../src/ruling/v2/types";
+import { installHappyDom } from "./helpers/happy-dom";
+import { compileClientCardTree } from "./helpers/svelte-client";
+
+plugin({
+  name: "svelte-v2-render",
+  setup(build) {
+    build.onLoad({ filter: /\.svelte$/ }, ({ path }) => {
+      const source = readFileSync(path, "utf8");
+      const { js } = compile(source, { filename: path, generate: "server" });
+      return { contents: js.code, loader: "js" };
+    });
+    build.onLoad({ filter: /\.svelte\.ts$/ }, ({ path }) => {
+      const source = readFileSync(path, "utf8");
+      const transpiled = new Bun.Transpiler({ loader: "ts" }).transformSync(source);
+      const { js } = compileModule(transpiled, {
+        filename: path.replace(/\.ts$/, ".js"),
+        generate: "client",
+      });
+      return { contents: js.code, loader: "js" };
+    });
+  },
+});
+
+const clientOut = join(import.meta.dir, ".v2-render-client");
+
+afterAll(() => {
+  try {
+    rmSync(clientOut, { recursive: true, force: true });
+  } catch {
+    // Client output is written only by the mount tests.
+  }
+});
+
+function ideaPacket(): PacketV2 {
+  return {
+    schema: "doquet/2",
+    epistemic_mode: "triage",
+    catalog: CATALOG_ID,
+    a2ui_version: "1.0",
+    items: [
+      {
+        item_id: "idea-1",
+        inputs_sha256: "a".repeat(64),
+        facets: { date: "2026-06-14" },
+        ruling: {
+          kind: "choice",
+          choices: [
+            { value: "promote_to_spec", label: "Write a spec", key: "y" },
+            { value: "defer", label: "Park it", key: "h" },
+          ],
+        },
+        data: {
+          item: { title: "Cache the ruling queue", body: "Keep the last packet in memory." },
+          agent: { suggested: "promote_to_spec", reason: "The queue reloads on every visit." },
+        },
+        card: [
+          {
+            id: "root",
+            component: "Card",
+            title: { "@path": "/item/title" },
+            children: ["body", "sugg"],
+          },
+          { id: "body", component: "Text", text: { "@path": "/item/body" } },
+          { id: "sugg", component: "Reveal", when: { "@call": "isRuled" }, child: "suggText" },
+          {
+            id: "suggText",
+            component: "Suggestion",
+            value: { "@path": "/agent/suggested" },
+            text: { "@path": "/agent/reason" },
+          },
+        ],
+      },
+    ],
+  };
+}
+
+function loadItem(packet: PacketV2): ItemV2 {
+  const result = loadPacket(packet);
+  expect(result.ok).toBe(true);
+  if (!result.ok) throw new Error("packet failed to load");
+  const item = result.packet.items[0];
+  if (item === undefined) throw new Error("packet has no items");
+  return item;
+}
+
+function packetWithCard(card: ItemV2["card"], data: ItemV2["data"] = { item: {}, agent: {} }): PacketV2 {
+  const base = ideaPacket();
+  const item = base.items[0]!;
+  return { ...base, items: [{ ...item, data, card }] };
+}
+
+async function loadSurfaceApi() {
+  return import("../src/ruling/v2/surface");
+}
+
+async function loadA2uiCard() {
+  const mod = await import("../src/ruling/v2/components/A2uiCard.svelte");
+  return mod.default;
+}
+
+test("createItemSurface starts unruled and setRuling writes /ruling", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const item = loadItem(ideaPacket());
+  const actions: Array<{ name: string }> = [];
+  const surface = createItemSurface(item, {
+    mode: "triage",
+    onAction: (action) => {
+      actions.push(action);
+    },
+  });
+  expect(surface.surfaceId).toBe("idea-1");
+  expect(surface.model.get("/item/title")).toBe("Cache the ruling queue");
+  expect(surface.model.get("/agent/suggested")).toBe("promote_to_spec");
+  expect(surface.model.get("/mode")).toBe("triage");
+  expect(surface.model.get("/facets")).toEqual({ date: "2026-06-14" });
+  expect(surface.model.get("/ruling")).toEqual({ status: "unruled", value: null });
+  expect(surface.components.get("root")?.component).toBe("Card");
+  surface.setRuling({ status: "ruled", value: "promote_to_spec" });
+  expect(surface.model.get("/ruling")).toEqual({ status: "ruled", value: "promote_to_spec" });
+  expect(actions).toEqual([]);
+});
+
+test("(a) the idea card renders title and body, and not the suggestion, while unruled", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const A2uiCard = await loadA2uiCard();
+  const item = loadItem(ideaPacket());
+  const reveal = item.card.find((node) => node.id === "sugg");
+  expect(reveal?.when).toEqual({
+    "@call": "isRuled",
+    args: { ruling: { "@path": "/ruling" } },
+  });
+  const surface = createItemSurface(item, { mode: "triage", onAction: () => {} });
+  const { body } = render(A2uiCard, { props: { surface } });
+  expect(body).toContain("Cache the ruling queue");
+  expect(body).toContain("Keep the last packet in memory.");
+  expect(body).not.toContain("The queue reloads on every visit.");
+  expect(body).not.toContain("Matches the agent");
+});
+
+test("(c) OpenLink emits only safe hrefs; a bound unsafe url renders as plain text", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const A2uiCard = await loadA2uiCard();
+
+  const safeItem = loadItem(
+    packetWithCard(
+      [
+        { id: "root", component: "Card", children: ["https", "http", "rel"] },
+        {
+          id: "https",
+          component: "OpenLink",
+          url: "https://ok.example/docs",
+          label: "HTTPS docs",
+        },
+        { id: "http", component: "OpenLink", url: "http://ok.example/docs", label: "HTTP docs" },
+        { id: "rel", component: "OpenLink", url: "/relative/path", label: "Relative docs" },
+      ],
+      { item: {}, agent: {} },
+    ),
+  );
+  const safeHtml = render(A2uiCard, {
+    props: { surface: createItemSurface(safeItem, { mode: "triage", onAction: () => {} }) },
+  }).body;
+  expect(safeHtml).toContain('href="https://ok.example/docs"');
+  expect(safeHtml).toContain('href="http://ok.example/docs"');
+  expect(safeHtml).toContain('href="/relative/path"');
+  expect(safeHtml).toContain('rel="noopener noreferrer"');
+  expect(safeHtml).toContain('target="_blank"');
+  expect(safeHtml).not.toMatch(/href\s*=\s*["']javascript:/i);
+
+  const unsafeItem = loadItem(
+    packetWithCard(
+      [
+        { id: "root", component: "Card", children: ["link"] },
+        {
+          id: "link",
+          component: "OpenLink",
+          url: { "@path": "/item/url" },
+          label: "Dangerous",
+        },
+      ],
+      { item: { url: "javascript:alert(1)" }, agent: {} },
+    ),
+  );
+  const unsafeHtml = render(A2uiCard, {
+    props: { surface: createItemSurface(unsafeItem, { mode: "triage", onAction: () => {} }) },
+  }).body;
+  expect(unsafeHtml).toContain("Dangerous");
+  expect(unsafeHtml).not.toContain("<a ");
+  expect(unsafeHtml).not.toMatch(/href\s*=/i);
+  expect(unsafeHtml).not.toMatch(/javascript:/i);
+});
+
+test("(e) Markdown given <script> renders it as text", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const A2uiCard = await loadA2uiCard();
+  const item = loadItem(
+    packetWithCard(
+      [
+        { id: "root", component: "Card", children: ["md"] },
+        { id: "md", component: "Markdown", text: "<script>alert(1)</script>" },
+      ],
+      { item: {}, agent: {} },
+    ),
+  );
+  const { body } = render(A2uiCard, {
+    props: { surface: createItemSurface(item, { mode: "triage", onAction: () => {} }) },
+  });
+  expect(body).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+  expect(body).not.toContain("<script>alert(1)</script>");
+});
+
+test("Markdown supports the escaped subset and drops unsafe links", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const A2uiCard = await loadA2uiCard();
+  const item = loadItem(
+    packetWithCard(
+      [
+        { id: "root", component: "Card", children: ["md"] },
+        {
+          id: "md",
+          component: "Markdown",
+          text: "Hello **bold** and *italic* and `code`.\n\n- one\n- two\n\n[ok](https://ok.example) [bad](javascript:alert(1))",
+        },
+      ],
+      { item: {}, agent: {} },
+    ),
+  );
+  const { body } = render(A2uiCard, {
+    props: { surface: createItemSurface(item, { mode: "triage", onAction: () => {} }) },
+  });
+  expect(body).toContain("<strong>bold</strong>");
+  expect(body).toContain("<em>italic</em>");
+  expect(body).toContain("<code>code</code>");
+  expect(body).toContain("<li>one</li>");
+  expect(body).toContain('href="https://ok.example"');
+  expect(body).toContain("bad");
+  expect(body).not.toMatch(/href\s*=\s*["']javascript:/i);
+});
+
+test("unknown component at render time renders nothing and does not throw", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const A2uiCard = await loadA2uiCard();
+  const item = loadItem(ideaPacket());
+  const mutated: ItemV2 = {
+    ...item,
+    card: [
+      { id: "root", component: "Card", title: "Has unknown", children: ["ghost"] },
+      { id: "ghost", component: "NotARealComponent", text: "should not appear" },
+    ],
+  };
+  const surface = createItemSurface(mutated, { mode: "triage", onAction: () => {} });
+  const { body } = render(A2uiCard, { props: { surface } });
+  expect(body).toContain("Has unknown");
+  expect(body).not.toContain("should not appear");
+});
+
+test("Suggestion shows Differs from the agent when ruled value disagrees", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const A2uiCard = await loadA2uiCard();
+  const item = loadItem(ideaPacket());
+  const surface = createItemSurface(item, { mode: "triage", onAction: () => {} });
+  surface.setRuling({ status: "ruled", value: "defer" });
+  const { body } = render(A2uiCard, { props: { surface } });
+  expect(body).toContain("The queue reloads on every visit.");
+  expect(body).toContain("Differs from the agent");
+  expect(body).not.toContain("Matches the agent");
+});
+
+test("Diff reuses word-diff.ts and Image reuses ImageViewer.svelte", () => {
+  const diffSrc = readFileSync(
+    join(import.meta.dir, "../src/ruling/v2/components/Diff.svelte"),
+    "utf8",
+  );
+  const imageSrc = readFileSync(
+    join(import.meta.dir, "../src/ruling/v2/components/Image.svelte"),
+    "utf8",
+  );
+  expect(diffSrc).toContain("word-diff");
+  expect(diffSrc).toContain("computeWordDiff");
+  expect(imageSrc).toContain("ImageViewer.svelte");
+});
+
+test("registerComponent is exported for answer surfaces", async () => {
+  const registry = await import("../src/ruling/v2/components/registry");
+  expect(typeof registry.registerComponent).toBe("function");
+});
+
+test("(b) setRuling reveals the suggestion and Matches the agent without remounting", async () => {
+  installHappyDom();
+  mkdirSync(clientOut, { recursive: true });
+  const cardUrl = compileClientCardTree(clientOut);
+  const { createItemSurface } = await loadSurfaceApi();
+  const { default: A2uiCard } = (await import(cardUrl)) as { default: unknown };
+  const { mount, unmount, flushSync } = (await import(
+    pathToFileURL(join(import.meta.dir, "../node_modules/svelte/src/index-client.js")).href
+  )) as {
+    mount: (component: unknown, options: { target: Element; props: Record<string, unknown> }) => unknown;
+    unmount: (instance: unknown) => void;
+    flushSync: (fn?: () => void) => void;
+  };
+
+  const item = loadItem(ideaPacket());
+  const surface = createItemSurface(item, { mode: "triage", onAction: () => {} });
+  const target = document.createElement("div");
+  document.body.appendChild(target);
+  const instance = mount(A2uiCard, { target, props: { surface } });
+  flushSync();
+
+  expect(target.textContent).toContain("Cache the ruling queue");
+  expect(target.textContent).toContain("Keep the last packet in memory.");
+  expect(target.textContent).not.toContain("The queue reloads on every visit.");
+  expect(target.textContent).not.toContain("Matches the agent");
+
+  surface.setRuling({ status: "ruled", value: "promote_to_spec" });
+  flushSync();
+
+  expect(target.textContent).toContain("The queue reloads on every visit.");
+  expect(target.textContent).toContain("Matches the agent");
+
+  unmount(instance);
+  target.remove();
+});
+
+test("(d) Copy calls navigator.clipboard.writeText and emits no ruling action", async () => {
+  installHappyDom();
+  mkdirSync(clientOut, { recursive: true });
+  const cardUrl = compileClientCardTree(clientOut);
+  const { createItemSurface } = await loadSurfaceApi();
+  const { default: A2uiCard } = (await import(cardUrl)) as { default: unknown };
+  const { mount, unmount, flushSync } = (await import(
+    pathToFileURL(join(import.meta.dir, "../node_modules/svelte/src/index-client.js")).href
+  )) as {
+    mount: (component: unknown, options: { target: Element; props: Record<string, unknown> }) => unknown;
+    unmount: (instance: unknown) => void;
+    flushSync: (fn?: () => void) => void;
+  };
+
+  const writes: string[] = [];
+  const clipboard = navigator.clipboard;
+  const original = clipboard.writeText.bind(clipboard);
+  clipboard.writeText = async (text: string) => {
+    writes.push(text);
+    return original(text);
+  };
+
+  const actions: Array<{ name: string }> = [];
+  const item = loadItem(
+    packetWithCard(
+      [
+        { id: "root", component: "Card", children: ["copy"] },
+        {
+          id: "copy",
+          component: "Copy",
+          text: "copied-token",
+          label: "Copy token",
+          action: { event: { name: "copy" } },
+        },
+      ],
+      { item: {}, agent: {} },
+    ),
+  );
+  const surface = createItemSurface(item, {
+    mode: "triage",
+    onAction: (action) => {
+      actions.push(action);
+    },
+  });
+  const target = document.createElement("div");
+  document.body.appendChild(target);
+  const instance = mount(A2uiCard, { target, props: { surface } });
+  flushSync();
+
+  const button = target.querySelector("button");
+  expect(button).not.toBeNull();
+  expect(button?.textContent).toContain("Copy token");
+  button?.click();
+  await Promise.resolve();
+  await Promise.resolve();
+
+  expect(writes).toEqual(["copied-token"]);
+  expect(actions.every((action) => action.name !== "rule")).toBe(true);
+
+  unmount(instance);
+  target.remove();
+});
