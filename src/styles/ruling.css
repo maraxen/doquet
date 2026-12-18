@@ -74,6 +74,19 @@ main:has(.wb-root) {
   font-size: var(--text-m);
 }
 
+.wb-reveal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--text);
+  border-color: var(--rule-strong);
+  font-size: var(--text-s, var(--text-m));
+}
+
+.wb-reveal[data-suggestion-agreement="agree"] {
+  border-color: var(--ok);
+}
+
 .wb-banner.bad {
   border-color: var(--bad);
   color: var(--bad);

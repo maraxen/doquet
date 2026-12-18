@@ -44,6 +44,7 @@
     isBatchEligible,
   } from "../triage-filter";
   import { choicesFor, chosenLabel, chosenValue, type Choice } from "../choices";
+  import { isRevealed, suggestionAgreement, suggestionLabel, visibleSuggestion } from "../reveal";
   import { primaryOf, ruleIfSelected, sourceLine } from "../verdicts";
   import { dialogClosesOn } from "../dialog-focus";
   import type {
@@ -145,6 +146,9 @@
       : "",
   );
   let localSkipped = $state<Set<string>>(new Set());
+  // The item ruled most recently. Its held-back suggestion is shown in a note, because the page
+  // moves on to the next item right after a ruling.
+  let lastRuledId = $state<string | null>(null);
   let batchSelected = $state<Set<string>>(new Set());
   let lastCheckedId = $state<string | null>(null);
 
@@ -261,6 +265,45 @@
   );
 
   const selectedMeta = $derived(selectedItem ? getTriageMeta(selectedItem) : undefined);
+
+  function statusOf(item: TriageRulingItem): AnswerStatus {
+    return getTriageAnswerStatus(item, answers, localSkipped);
+  }
+
+  /** A suggestion that is on show for an item right now, and how it compares to the owner's choice. */
+  function suggestionView(item: TriageRulingItem): {
+    text: string;
+    label: string | null;
+    revealed: boolean;
+    agreement: "agree" | "differ" | "unknown";
+  } | null {
+    const meta = getTriageMeta(item);
+    const status = statusOf(item);
+    const text = visibleSuggestion(meta, status);
+    if (text === undefined) return null;
+    const entry = answers[getTriageItemId(item)];
+    return {
+      text,
+      label: suggestionLabel(text),
+      revealed: isRevealed(meta, status),
+      agreement: suggestionAgreement(text, chosenValue(entry), chosenLabel(item.answer, entry)),
+    };
+  }
+
+  const justRuled = $derived.by(() => {
+    if (lastRuledId === null) return null;
+    const item = displayOrder.find((it) => getTriageItemId(it) === lastRuledId);
+    if (!item) return null;
+    const view = suggestionView(item);
+    return view && view.revealed ? { item, view } : null;
+  });
+
+  const selectedSuggestion = $derived(selectedItem ? suggestionView(selectedItem) : null);
+  // The Details drawer carries the suggestion only when it is not held back; a held-back one gets
+  // its own note once the item is ruled.
+  const drawerSuggestion = $derived(
+    selectedSuggestion && !selectedSuggestion.revealed ? selectedSuggestion.text : undefined,
+  );
 
   const allWaivers = $derived.by<WaiverPreview[]>(() => {
     const out: WaiverPreview[] = [];
@@ -541,6 +584,7 @@
       const nextSkipped = new Set(localSkipped);
       nextSkipped.delete(cid);
       localSkipped = nextSkipped;
+      lastRuledId = cid;
       const nextBatch = new Set(batchSelected);
       nextBatch.delete(cid);
       batchSelected = nextBatch;
@@ -971,6 +1015,21 @@
   {#if editorHint}
     <div class="wb-banner" role="status">{editorHint}</div>
   {/if}
+  {#if justRuled}
+    {@const jtext = justRuled.item.show.text ?? ""}
+    <div class="wb-banner wb-reveal" data-suggestion-agreement={justRuled.view.agreement} role="status">
+      <div><strong>Just ruled:</strong> {jtext.slice(0, 90)}{jtext.length > 90 ? "…" : ""}</div>
+      <div>
+        <strong>Suggested:</strong> {justRuled.view.text}
+        {#if justRuled.view.agreement !== "unknown"}
+          <span class={`wb-chip ${justRuled.view.agreement === "agree" ? "ok" : "warn"}`}>
+            {justRuled.view.agreement === "agree" ? "same as your ruling" : "differs from your ruling"}
+          </span>
+        {/if}
+      </div>
+      <button type="button" class="wb-btn-sm" onclick={() => (lastRuledId = null)}>Dismiss</button>
+    </div>
+  {/if}
 
   {#if batchSelected.size > 0}
     <section class="wb-batch-bar" aria-label="Safe batch actions">
@@ -1040,6 +1099,7 @@
     {@const deck = getTriageDeck(item)}
     {@const surface = getTriageSurface(item)}
     {@const chosenRaw = choicesFor(item.answer).length > 0 ? chosenValue(answers[id]) : null}
+    {@const rowSuggestion = suggestionView(item)}
     {#if ctx.current}
       <div class="wb-queue-source">{sourceLine(item.adapter, id, meta?.source)}</div>
     {/if}
@@ -1051,6 +1111,14 @@
       {/if}
       {#if chosenRaw !== null}
         <span class="wb-chip ok" data-chosen={chosenRaw}>{chosenLabel(item.answer, answers[id])}</span>
+      {/if}
+      {#if rowSuggestion?.revealed}
+        <span
+          class={`wb-chip ${rowSuggestion.agreement === "agree" ? "ok" : rowSuggestion.agreement === "differ" ? "warn" : ""}`.trim()}
+          data-suggestion-agreement={rowSuggestion.agreement}
+        >
+          Suggested: {rowSuggestion.label ?? "see note"}{rowSuggestion.agreement === "agree" ? " (same)" : rowSuggestion.agreement === "differ" ? " (differs)" : ""}
+        </span>
       {/if}
       {#if meta?.tag}<span class="wb-chip accent">{meta.tag}</span>{/if}
       {#if meta?.severity}
@@ -1166,7 +1234,17 @@
           targetWidthPx={selectedItem.show.target_width_px}
         />
 
-        {#if selectedMeta && (selectedMeta.quote || selectedMeta.reason || selectedMeta.suggestion || selectedMeta.detector_rules?.length || selectedMeta.pattern_cluster)}
+        {#if selectedSuggestion?.revealed}
+          <div class="wb-reveal" data-suggestion-agreement={selectedSuggestion.agreement} role="status">
+            <strong>Suggested:</strong> {selectedSuggestion.text}
+            {#if selectedSuggestion.agreement !== "unknown"}
+              <span class={`wb-chip ${selectedSuggestion.agreement === "agree" ? "ok" : "warn"}`}>
+                {selectedSuggestion.agreement === "agree" ? "same as your ruling" : "differs from your ruling"}
+              </span>
+            {/if}
+          </div>
+        {/if}
+        {#if selectedMeta && (selectedMeta.quote || selectedMeta.reason || drawerSuggestion || selectedMeta.detector_rules?.length || selectedMeta.pattern_cluster)}
           <details class="wb-meta-details">
             <summary>Details</summary>
             <div class="wb-triage-drawer" aria-label="Diagnostic triage context">
@@ -1176,8 +1254,8 @@
             {#if selectedMeta.reason}
               <div><strong>Reason:</strong> {selectedMeta.reason}</div>
             {/if}
-            {#if selectedMeta.suggestion}
-              <div><strong>Suggestion:</strong> {selectedMeta.suggestion}</div>
+            {#if drawerSuggestion}
+              <div><strong>Suggestion:</strong> {drawerSuggestion}</div>
             {/if}
             {#if selectedMeta.detector_rules?.length}
               <div><strong>Detector rules:</strong> <code>{selectedMeta.detector_rules.join(", ")}</code></div>
