@@ -21,8 +21,13 @@ function existingPath(abs: string): string | undefined {
 function rewriteSpecifier(fromFile: string, specifier: string, outRoot: string): string {
   if (!specifier.startsWith(".")) return specifier;
   const abs = resolve(dirname(fromFile), specifier);
-  if (specifier.endsWith(".svelte") || abs.endsWith(".svelte")) {
-    const compiled = join(outRoot, relative(REPO_ROOT, abs) + ".js");
+  const svelteAbs = specifier.endsWith(".svelte") || abs.endsWith(".svelte")
+    ? abs
+    : specifier.endsWith(".svelte.ts") || abs.endsWith(".svelte.ts")
+      ? abs.replace(/\.ts$/, "")
+      : undefined;
+  if (svelteAbs !== undefined) {
+    const compiled = join(outRoot, relative(REPO_ROOT, svelteAbs) + ".js");
     const fromOut = join(outRoot, relative(REPO_ROOT, fromFile) + ".js");
     let rel = relative(dirname(fromOut), compiled);
     if (!rel.startsWith(".")) rel = "./" + rel;
@@ -56,9 +61,17 @@ function compileSvelteModule(absPath: string, outRoot: string): void {
     filename: absPath.replace(/\.ts$/, ".js"),
     generate: "client",
   });
-  const outPath = join(outRoot, relative(REPO_ROOT, absPath) + ".js");
+  const outPath = join(outRoot, relative(REPO_ROOT, absPath.replace(/\.ts$/, "")) + ".js");
   mkdirSync(dirname(outPath), { recursive: true });
   writeFileSync(outPath, rewriteImports(js.code, absPath, outRoot));
+}
+
+function compileTsModule(absPath: string, outRoot: string): void {
+  const source = readFileSync(absPath, "utf8");
+  const transpiled = new Bun.Transpiler({ loader: "ts" }).transformSync(source);
+  const outPath = join(outRoot, relative(REPO_ROOT, absPath) + ".js");
+  mkdirSync(dirname(outPath), { recursive: true });
+  writeFileSync(outPath, rewriteImports(transpiled, absPath, outRoot));
 }
 
 const CLIENT_SVELTE_FILES = [
@@ -82,7 +95,17 @@ const CLIENT_SVELTE_FILES = [
   "src/ruling/v2/components/Reveal.svelte",
   "src/ruling/v2/components/OpenLink.svelte",
   "src/ruling/v2/components/Copy.svelte",
+  "src/ruling/v2/components/Choices.svelte",
+  "src/ruling/v2/components/TagVerdicts.svelte",
+  "src/ruling/v2/components/ProseRewrite.svelte",
+  "src/ruling/v2/components/ConflictSides.svelte",
+  "src/ruling/v2/components/Candidates.svelte",
+  "src/ruling/v2/components/CommandPreview.svelte",
+  "src/ruling/v2/components/Waivers.svelte",
   "src/ruling/components/ImageViewer.svelte",
+  "src/ruling/components/VerdictGroup.svelte",
+  "src/ruling/components/ProseDiffEditor.svelte",
+  "src/ruling/components/WaiversPreview.svelte",
 ];
 
 /**
@@ -92,8 +115,15 @@ const CLIENT_SVELTE_FILES = [
 export function compileClientCardTree(outRoot: string): string {
   mkdirSync(outRoot, { recursive: true });
   compileSvelteModule(join(REPO_ROOT, "src/ruling/v2/a2ui/data-model.svelte.ts"), outRoot);
+  compileSvelteModule(join(REPO_ROOT, "src/ruling/v2/answer-draft.svelte.ts"), outRoot);
   for (const rel of CLIENT_SVELTE_FILES) {
     compileSvelteFile(join(REPO_ROOT, rel), outRoot);
   }
+  compileTsModule(join(REPO_ROOT, "src/ruling/v2/components/answers.ts"), outRoot);
   return pathToFileURL(join(outRoot, "src/ruling/v2/components/A2uiCard.svelte.js")).href;
+}
+
+/** File URL of the client-compiled `answers.ts` module. */
+export function compileClientAnswers(outRoot: string): string {
+  return pathToFileURL(join(outRoot, "src/ruling/v2/components/answers.ts.js")).href;
 }

@@ -1,0 +1,123 @@
+<script lang="ts">
+  import {
+    NOTE_REQUIRED_MESSAGE,
+    answerRewrite,
+    answerValue,
+    dispatchNote,
+    noteBlocksDispatch,
+    noteRequirementOf,
+  } from "../answer";
+  import { draftOf } from "../answer-draft.svelte";
+  import type { ItemSurface } from "../surface";
+
+  interface Props {
+    surface: ItemSurface;
+    id: string;
+  }
+
+  let { surface, id }: Props = $props();
+
+  const spec = $derived(surface.ruling);
+  const draft = $derived(draftOf(surface));
+  const noteReq = $derived(noteRequirementOf(spec));
+  const tags = $derived(spec.kind === "tags" ? spec.tags : []);
+  const severities = $derived(
+    spec.kind === "tags" ? spec.severities : ["clear", "mild"],
+  );
+  const canSave = $derived(draft.fine || Object.keys(draft.tags).length > 0);
+
+  function toggleFine(): void {
+    draft.fine = !draft.fine;
+    if (draft.fine) draft.tags = {};
+  }
+
+  function setTagSeverity(tag: string, sev: string): void {
+    draft.fine = false;
+    if (draft.tags[tag] === sev) {
+      const next = { ...draft.tags };
+      delete next[tag];
+      draft.tags = next;
+    } else {
+      draft.tags = { ...draft.tags, [tag]: sev };
+    }
+  }
+
+  function save(): void {
+    if (spec.kind !== "tags") return;
+    if (!canSave) return;
+    if (noteBlocksDispatch(spec, draft.note)) {
+      draft.noteError = NOTE_REQUIRED_MESSAGE;
+      return;
+    }
+    draft.noteError = "";
+    const input = {
+      kind: "tags" as const,
+      tags: draft.tags,
+      fine: draft.fine,
+      rewrite: draft.rewrite,
+    };
+    surface.dispatch(id, {
+      name: "rule",
+      context: {
+        value: answerValue(spec, input),
+        note: dispatchNote(draft.note),
+        rewrite: answerRewrite(spec, input),
+      },
+    });
+  }
+</script>
+
+{#if spec.kind === "tags"}
+  <div class="a2ui-tag-verdicts wb-controls">
+    <div class="wb-action-row">
+      <button
+        type="button"
+        class="wb-btn"
+        aria-pressed={draft.fine}
+        data-fine=""
+        onclick={toggleFine}
+      >
+        Fine (no defect) [f]
+      </button>
+    </div>
+    <div class="wb-dim-list" role="group" aria-label="Rubric tags">
+      {#each tags as tag, idx (tag)}
+        {@const curVal = draft.tags[tag]}
+        <div class="wb-dim-row">
+          <span class="wb-dim-name">{idx + 1}. {tag}</span>
+          <div class="wb-seg-group">
+            {#each severities as sev (sev)}
+              <button
+                type="button"
+                class="wb-seg-btn"
+                aria-pressed={curVal === sev}
+                onclick={() => setTagSeverity(tag, sev)}
+              >
+                {sev}
+              </button>
+            {/each}
+          </div>
+        </div>
+      {/each}
+    </div>
+    {#if noteReq !== "none"}
+      <label class="wb-pane-label" for={`${id}-note`}>
+        {noteReq === "required" ? "Note (required)" : "Note (optional)"}
+      </label>
+      <textarea
+        id={`${id}-note`}
+        class="wb-textarea"
+        rows="2"
+        bind:value={draft.note}
+      ></textarea>
+    {/if}
+    {#if draft.noteError}
+      <p class="a2ui-note-error" role="alert">{draft.noteError}</p>
+    {/if}
+    <div class="wb-action-row">
+      <button type="button" class="wb-btn primary" disabled={!canSave} onclick={save}>
+        Save
+      </button>
+    </div>
+  </div>
+{/if}
