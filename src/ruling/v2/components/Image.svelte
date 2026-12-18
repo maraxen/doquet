@@ -1,5 +1,5 @@
 <script lang="ts">
-  import ImageViewer from "../../components/ImageViewer.svelte";
+  import { isSafeUrl } from "../load";
 
   interface Props {
     src?: unknown;
@@ -10,10 +10,15 @@
 
   const srcText = $derived(typeof src === "string" ? src : "");
   const altText = $derived(typeof alt === "string" ? alt : "Visual subject under review");
-  const isSvg = $derived.by(() => {
-    const trimmed = srcText.trim();
-    return trimmed.startsWith("<svg") || trimmed.startsWith("data:image/svg");
+  const showImg = $derived.by(() => {
+    if (typeof src !== "string") return false;
+    if (isSafeUrl(srcText)) return true;
+    return srcText.trim().toLowerCase().startsWith("data:image/");
   });
 </script>
 
-<ImageViewer imageSvg={isSvg ? srcText : null} imagePng={isSvg ? null : srcText || null} alt={altText} />
+{#if showImg}
+  <img src={srcText} alt={altText} />
+{:else}
+  {altText}
+{/if}

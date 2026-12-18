@@ -276,24 +276,125 @@ test("Suggestion shows Differs from the agent when ruled value disagrees", async
   expect(body).not.toContain("Matches the agent");
 });
 
-test("Diff reuses word-diff.ts and Image reuses ImageViewer.svelte", () => {
+test("Diff reuses word-diff.ts", () => {
   const diffSrc = readFileSync(
     join(import.meta.dir, "../src/ruling/v2/components/Diff.svelte"),
     "utf8",
   );
-  const imageSrc = readFileSync(
-    join(import.meta.dir, "../src/ruling/v2/components/Image.svelte"),
-    "utf8",
-  );
   expect(diffSrc).toContain("word-diff");
   expect(diffSrc).toContain("computeWordDiff");
-  expect(imageSrc).toContain("ImageViewer.svelte");
 });
 
 test("registerComponent is exported for answer surfaces", async () => {
   const registry = await import("../src/ruling/v2/components/registry");
   expect(typeof registry.registerComponent).toBe("function");
 });
+
+test("Image renders img for https, relative and data:image src; unsafe src is alt only", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const A2uiCard = await loadA2uiCard();
+
+  async function renderImage(src: string, alt: string): Promise<string> {
+    const item = loadItem(
+      packetWithCard(
+        [
+          { id: "root", component: "Card", children: ["img"] },
+          { id: "img", component: "Image", src, alt },
+        ],
+        { item: {}, agent: {} },
+      ),
+    );
+    return render(A2uiCard, {
+      props: { surface: createItemSurface(item, { mode: "triage", onAction: () => {} }) },
+    }).body;
+  }
+
+  const httpsSrc = "https://ok.example/pic.png";
+  const httpsHtml = await renderImage(httpsSrc, "HTTPS figure");
+  expect(httpsHtml).toContain("<img");
+  expect(httpsHtml).toContain(`src="${httpsSrc}"`);
+  expect(httpsHtml).toContain('alt="HTTPS figure"');
+
+  const relativeSrc = "/relative/pic.png";
+  const relativeHtml = await renderImage(relativeSrc, "Relative figure");
+  expect(relativeHtml).toContain("<img");
+  expect(relativeHtml).toContain(`src="${relativeSrc}"`);
+
+  const pngSrc = "data:image/png;base64,iVBORw0KGgo=";
+  const pngHtml = await renderImage(pngSrc, "PNG figure");
+  expect(pngHtml).toContain("<img");
+  expect(pngHtml).toContain(`src="${pngSrc}"`);
+
+  const svgSrc = "data:image/svg+xml;base64,PHN2Zy8+";
+  const svgHtml = await renderImage(svgSrc, "SVG figure");
+  expect(svgHtml).toContain("<img");
+  expect(svgHtml).toContain(`src="${svgSrc}"`);
+
+  const jsHtml = await renderImage("javascript:x", "JS figure");
+  expect(jsHtml).toContain("JS figure");
+  expect(jsHtml).not.toContain("<img");
+
+  const fileHtml = await renderImage("file:///x", "File figure");
+  expect(fileHtml).toContain("File figure");
+  expect(fileHtml).not.toContain("<img");
+});
+
+test("Markdown link label with a code span renders code inside the link and no NUL", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const A2uiCard = await loadA2uiCard();
+  const item = loadItem(
+    packetWithCard(
+      [
+        { id: "root", component: "Card", children: ["md"] },
+        { id: "md", component: "Markdown", text: "[`x`](https://a)" },
+      ],
+      { item: {}, agent: {} },
+    ),
+  );
+  const { body } = render(A2uiCard, {
+    props: { surface: createItemSurface(item, { mode: "triage", onAction: () => {} }) },
+  });
+  expect(body).toContain("<code>x</code>");
+  expect(body).toMatch(/<a[^>]*>[\s\S]*<code>x<\/code>[\s\S]*<\/a>/);
+  expect(body).not.toContain("\u0000");
+});
+
+test("Markdown strips literal NUL from input before processing", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const A2uiCard = await loadA2uiCard();
+  const item = loadItem(
+    packetWithCard(
+      [
+        { id: "root", component: "Card", children: ["md"] },
+        { id: "md", component: "Markdown", text: "hello\u0000world" },
+      ],
+      { item: {}, agent: {} },
+    ),
+  );
+  const { body } = render(A2uiCard, {
+    props: { surface: createItemSurface(item, { mode: "triage", onAction: () => {} }) },
+  });
+  expect(body).toContain("helloworld");
+  expect(body).not.toContain("\u0000");
+});
+
+test("hand-built cyclic surface renders without hanging", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const A2uiCard = await loadA2uiCard();
+  const base = ideaPacket().items[0]!;
+  const cyclic: ItemV2 = {
+    ...base,
+    item_id: "cycle-1",
+    card: [
+      { id: "root", component: "Card", title: "Cycle root", children: ["a"] },
+      { id: "a", component: "Card", title: "Cycle child", children: ["root"] },
+    ],
+  };
+  const surface = createItemSurface(cyclic, { mode: "triage", onAction: () => {} });
+  const { body } = render(A2uiCard, { props: { surface } });
+  expect(body).toContain("Cycle root");
+  expect(body).toContain("Cycle child");
+}, 3000);
 
 test("(b) setRuling reveals the suggestion and Matches the agent without remounting", async () => {
   installHappyDom();
@@ -384,12 +485,190 @@ test("(d) Copy calls navigator.clipboard.writeText and emits no ruling action", 
   expect(button).not.toBeNull();
   expect(button?.textContent).toContain("Copy token");
   button?.click();
-  await Promise.resolve();
-  await Promise.resolve();
+  await settle();
 
   expect(writes).toEqual(["copied-token"]);
-  expect(actions.every((action) => action.name !== "rule")).toBe(true);
+  expect(actions.filter((action) => action.name === "copy")).toHaveLength(1);
+  expect(actions.filter((action) => action.name === "rule")).toHaveLength(0);
 
+  unmount(instance);
+  target.remove();
+});
+
+async function mountCard(surface: unknown): Promise<{
+  target: HTMLElement;
+  instance: unknown;
+  unmount: (instance: unknown) => void;
+  flushSync: (fn?: () => void) => void;
+}> {
+  installHappyDom();
+  mkdirSync(clientOut, { recursive: true });
+  const cardUrl = compileClientCardTree(clientOut);
+  const { default: A2uiCard } = (await import(cardUrl)) as { default: unknown };
+  const { mount, unmount, flushSync } = (await import(
+    pathToFileURL(join(import.meta.dir, "../node_modules/svelte/src/index-client.js")).href
+  )) as {
+    mount: (component: unknown, options: { target: Element; props: Record<string, unknown> }) => unknown;
+    unmount: (instance: unknown) => void;
+    flushSync: (fn?: () => void) => void;
+  };
+  const target = document.createElement("div");
+  document.body.appendChild(target);
+  const instance = mount(A2uiCard, { target, props: { surface } });
+  flushSync();
+  return { target, instance, unmount, flushSync };
+}
+
+async function settle(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await Promise.resolve();
+}
+
+test("Copy with action rule dispatches no rule action", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const actions: Array<{ name: string }> = [];
+  const item = loadItem(
+    packetWithCard(
+      [
+        { id: "root", component: "Card", children: ["copy"] },
+        {
+          id: "copy",
+          component: "Copy",
+          text: "copied-token",
+          label: "Copy token",
+          action: { event: { name: "rule" } },
+        },
+      ],
+      { item: {}, agent: {} },
+    ),
+  );
+  const surface = createItemSurface(item, {
+    mode: "triage",
+    onAction: (action) => {
+      actions.push(action);
+    },
+  });
+  const { target, instance, unmount } = await mountCard(surface);
+  const button = target.querySelector("button");
+  expect(button).not.toBeNull();
+  button?.click();
+  await settle();
+  expect(actions.filter((action) => action.name === "rule")).toHaveLength(0);
+  unmount(instance);
+  target.remove();
+});
+
+test("OpenLink with action rule dispatches no rule action", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const actions: Array<{ name: string }> = [];
+  const item = loadItem(
+    packetWithCard(
+      [
+        { id: "root", component: "Card", children: ["link"] },
+        {
+          id: "link",
+          component: "OpenLink",
+          url: "https://ok.example/docs",
+          label: "Docs",
+          action: { event: { name: "rule" } },
+        },
+      ],
+      { item: {}, agent: {} },
+    ),
+  );
+  const surface = createItemSurface(item, {
+    mode: "triage",
+    onAction: (action) => {
+      actions.push(action);
+    },
+  });
+  const { target, instance, unmount } = await mountCard(surface);
+  const anchor = target.querySelector("a");
+  expect(anchor).not.toBeNull();
+  anchor?.click();
+  await settle();
+  expect(actions.filter((action) => action.name === "rule")).toHaveLength(0);
+  unmount(instance);
+  target.remove();
+});
+
+test("OpenLink with action open dispatches only open for a safe url", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const actions: Array<{ name: string; context: Record<string, unknown> }> = [];
+  const item = loadItem(
+    packetWithCard(
+      [
+        { id: "root", component: "Card", children: ["link"] },
+        {
+          id: "link",
+          component: "OpenLink",
+          url: "https://ok.example/docs",
+          label: "Docs",
+          action: { event: { name: "open" } },
+        },
+      ],
+      { item: {}, agent: {} },
+    ),
+  );
+  const surface = createItemSurface(item, {
+    mode: "triage",
+    onAction: (action) => {
+      actions.push(action);
+    },
+  });
+  const { target, instance, unmount } = await mountCard(surface);
+  const anchor = target.querySelector("a");
+  expect(anchor).not.toBeNull();
+  anchor?.click();
+  await settle();
+  expect(actions).toEqual([
+    {
+      name: "open",
+      sourceComponentId: "link",
+      context: { url: "https://ok.example/docs" },
+    },
+  ]);
+  unmount(instance);
+  target.remove();
+});
+
+test("Copy rejection shows Couldn't copy and dispatches nothing", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const actions: Array<{ name: string }> = [];
+  const item = loadItem(
+    packetWithCard(
+      [
+        { id: "root", component: "Card", children: ["copy"] },
+        {
+          id: "copy",
+          component: "Copy",
+          text: "copied-token",
+          label: "Copy token",
+          action: { event: { name: "copy" } },
+        },
+      ],
+      { item: {}, agent: {} },
+    ),
+  );
+  const surface = createItemSurface(item, {
+    mode: "triage",
+    onAction: (action) => {
+      actions.push(action);
+    },
+  });
+  const { target, instance, unmount } = await mountCard(surface);
+  const clipboard = navigator.clipboard;
+  clipboard.writeText = async () => {
+    throw new Error("denied");
+  };
+  const button = target.querySelector("button");
+  expect(button).not.toBeNull();
+  button?.click();
+  await settle();
+  expect(target.textContent).toContain("Couldn't copy");
+  expect(actions).toEqual([]);
   unmount(instance);
   target.remove();
 });

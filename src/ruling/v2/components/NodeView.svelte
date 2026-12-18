@@ -53,11 +53,14 @@
   interface Props {
     surface: ItemSurface;
     id: string;
+    ancestors?: string[];
   }
 
-  let { surface, id }: Props = $props();
+  let { surface, id, ancestors = [] }: Props = $props();
 
-  const node = $derived(surface.components.get(id));
+  const blocked = $derived(ancestors.includes(id) || ancestors.length > 64);
+  const childAncestors = $derived([...ancestors, id]);
+  const node = $derived(blocked ? undefined : surface.components.get(id));
 
   const resolved = $derived.by(() => {
     const current = node;
@@ -77,6 +80,6 @@
   });
 </script>
 
-{#if Comp}
-  <Comp {surface} {id} {...resolved} />
+{#if Comp && !blocked}
+  <Comp {surface} {id} ancestors={childAncestors} {...resolved} />
 {/if}
