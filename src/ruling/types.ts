@@ -205,9 +205,9 @@ export interface TriageMeta {
   quote?: string;
   reason?: string;
   suggestion?: string;
-  /** "after_ruling" keeps the suggestion out of the page until the item has an answer. Absent means "always". */
   /** The suggested answer value, in the same space as the item's answer choices. Preferred over parsing `suggestion`. */
   suggested_value?: string;
+  /** "after_ruling" keeps the suggestion out of the page until the item has an answer. Absent means "always". This is anti-anchoring, not secrecy: the value is still in the page's packet data. */
   suggestion_reveal?: "always" | "after_ruling";
   detector_rules?: string[];
   prediction?: Record<string, unknown>;
