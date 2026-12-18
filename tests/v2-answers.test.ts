@@ -109,6 +109,26 @@ function v1Rewrite(rewriteDraft: string): string | null {
   return rewriteDraft.trim() || null;
 }
 
+/** v1 TriageWorkbench.syncDraftFromItem seed for an unsaved tags/conflict item. */
+function v1SeededDraft(spec: {
+  default_verdicts?: Record<string, string>;
+  default_rewrite?: string | null;
+}): { tags: Record<string, string>; fine: boolean; rewrite: string } {
+  if (spec.default_verdicts && typeof spec.default_verdicts === "object") {
+    const dv = spec.default_verdicts;
+    return {
+      tags: { ...dv },
+      fine: Object.keys(dv).length === 0,
+      rewrite: typeof spec.default_rewrite === "string" ? spec.default_rewrite : "",
+    };
+  }
+  return {
+    tags: {},
+    fine: false,
+    rewrite: typeof spec.default_rewrite === "string" ? spec.default_rewrite : "",
+  };
+}
+
 /** v1 ack payloadFor: choice payload, trimmed note or null, optional quote. */
 function v1AckAnswer(
   spec: AckAnswerSpec,
@@ -189,7 +209,12 @@ function previewSpecFromV1(spec: PreviewAnswerSpec): PreviewRulingSpec {
   return { ...spec, kind: "preview" };
 }
 
-function v2Item(ruling: ItemV2["ruling"], card: ItemV2["card"], data: ItemV2["data"] = { item: {}, agent: {} }): ItemV2 {
+function v2Item(
+  ruling: ItemV2["ruling"],
+  card: ItemV2["card"],
+  data: ItemV2["data"] = { item: {}, agent: {} },
+  itemId = "answer-1",
+): ItemV2 {
   const packet: PacketV2 = {
     schema: "doquet/2",
     epistemic_mode: "triage",
@@ -197,7 +222,7 @@ function v2Item(ruling: ItemV2["ruling"], card: ItemV2["card"], data: ItemV2["da
     a2ui_version: "1.0",
     items: [
       {
-        item_id: "answer-1",
+        item_id: itemId,
         inputs_sha256: "a".repeat(64),
         ruling,
         data,
@@ -269,9 +294,17 @@ async function settle(): Promise<void> {
 }
 
 test("answerValue for a choice spec built from v1 binary equals the v1 binary payload", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
   const { answerValue } = await loadAnswerApi();
   const v1 = binaryFixture();
   const spec = choiceFromBinary(v1);
+  createItemSurface(
+    v2Item(spec, [
+      { id: "root", component: "Card", children: ["choices"] },
+      { id: "choices", component: "Choices" },
+    ]),
+    { mode: "blind", onAction: () => {} },
+  );
   for (const choice of choicesFor(v1)) {
     expect(answerValue(spec, { kind: "choice", value: choice.value })).toEqual(choice.payload);
   }
@@ -279,21 +312,37 @@ test("answerValue for a choice spec built from v1 binary equals the v1 binary pa
 });
 
 test("answerValue for a choice spec built from v1 classify equals the v1 classify payload", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
   const { answerValue } = await loadAnswerApi();
   const v1: ClassifyAnswerSpec = {
     kind: "classify",
     options: ["fixed", "false_positive", "accepted"],
   };
   const spec = choiceFromClassify(v1);
+  createItemSurface(
+    v2Item(spec, [
+      { id: "root", component: "Card", children: ["choices"] },
+      { id: "choices", component: "Choices" },
+    ]),
+    { mode: "blind", onAction: () => {} },
+  );
   for (const choice of choicesFor(v1)) {
     expect(answerValue(spec, { kind: "choice", value: choice.value })).toEqual(choice.payload);
   }
 });
 
 test("answerValue for tags with severity equals the v1 tags answer; rewrite stays separate", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
   const { answerValue, answerRewrite } = await loadAnswerApi();
   const v1 = tagsFixture();
   const spec = tagsSpecFromV1(v1);
+  createItemSurface(
+    v2Item(spec, [
+      { id: "root", component: "Card", children: ["tags"] },
+      { id: "tags", component: "TagVerdicts" },
+    ]),
+    { mode: "blind", onAction: () => {} },
+  );
   const tag = v1.tags[0]!;
   const severity = severityForKey("c", v1.severities);
   expect(severity).not.toBeNull();
@@ -311,9 +360,17 @@ test("answerValue for tags with severity equals the v1 tags answer; rewrite stay
 });
 
 test("answerValue for triage tags fixture matches v1 saveCurrentTags", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
   const { answerValue, answerRewrite } = await loadAnswerApi();
   const v1 = tagsTriageFixture();
   const spec = tagsSpecFromV1(v1);
+  createItemSurface(
+    v2Item(spec, [
+      { id: "root", component: "Card", children: ["tags"] },
+      { id: "tags", component: "TagVerdicts" },
+    ]),
+    { mode: "triage", onAction: () => {} },
+  );
   const tag = v1.tags[0]!;
   const severity = severityForKey("m", v1.severities);
   expect(severity).not.toBeNull();
@@ -328,9 +385,17 @@ test("answerValue for triage tags fixture matches v1 saveCurrentTags", async () 
 });
 
 test("answerValue for conflict equals the v1 conflict_choice tags answer", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
   const { answerValue, answerRewrite } = await loadAnswerApi();
   const v1 = conflictFixture();
   const spec = conflictSpecFromV1(v1);
+  createItemSurface(
+    v2Item(spec, [
+      { id: "root", component: "Card", children: ["conflict"] },
+      { id: "conflict", component: "ConflictSides" },
+    ]),
+    { mode: "triage", onAction: () => {} },
+  );
   const tag = (v1.tags ?? [])[0]!;
   const severity = severityForKey("c", v1.severities);
   expect(severity).not.toBeNull();
@@ -342,6 +407,7 @@ test("answerValue for conflict equals the v1 conflict_choice tags answer", async
 });
 
 test("answerValue for ack equals the v1 ack payload from choicesFor", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
   const { answerValue } = await loadAnswerApi();
   const v1: AckAnswerSpec = {
     kind: "ack",
@@ -350,6 +416,13 @@ test("answerValue for ack equals the v1 ack payload from choicesFor", async () =
     require_note: true,
   };
   const spec = ackSpecFromV1(v1, "required");
+  createItemSurface(
+    v2Item(spec, [
+      { id: "root", component: "Card", children: ["choices"] },
+      { id: "choices", component: "Choices" },
+    ]),
+    { mode: "triage", onAction: () => {} },
+  );
   const noteDraft = "Seen in review";
   const quoteDraft = "verbatim quote";
   const expected = v1AckAnswer(v1, "ack", noteDraft, quoteDraft);
@@ -365,6 +438,7 @@ test("answerValue for ack equals the v1 ack payload from choicesFor", async () =
 });
 
 test("answerValue for approve equals the v1 approve payload from choicesFor", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
   const { answerValue } = await loadAnswerApi();
   const v1: ApproveAnswerSpec = {
     kind: "approve",
@@ -372,6 +446,13 @@ test("answerValue for approve equals the v1 approve payload from choicesFor", as
     candidates: [{ figure_id: "fig_a", title: "Strip" }],
   };
   const spec = approveSpecFromV1(v1);
+  createItemSurface(
+    v2Item(spec, [
+      { id: "root", component: "Card", children: ["choices"] },
+      { id: "choices", component: "Choices" },
+    ]),
+    { mode: "triage", onAction: () => {} },
+  );
   const expected = v1ApproveAnswer(v1, "approve", "fig_a", "lock quote", "reviewed-v1", "cand-1");
   expect(
     answerValue(spec, {
@@ -386,8 +467,16 @@ test("answerValue for approve equals the v1 approve payload from choicesFor", as
 });
 
 test("preview records nothing", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
   const { answerValue, answerRewrite } = await loadAnswerApi();
   const spec = previewSpecFromV1({ kind: "preview", command: "mrx flow figure update s8 --file s8.svg" });
+  createItemSurface(
+    v2Item(spec, [
+      { id: "root", component: "Card", children: ["cmd"] },
+      { id: "cmd", component: "CommandPreview" },
+    ]),
+    { mode: "triage", onAction: () => {} },
+  );
   expect(answerValue(spec, { kind: "preview" })).toBeNull();
   expect(answerRewrite(spec, { kind: "preview" })).toBeNull();
 });
@@ -405,6 +494,14 @@ test("createItemSurface exposes the envelope ruling spec", async () => {
 });
 
 test("importing answers.ts does not register components", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  createItemSurface(
+    v2Item(choiceFromBinary(binaryFixture()), [
+      { id: "root", component: "Card", children: ["choices"] },
+      { id: "choices", component: "Choices" },
+    ]),
+    { mode: "blind", onAction: () => {} },
+  );
   const registry = await import("../src/ruling/v2/components/registry");
   await loadAnswersModule();
   expect(registry.getComponent("Choices")).toBeUndefined();
@@ -417,6 +514,14 @@ test("importing answers.ts does not register components", async () => {
 });
 
 test("registerAnswerSurfaces registers all seven answer names", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  createItemSurface(
+    v2Item(choiceFromBinary(binaryFixture()), [
+      { id: "root", component: "Card", children: ["choices"] },
+      { id: "choices", component: "Choices" },
+    ]),
+    { mode: "blind", onAction: () => {} },
+  );
   const { registerAnswerSurfaces } = await loadAnswersModule();
   const registry = await import("../src/ruling/v2/components/registry");
   registerAnswerSurfaces();
@@ -505,7 +610,15 @@ test("CommandPreview shows the command and preview dispatches nothing", async ()
   expect(actions.filter((action) => action.name === "rule")).toHaveLength(0);
 });
 
-test("TagVerdicts and ProseRewrite wrap the existing editors", () => {
+test("TagVerdicts and ProseRewrite wrap the existing editors", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  createItemSurface(
+    v2Item(tagsSpecFromV1(tagsFixture()), [
+      { id: "root", component: "Card", children: ["tags"] },
+      { id: "tags", component: "TagVerdicts" },
+    ]),
+    { mode: "blind", onAction: () => {} },
+  );
   const tagSrc = readFileSync(
     join(import.meta.dir, "../src/ruling/v2/components/TagVerdicts.svelte"),
     "utf8",
@@ -618,6 +731,13 @@ test("ack require_note refuses an empty note with an inline message and no dispa
     },
   });
   const { target, instance, unmount, flushSync } = await mountCard(surface);
+  const note = target.querySelector("textarea") as HTMLTextAreaElement | null;
+  expect(note).not.toBeNull();
+  if (note) {
+    note.value = "";
+    note.dispatchEvent(new window.Event("input", { bubbles: true }));
+    flushSync();
+  }
   const button = [...target.querySelectorAll("button")].find((entry) =>
     /ack/i.test(entry.textContent ?? ""),
   );
@@ -654,3 +774,208 @@ test("preview click records nothing", async () => {
   unmount(instance);
   target.remove();
 });
+
+test("tags default_verdicts {x:minor} saves without edits and deep-equals v1", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const spec: TagsRulingSpec = {
+    kind: "tags",
+    tags: ["x"],
+    severities: ["minor", "major"],
+    default_verdicts: { x: "minor" },
+  };
+  const seeded = v1SeededDraft(spec);
+  const item = v2Item(spec, [
+    { id: "root", component: "Card", children: ["tags"] },
+    { id: "tags", component: "TagVerdicts" },
+  ]);
+  const actions: Array<{ name: string; context: Record<string, unknown> }> = [];
+  const surface = createItemSurface(item, {
+    mode: "triage",
+    onAction: (action) => {
+      actions.push(action);
+    },
+  });
+  const { target, instance, unmount, flushSync } = await mountCard(surface);
+  const save = [...target.querySelectorAll("button")].find((entry) =>
+    /^Save$/.test((entry.textContent ?? "").trim()),
+  );
+  expect(save).toBeDefined();
+  expect(save?.disabled).toBe(false);
+  save?.click();
+  await settle();
+  flushSync();
+  const rules = actions.filter((action) => action.name === "rule");
+  expect(rules).toHaveLength(1);
+  expect(rules[0]?.context.value).toEqual(v1TagsAnswer(seeded.fine, seeded.tags));
+  unmount(instance);
+  target.remove();
+});
+
+test("tags default_verdicts {} starts as fine and saves {tags:{}}", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const spec: TagsRulingSpec = {
+    kind: "tags",
+    tags: ["x"],
+    severities: ["minor", "major"],
+    default_verdicts: {},
+  };
+  const seeded = v1SeededDraft(spec);
+  expect(seeded.fine).toBe(true);
+  const item = v2Item(spec, [
+    { id: "root", component: "Card", children: ["tags"] },
+    { id: "tags", component: "TagVerdicts" },
+  ]);
+  const actions: Array<{ name: string; context: Record<string, unknown> }> = [];
+  const surface = createItemSurface(item, {
+    mode: "triage",
+    onAction: (action) => {
+      actions.push(action);
+    },
+  });
+  const { target, instance, unmount, flushSync } = await mountCard(surface);
+  const fine = target.querySelector("[data-fine]") as HTMLButtonElement | null;
+  expect(fine).not.toBeNull();
+  expect(fine?.getAttribute("aria-pressed")).toBe("true");
+  const save = [...target.querySelectorAll("button")].find((entry) =>
+    /^Save$/.test((entry.textContent ?? "").trim()),
+  );
+  expect(save).toBeDefined();
+  expect(save?.disabled).toBe(false);
+  save?.click();
+  await settle();
+  flushSync();
+  const rules = actions.filter((action) => action.name === "rule");
+  expect(rules).toHaveLength(1);
+  expect(rules[0]?.context.value).toEqual(v1TagsAnswer(seeded.fine, seeded.tags));
+  expect(rules[0]?.context.value).toEqual({ tags: {} });
+  unmount(instance);
+  target.remove();
+});
+
+test("tags default_rewrite abc saved untouched gives rewrite abc", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const spec: TagsRulingSpec = {
+    kind: "tags",
+    tags: ["x"],
+    severities: ["minor", "major"],
+    default_verdicts: { x: "minor" },
+    default_rewrite: "abc",
+  };
+  const seeded = v1SeededDraft(spec);
+  const item = v2Item(
+    spec,
+    [
+      { id: "root", component: "Card", children: ["tags", "rewrite"] },
+      { id: "tags", component: "TagVerdicts" },
+      { id: "rewrite", component: "ProseRewrite" },
+    ],
+    { item: { text: "original" }, agent: {} },
+  );
+  const actions: Array<{ name: string; context: Record<string, unknown> }> = [];
+  const surface = createItemSurface(item, {
+    mode: "triage",
+    onAction: (action) => {
+      actions.push(action);
+    },
+  });
+  const { target, instance, unmount, flushSync } = await mountCard(surface);
+  const save = [...target.querySelectorAll("button")].find((entry) =>
+    /^Save$/.test((entry.textContent ?? "").trim()),
+  );
+  expect(save).toBeDefined();
+  save?.click();
+  await settle();
+  flushSync();
+  const rules = actions.filter((action) => action.name === "rule");
+  expect(rules).toHaveLength(1);
+  expect(rules[0]?.context.value).toEqual(v1TagsAnswer(seeded.fine, seeded.tags));
+  expect(rules[0]?.context.rewrite).toBe(v1Rewrite(seeded.rewrite));
+  expect(rules[0]?.context.rewrite).toBe("abc");
+  unmount(instance);
+  target.remove();
+});
+
+test("two surfaces with the same item_id do not share a note", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const spec = { ...choiceFromBinary(binaryFixture()), note: "optional" as const };
+  const item = v2Item(
+    spec,
+    [
+      { id: "root", component: "Card", children: ["choices"] },
+      { id: "choices", component: "Choices" },
+    ],
+    { item: {}, agent: {} },
+    "shared-item",
+  );
+  const firstActions: Array<{ name: string; context: Record<string, unknown> }> = [];
+  const secondActions: Array<{ name: string; context: Record<string, unknown> }> = [];
+  const first = createItemSurface(item, {
+    mode: "blind",
+    onAction: (action) => {
+      firstActions.push(action);
+    },
+  });
+  const second = createItemSurface(item, {
+    mode: "blind",
+    onAction: (action) => {
+      secondActions.push(action);
+    },
+  });
+  expect(first.surfaceId).toBe(second.surfaceId);
+  const mountedFirst = await mountCard(first);
+  const firstNote = mountedFirst.target.querySelector("textarea") as HTMLTextAreaElement | null;
+  expect(firstNote).not.toBeNull();
+  if (firstNote) {
+    firstNote.value = "only on the first surface";
+    firstNote.dispatchEvent(new window.Event("input", { bubbles: true }));
+    mountedFirst.flushSync();
+  }
+  mountedFirst.unmount(mountedFirst.instance);
+  mountedFirst.target.remove();
+
+  const mountedSecond = await mountCard(second);
+  const secondNote = mountedSecond.target.querySelector("textarea") as HTMLTextAreaElement | null;
+  expect(secondNote).not.toBeNull();
+  expect(secondNote?.value ?? "").toBe("");
+  const button = [...mountedSecond.target.querySelectorAll("button")].find((entry) =>
+    entry.textContent?.includes(choicesFor(binaryFixture())[0]!.label),
+  );
+  expect(button).toBeDefined();
+  button?.click();
+  await settle();
+  mountedSecond.flushSync();
+  const rules = secondActions.filter((action) => action.name === "rule");
+  expect(rules).toHaveLength(1);
+  expect(rules[0]?.context.note).toBeNull();
+  expect(firstActions.filter((action) => action.name === "rule")).toHaveLength(0);
+  mountedSecond.unmount(mountedSecond.instance);
+  mountedSecond.target.remove();
+});
+
+test("answerRewrite matches v1 when allow_rewrite is false with a default_rewrite", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const { answerRewrite } = await loadAnswerApi();
+  const spec: TagsRulingSpec = {
+    kind: "tags",
+    tags: ["x"],
+    severities: ["minor", "major"],
+    allow_rewrite: false,
+    default_verdicts: { x: "minor" },
+    default_rewrite: "abc",
+  };
+  const seeded = v1SeededDraft(spec);
+  createItemSurface(
+    v2Item(spec, [
+      { id: "root", component: "Card", children: ["tags"] },
+      { id: "tags", component: "TagVerdicts" },
+    ]),
+    { mode: "triage", onAction: () => {} },
+  );
+  expect(
+    answerRewrite(spec, { kind: "tags", tags: seeded.tags, fine: seeded.fine, rewrite: seeded.rewrite }),
+  ).toBe(v1Rewrite(seeded.rewrite));
+  expect(
+    answerRewrite(spec, { kind: "tags", tags: seeded.tags, fine: seeded.fine, rewrite: seeded.rewrite }),
+  ).toBe("abc");
+});
+

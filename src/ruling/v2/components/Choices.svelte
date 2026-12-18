@@ -10,7 +10,6 @@
     noteRequirementOf,
     primaryChoice,
   } from "../answer";
-  import { draftOf } from "../answer-draft.svelte";
   import type { ItemSurface } from "../surface";
 
   interface Props {
@@ -21,7 +20,7 @@
   let { surface, id }: Props = $props();
 
   const spec = $derived(surface.ruling);
-  const draft = $derived(draftOf(surface));
+  const draft = $derived(surface.draft);
   const noteReq = $derived(noteRequirementOf(spec));
   const choices = $derived(
     asChoiceList(spec).map(

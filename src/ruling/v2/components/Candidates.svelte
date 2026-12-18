@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { draftOf } from "../answer-draft.svelte";
   import type { ItemSurface } from "../surface";
 
   interface Props {
@@ -10,7 +9,7 @@
   let { surface, id }: Props = $props();
 
   const spec = $derived(surface.ruling);
-  const draft = $derived(draftOf(surface));
+  const draft = $derived(surface.draft);
   const candidates = $derived(spec.kind === "approve" ? (spec.candidates ?? []) : []);
 
   $effect(() => {

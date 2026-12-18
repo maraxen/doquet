@@ -1,6 +1,5 @@
 <script lang="ts">
   import ProseDiffEditor from "../../components/ProseDiffEditor.svelte";
-  import { draftOf } from "../answer-draft.svelte";
   import type { ItemSurface } from "../surface";
 
   interface Props {
@@ -11,7 +10,7 @@
   let { surface }: Props = $props();
 
   const spec = $derived(surface.ruling);
-  const draft = $derived(draftOf(surface));
+  const draft = $derived(surface.draft);
   const allowed = $derived(
     (spec.kind === "tags" || spec.kind === "conflict") && spec.allow_rewrite !== false,
   );

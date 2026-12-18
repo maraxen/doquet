@@ -1,5 +1,4 @@
-import { untrack } from "svelte";
-import type { ItemSurface } from "./surface";
+import type { RulingSpecV2 } from "./types";
 
 export type AnswerDraft = {
   note: string;
@@ -12,8 +11,6 @@ export type AnswerDraft = {
   figureId: string;
   noteError: string;
 };
-
-const drafts = new Map<string, AnswerDraft>();
 
 function emptyDraft(): AnswerDraft {
   return {
@@ -29,14 +26,24 @@ function emptyDraft(): AnswerDraft {
   };
 }
 
-/** Shared draft for the answer surfaces of one item. */
-export function draftOf(surface: ItemSurface): AnswerDraft {
-  const key = surface.surfaceId;
-  const existing = drafts.get(key);
-  if (existing !== undefined) return existing;
-  return untrack(() => {
-    const created = $state(emptyDraft());
-    drafts.set(key, created);
-    return created;
-  });
+/** Seed tags/conflict drafts the same way v1 TriageWorkbench.syncDraftFromItem does. */
+function seedFromRuling(draft: AnswerDraft, spec: RulingSpecV2): void {
+  if (spec.kind !== "tags" && spec.kind !== "conflict") return;
+  if (spec.default_verdicts && typeof spec.default_verdicts === "object") {
+    const dv = spec.default_verdicts;
+    draft.tags = { ...dv };
+    draft.fine = Object.keys(dv).length === 0;
+    draft.rewrite = typeof spec.default_rewrite === "string" ? spec.default_rewrite : "";
+    return;
+  }
+  draft.fine = false;
+  draft.tags = {};
+  draft.rewrite = typeof spec.default_rewrite === "string" ? spec.default_rewrite : "";
+}
+
+/** Reactive draft owned by one ItemSurface; a new surface always starts from the spec defaults. */
+export function createAnswerDraft(spec: RulingSpecV2): AnswerDraft {
+  const draft = $state(emptyDraft());
+  seedFromRuling(draft, spec);
+  return draft;
 }

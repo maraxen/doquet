@@ -141,7 +141,6 @@ export function answerValue(spec: RulingSpecV2, input: AnswerInput): unknown {
 export function answerRewrite(spec: RulingSpecV2, input: AnswerInput): string | null {
   if (spec.kind !== "tags" && spec.kind !== "conflict") return null;
   if (input.kind !== spec.kind) return null;
-  if (spec.allow_rewrite === false) return null;
   const rewrite = "rewrite" in input ? input.rewrite : null;
   if (typeof rewrite !== "string") return null;
   return rewrite.trim() || null;

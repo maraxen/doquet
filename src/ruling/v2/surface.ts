@@ -1,6 +1,7 @@
 import type { EpistemicMode } from "../types";
 import { createDataModel, type DataModel } from "./a2ui/data-model.svelte";
 import { resolveDynamic } from "./a2ui/resolve";
+import { createAnswerDraft, type AnswerDraft } from "./answer-draft.svelte";
 import { rulingCatalog } from "./catalog";
 import type { A2uiComponent, ItemV2, RulingSpecV2, RulingState } from "./types";
 
@@ -15,6 +16,7 @@ export type ItemSurface = {
   model: DataModel;
   components: ReadonlyMap<string, A2uiComponent>;
   readonly ruling: RulingSpecV2;
+  draft: AnswerDraft;
   setRuling(state: RulingState): void;
   dispatch(componentId: string, action: unknown): void;
 };
@@ -74,6 +76,7 @@ export function createItemSurface(
     model,
     components,
     ruling: item.ruling,
+    draft: createAnswerDraft(item.ruling),
     setRuling(state: RulingState): void {
       model.set("/ruling", state);
     },
