@@ -123,6 +123,7 @@ function nativePacket(items: ItemV2[], answers: PacketV2["saved_answers"] = unde
     epistemic_mode: "triage",
     catalog: CATALOG_ID,
     a2ui_version: "1.0",
+    packet_id: "pkt-reveal",
     items,
     views: [{ id: "stack", type: "stack" }],
     default_view: "stack",

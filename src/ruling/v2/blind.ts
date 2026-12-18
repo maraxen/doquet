@@ -6,6 +6,21 @@ const BLIND_FACET_KEYS: ReadonlySet<string> = new Set(["deck", "surface", "adapt
 const BLIND_CALLS: ReadonlySet<string> = new Set(["agreesWithSuggestion", "isRuledAs"]);
 const BLIND_DATA_ROOTS: ReadonlySet<string> = new Set(["item", "agent"]);
 const BLIND_TOP_LEVEL_KEYS: ReadonlySet<string> = new Set(["seed", "client_id_map", "packet_salt"]);
+/** Keys a saved-answer entry may hold in Blind Mode (mirrors python/doquet/shell.py). */
+const BLIND_ANSWER_ENTRY_KEYS: ReadonlySet<string> = new Set([
+  "answer",
+  "rewrite",
+  "ruled_at",
+  "rev",
+  "epistemic_mode",
+  "skipped",
+  "ruling_id",
+]);
+const BLIND_SAVED_ANSWER_ENTRY_KEYS: ReadonlySet<string> = new Set([
+  ...BLIND_ANSWER_ENTRY_KEYS,
+  "item_id",
+  "client_id",
+]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -13,6 +28,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function leak(path: string, message: string): LoadError {
   return { code: "blind_leak", path, message };
+}
+
+function nestingError(): LoadError {
+  return { code: "nesting_too_deep", path: "$", message: "nesting too deep" };
 }
 
 /** NFKC then lowercase, used for every v2 blind key comparison. */
@@ -133,6 +152,17 @@ function checkCard(card: unknown, itemPath: string, errors: LoadError[]): void {
   }
 }
 
+function checkItemForbiddenExceptCard(item: Record<string, unknown>, itemPath: string, errors: LoadError[]): void {
+  for (const [key, nested] of Object.entries(item)) {
+    if (key === "card") continue;
+    const childPath = `${itemPath}.${key}`;
+    if (FORBIDDEN_SHOW_KEYS.has(foldKey(key))) {
+      errors.push(leak(childPath, `Blind packet refuses forbidden key "${key}" at ${childPath}`));
+    }
+    scanKeys(nested, childPath, FORBIDDEN_SHOW_KEYS, "forbidden", errors);
+  }
+}
+
 function checkItem(item: unknown, index: number, errors: LoadError[]): void {
   if (!isRecord(item)) return;
   const itemPath = `$.items[${index}]`;
@@ -142,8 +172,58 @@ function checkItem(item: unknown, index: number, errors: LoadError[]): void {
     scanKeys(item.data.item, `${itemPath}.data.item`, FORBIDDEN_SHOW_KEYS, "forbidden", errors);
   }
   checkFacets(item.facets, itemPath, errors);
+  checkItemForbiddenExceptCard(item, itemPath, errors);
   scanKeys(item, itemPath, BLIND_IDENTITY_KEYS, "identity", errors);
   checkCard(item.card, itemPath, errors);
+}
+
+function checkAnswerEntries(
+  answers: unknown,
+  path: string,
+  allowed: ReadonlySet<string>,
+  errors: LoadError[],
+): void {
+  if (answers === undefined || answers === null) return;
+  scanKeys(answers, path, BLIND_IDENTITY_KEYS, "identity", errors);
+  if (isRecord(answers)) {
+    for (const [cid, entry] of Object.entries(answers)) {
+      if (isRecord(entry)) {
+        for (const key of Object.keys(entry)) {
+          if (!allowed.has(key)) {
+            errors.push(
+              leak(`${path}.${cid}.${key}`, `Blind packet refuses answer key "${key}" at ${path}.${cid}.${key}`),
+            );
+          }
+        }
+      }
+      scanKeys(entry, `${path}.${cid}`, FORBIDDEN_SHOW_KEYS, "forbidden", errors);
+    }
+    return;
+  }
+  if (Array.isArray(answers)) {
+    for (let i = 0; i < answers.length; i++) {
+      const entry = answers[i];
+      const entryPath = `${path}[${i}]`;
+      if (isRecord(entry)) {
+        for (const key of Object.keys(entry)) {
+          if (!allowed.has(key)) {
+            errors.push(
+              leak(`${entryPath}.${key}`, `Blind packet refuses answer key "${key}" at ${entryPath}.${key}`),
+            );
+          }
+        }
+      }
+      scanKeys(entry, entryPath, FORBIDDEN_SHOW_KEYS, "forbidden", errors);
+    }
+  }
+}
+
+function checkWaivers(packet: Record<string, unknown>, errors: LoadError[]): void {
+  if (!Object.prototype.hasOwnProperty.call(packet, "waivers")) return;
+  const waivers = packet.waivers;
+  if (Array.isArray(waivers) ? waivers.length > 0 : waivers != null) {
+    errors.push(leak("$.waivers", `Blind packet refuses non-empty waivers at $.waivers`));
+  }
 }
 
 function checkTopLevel(packet: Record<string, unknown>, errors: LoadError[]): void {
@@ -152,19 +232,36 @@ function checkTopLevel(packet: Record<string, unknown>, errors: LoadError[]): vo
       errors.push(leak(`$.${key}`, `Blind packet refuses top-level key "${key}" at $.${key}`));
     }
   }
+  checkWaivers(packet, errors);
+  checkAnswerEntries(packet.answers, "answers", BLIND_ANSWER_ENTRY_KEYS, errors);
+  checkAnswerEntries(packet.saved_answers, "saved_answers", BLIND_SAVED_ANSWER_ENTRY_KEYS, errors);
+  for (const [key, value] of Object.entries(packet)) {
+    if (key === "items" || key === "answers" || key === "saved_answers") continue;
+    if (FORBIDDEN_SHOW_KEYS.has(foldKey(key))) {
+      errors.push(leak(`$.${key}`, `Blind packet refuses forbidden key "${key}" at $.${key}`));
+    }
+    scanKeys(value, `$.${key}`, FORBIDDEN_SHOW_KEYS, "forbidden", errors);
+  }
 }
 
 /**
  * Finds blind-isolation leaks in a v2 packet. Callers decide whether the
  * packet is in blind mode; this walk always reports what it finds.
+ * The whole packet is scanned: every item key except `card`, every top-level
+ * key except `items`, waivers, answers and saved_answers.
  */
 export function findBlindLeaks(packet: PacketV2): LoadError[] {
-  const errors: LoadError[] = [];
-  if (!isRecord(packet)) return errors;
-  checkTopLevel(packet, errors);
-  if (!Array.isArray(packet.items)) return errors;
-  for (let i = 0; i < packet.items.length; i++) {
-    checkItem(packet.items[i], i, errors);
+  try {
+    const errors: LoadError[] = [];
+    if (!isRecord(packet)) return errors;
+    checkTopLevel(packet, errors);
+    if (!Array.isArray(packet.items)) return errors;
+    for (let i = 0; i < packet.items.length; i++) {
+      checkItem(packet.items[i], i, errors);
+    }
+    return errors;
+  } catch (err) {
+    if (err instanceof RangeError) return [nestingError()];
+    throw err;
   }
-  return errors;
 }

@@ -449,6 +449,14 @@ test("(d) each blind fixture translates to a packet findBlindLeaks accepts", () 
   expect(findBlindLeaks(translateV1(existing))).toEqual([]);
 });
 
+test("translateV1 always sets packet_id from the v1 packet", () => {
+  const packet = readProducer("ideas-triage.json");
+  const translated = translateV1(packet);
+  expect(translated.packet_id).toBe(packet.packet_id);
+  expect(typeof translated.packet_id).toBe("string");
+  expect(translated.packet_id).not.toBe("");
+});
+
 test("saved answers and revs on a v1 packet seed the translated packet", () => {
   const packet = readProducer("ideas-triage.json");
   const translated = translateV1(packet);

@@ -9,6 +9,10 @@ _BLIND_FACET_KEYS = frozenset({"deck", "surface", "adapter", "feature"})
 _BLIND_CALLS = frozenset({"agreesWithSuggestion", "isRuledAs"})
 _BLIND_DATA_ROOTS = frozenset({"item", "agent"})
 _BLIND_TOP_LEVEL_KEYS = frozenset({"seed", "client_id_map", "packet_salt"})
+_BLIND_ANSWER_ENTRY_KEYS = frozenset(
+    {"answer", "rewrite", "ruled_at", "rev", "epistemic_mode", "skipped", "ruling_id"}
+)
+_BLIND_SAVED_ANSWER_ENTRY_KEYS = _BLIND_ANSWER_ENTRY_KEYS | frozenset({"item_id", "client_id"})
 _NESTING_TOO_DEEP = "nesting too deep"
 
 
@@ -212,6 +216,22 @@ def _check_card(card: Any, item_path: str, errors: list[str]) -> None:
             _walk_card_value(value, f"{path}.{key}", errors)
 
 
+def _check_item_forbidden_except_card(
+    item: dict[str, Any],
+    item_path: str,
+    forbidden: frozenset[str],
+    errors: list[str],
+) -> None:
+    for key, nested in item.items():
+        name = str(key)
+        if name == "card":
+            continue
+        child_path = f"{item_path}.{name}"
+        if _fold_key(name) in forbidden:
+            errors.append(f'blind_leak: {child_path} refuses forbidden key "{name}"')
+        _scan_keys(nested, child_path, forbidden, "forbidden", errors)
+
+
 def _check_item(
     item: Any,
     index: int,
@@ -228,15 +248,85 @@ def _check_item(
     if _is_dict(data):
         _scan_keys(data.get("item"), f"{item_path}.data.item", forbidden, "forbidden", errors)
     _check_facets(item.get("facets"), item_path, forbidden, errors)
+    _check_item_forbidden_except_card(item, item_path, forbidden, errors)
     _scan_keys(item, item_path, identity, "identity", errors)
     _check_card(item.get("card"), item_path, errors)
 
 
-def _check_top_level(packet: dict[str, Any], errors: list[str]) -> None:
+def _check_answer_entries(
+    answers: Any,
+    path: str,
+    allowed: frozenset[str],
+    identity: frozenset[str],
+    forbidden: frozenset[str],
+    errors: list[str],
+) -> None:
+    if answers is None:
+        return
+    _scan_keys(answers, path, identity, "identity", errors)
+    if _is_dict(answers):
+        for cid, entry in answers.items():
+            entry_path = f"{path}.{cid}"
+            if _is_dict(entry):
+                for key in entry:
+                    name = str(key)
+                    if name not in allowed:
+                        errors.append(f'blind_leak: {entry_path}.{name} refuses answer key "{name}"')
+            _scan_keys(entry, entry_path, forbidden, "forbidden", errors)
+        return
+    if isinstance(answers, list):
+        for index, entry in enumerate(answers):
+            entry_path = f"{path}[{index}]"
+            if _is_dict(entry):
+                for key in entry:
+                    name = str(key)
+                    if name not in allowed:
+                        errors.append(f'blind_leak: {entry_path}.{name} refuses answer key "{name}"')
+            _scan_keys(entry, entry_path, forbidden, "forbidden", errors)
+
+
+def _check_waivers(packet: dict[str, Any], errors: list[str]) -> None:
+    if "waivers" not in packet:
+        return
+    waivers = packet.get("waivers")
+    if waivers is not None and not (isinstance(waivers, list) and not waivers):
+        errors.append("blind_leak: $.waivers refuses non-empty waivers")
+
+
+def _check_top_level(
+    packet: dict[str, Any],
+    forbidden: frozenset[str],
+    identity: frozenset[str],
+    errors: list[str],
+) -> None:
     for key in packet:
         name = str(key)
         if _fold_key(name) in _BLIND_TOP_LEVEL_KEYS:
             errors.append(f'blind_leak: $.{name} refuses top-level key "{name}"')
+    _check_waivers(packet, errors)
+    _check_answer_entries(
+        packet.get("answers"),
+        "answers",
+        _BLIND_ANSWER_ENTRY_KEYS,
+        identity,
+        forbidden,
+        errors,
+    )
+    _check_answer_entries(
+        packet.get("saved_answers"),
+        "saved_answers",
+        _BLIND_SAVED_ANSWER_ENTRY_KEYS,
+        identity,
+        forbidden,
+        errors,
+    )
+    for key, value in packet.items():
+        name = str(key)
+        if name in ("items", "answers", "saved_answers"):
+            continue
+        if _fold_key(name) in forbidden:
+            errors.append(f'blind_leak: $.{name} refuses forbidden key "{name}"')
+        _scan_keys(value, f"$.{name}", forbidden, "forbidden", errors)
 
 
 def _find_blind_leaks(packet: Any) -> list[str]:
@@ -245,7 +335,7 @@ def _find_blind_leaks(packet: Any) -> list[str]:
     errors: list[str] = []
     if not _is_dict(packet):
         return errors
-    _check_top_level(packet, errors)
+    _check_top_level(packet, FORBIDDEN_SHOW_KEYS, _BLIND_IDENTITY_KEYS, errors)
     items = packet.get("items")
     if not isinstance(items, list):
         return errors

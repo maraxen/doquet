@@ -106,7 +106,7 @@ export type PacketV2 = {
   origin?: PacketOrigin;
   seed?: unknown;
   saved_answers?: SavedAnswerEntry[];
-  packet_id?: string;
+  packet_id: string;
   created_at?: string;
   read_only?: boolean;
   title?: string;
@@ -133,7 +133,12 @@ export type LoadErrorCode =
   | "swipe_collision"
   | "bad_url"
   | "bad_ruling"
-  | "blind_leak";
+  | "blind_leak"
+  | "missing_packet_id"
+  | "duplicate_item"
+  | "duplicate_view"
+  | "bad_default_view"
+  | "nesting_too_deep";
 
 export type LoadError = {
   code: LoadErrorCode;

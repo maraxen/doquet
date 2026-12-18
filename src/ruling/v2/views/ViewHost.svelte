@@ -20,6 +20,7 @@
     onSkip: (itemId: string) => void;
     onUndo: () => void;
     onBatch?: (itemIds: string[], value: unknown) => void;
+    onPromoteRelayed?: (itemIds: string[]) => void;
     onOpenEditor?: (itemId: string) => void;
     showEditor?: boolean;
     onCurrentItem?: (item: ItemV2 | null) => void;
@@ -34,6 +35,7 @@
     onSkip,
     onUndo,
     onBatch,
+    onPromoteRelayed,
     onOpenEditor,
     showEditor = false,
     onCurrentItem,
@@ -171,6 +173,7 @@
         {onSkip}
         {onUndo}
         {onBatch}
+        {onPromoteRelayed}
         {onOpenEditor}
         {showEditor}
       />

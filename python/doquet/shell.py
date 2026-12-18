@@ -122,13 +122,20 @@ def _assert_blind_safe_v2(packet: dict[str, Any]) -> None:
     """Structural tree check for every v2 item, plus blind leaks when the packet is blind."""
     from doquet.packet_v2 import check_tree, find_blind_leaks
 
+    mode = packet.get("epistemic_mode")
+    if mode is None:
+        raise PacketError("epistemic_mode_mismatch: packet must set epistemic_mode explicitly")
+    if mode not in ("blind", "triage"):
+        raise PacketError(
+            f"epistemic_mode_mismatch: epistemic_mode must be 'blind' or 'triage' (got {mode!r})"
+        )
     try:
         problems: list[str] = []
         items = packet.get("items")
         if isinstance(items, list):
             for item in items:
                 problems.extend(check_tree(item))
-        if packet.get("epistemic_mode") == "blind":
+        if mode == "blind":
             problems.extend(find_blind_leaks(packet))
         if problems:
             raise PacketError(problems[0])
@@ -139,9 +146,11 @@ def _assert_blind_safe_v2(packet: dict[str, Any]) -> None:
 def assert_blind_safe(packet: dict[str, Any]) -> None:
     """Fail closed when a blind-mode packet would expose data the reviewer must not see.
 
-    The whole packet is scanned (items, sheet_items, answers, waivers, top level), not
-    only each item's ``show``/``facets``. ``inputs_sha256`` holds a hash *value*; the scan
-    is over keys, so it is unaffected. A missing ``epistemic_mode`` is refused.
+    The whole packet is scanned (items, sheet_items, answers, saved_answers, waivers,
+    top level), not only each item's ``show``/``facets``. For a ``doquet/2`` packet the
+    same scan covers every item key except ``card`` (the binding walk covers the card)
+    and every top-level key except ``items``. ``inputs_sha256`` holds a hash *value*;
+    the scan is over keys, so it is unaffected. A missing ``epistemic_mode`` is refused.
     """
     if isinstance(packet, dict) and packet.get("schema") == "doquet/2":
         _assert_blind_safe_v2(packet)

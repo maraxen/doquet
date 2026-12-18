@@ -71,6 +71,7 @@ A doquet/2 packet names `"schema": "doquet/2"` and carries one card tree per ite
   "epistemic_mode": "triage",
   "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
   "a2ui_version": "1.0",
+  "packet_id": "pkt-readme-v2",
   "items": [
     {
       "item_id": "note-1",
@@ -161,13 +162,13 @@ Python:
 
 ### 0.2.0
 
-- Packet v2: a `doquet/2` packet carries one card tree per item, built from A2UI components in the ruling catalog (`Card`, `Text`, `Reveal`, `Suggestion` and others), with values bound by `{"@path": "..."}`. See "Packet v2".
+- Packet v2: a `doquet/2` packet carries `packet_id` and one card tree per item, built from A2UI components in the ruling catalog (`Card`, `Text`, `Reveal`, `Suggestion` and others), with values bound by `{"@path": "..."}`. See "Packet v2".
 - v1 packets still load: a translator maps them to v2 and keeps the packet-derived text the v1 page showed (`src/ruling/v2/TRANSLATOR_MAP.md`). A malformed packet reports an error instead of throwing.
 - Views: stack (one card at a time), list and board. Undo and saves apply only after the channel accepts them.
-- The triage and blind workbenches are retired. Carried over: the sheet list, batch rulings, filters and search, the editor link and the key legend.
+- The triage and blind workbenches are retired. Carried over: the sheet list, batch rulings, filters and search, the editor link, the key legend, paging, and the offline `labels.json` download.
 - `inject_packet` and `standalone_page` accept v1 and v2. A blind packet that would show agent data is refused with `PacketError` before any page is built.
 - Payload and wire: the v2 schema is new; saved answers for v1 packets are unchanged from 0.1.2.
-- The artifact JS bundle is 185,214 B (0.1.2: 165,647 B).
+- The artifact JS bundle is 191,957 B (0.1.2: 165,647 B).
 
 ### 0.1.2
 

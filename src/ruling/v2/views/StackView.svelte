@@ -112,12 +112,12 @@
     }
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     if (inField) return;
-    if (!current) return;
     if (ev.key === "u" || ev.key === "z") {
       ev.preventDefault();
       onUndo();
       return;
     }
+    if (!current) return;
     if (ev.key === "s") {
       ev.preventDefault();
       skipCurrent();

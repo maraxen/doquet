@@ -137,6 +137,7 @@ function validChoicePacket(): PacketV2 {
     epistemic_mode: "triage",
     catalog: CATALOG,
     a2ui_version: "1.0",
+    packet_id: "pkt-v2-catalog",
     items: [
       {
         item_id: "item-1",

@@ -703,26 +703,30 @@ test("read-only channel matches v1: ruling is refused and nothing is stored", as
 });
 
 test("saved answers in the packet seed /ruling at load", async () => {
-  const packet = v2Packet([choiceItem("idea-1", { reveal: true })], {
-    answers: {
-      "idea-1": {
-        answer: { value: "promote_to_spec" },
-        rewrite: null,
-        ruled_at: "2026-12-18T01:00:00Z",
+  const packet = v2Packet(
+    [choiceItem("idea-1", { reveal: true }), choiceItem("idea-2", { title: "idea-2" })],
+    {
+      answers: {
+        "idea-1": {
+          answer: { value: "promote_to_spec" },
+          rewrite: null,
+          ruled_at: "2026-12-18T01:00:00Z",
+        },
       },
+      saved_answers: [
+        {
+          item_id: "idea-1",
+          answer: { value: "promote_to_spec" },
+          rewrite: null,
+          ruled_at: "2026-12-18T01:00:00Z",
+        },
+      ],
     },
-    saved_answers: [
-      {
-        item_id: "idea-1",
-        answer: { value: "promote_to_spec" },
-        rewrite: null,
-        ruled_at: "2026-12-18T01:00:00Z",
-      },
-    ],
-  });
+  );
+  const channel = createOfflineSheetChannel(channelPacketFromV2(packet), "triage");
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
-    channelFactory: () => createOfflineSheetChannel(channelPacketFromV2(packet), "triage"),
+    channelFactory: () => channel,
   });
   await settle();
   expect(mounted.target.textContent).toContain("RULED_PROMOTE");
@@ -730,8 +734,12 @@ test("saved answers in the packet seed /ruling at load", async () => {
     entry.textContent?.includes("Undo"),
   );
   expect(undo).toBeDefined();
+  clickButton(mounted.target, "Write a spec");
+  await waitFor(() => channel.snapshot?.answers["idea-2"] !== undefined);
+  expect(channel.snapshot?.answers["idea-2"]?.answer).toEqual({ value: "promote_to_spec" });
   mounted.unmount(mounted.instance);
   mounted.target.remove();
+  channel.destroy();
 });
 
 test("load errors render every message and path, and no card", async () => {
@@ -1179,6 +1187,480 @@ test("keyboard legend lists the current item choice keys plus undo, skip and nex
   expect(text.toLowerCase()).toMatch(/next/);
   mounted.unmount(mounted.instance);
   mounted.target.remove();
+});
+
+test("offline channel shows Download labels.json and click produces the v1 labels payload", async () => {
+  const packet = v2Packet([choiceItem("idea-1")], { packet_id: "pkt-v2-download" });
+  const channel = createOfflineSheetChannel(channelPacketFromV2(packet), "triage");
+  const captured: Blob[] = [];
+  const prevCreate = URL.createObjectURL;
+  const prevRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = (blob: Blob | MediaSource) => {
+    captured.push(blob as Blob);
+    return "blob:labels";
+  };
+  URL.revokeObjectURL = () => {};
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  try {
+    await settle();
+    mounted.flushSync();
+    const button = [...mounted.target.querySelectorAll("button")].find((entry) =>
+      (entry.textContent ?? "").includes("Download labels.json"),
+    );
+    expect(button).toBeDefined();
+    clickButton(mounted.target, "Write a spec");
+    await waitFor(() => channel.snapshot?.answers["idea-1"] !== undefined);
+    mounted.flushSync();
+    button?.click();
+    expect(captured.length).toBe(1);
+    const body = JSON.parse(await captured[0]!.text()) as {
+      packet_id: string;
+      rulings: Record<string, unknown>[];
+    };
+    expect(Object.keys(body).sort()).toEqual(["packet_id", "rulings"]);
+    expect(body.packet_id).toBe("pkt-v2-download");
+    expect(body.rulings).toHaveLength(1);
+    expect(Object.keys(body.rulings[0]!).sort()).toEqual([
+      "answer",
+      "client_id",
+      "doc_version",
+      "item_id",
+      "rewrite",
+      "ruled_at",
+      "source_path",
+      "viewer_id",
+    ]);
+  } finally {
+    URL.createObjectURL = prevCreate;
+    URL.revokeObjectURL = prevRevoke;
+    mounted.unmount(mounted.instance);
+    mounted.target.remove();
+    channel.destroy();
+  }
+});
+
+test("choice with a required note saves {value, note} and sets /ruling.note", async () => {
+  const item = choiceItem("idea-1", { note: "required" });
+  item.card = [
+    {
+      id: "root",
+      component: "Card",
+      title: { "@path": "/item/title" },
+      children: ["body", "answer", "note"],
+    },
+    { id: "body", component: "Text", text: { "@path": "/item/body" } },
+    { id: "answer", component: "Choices" },
+    { id: "note", component: "Text", text: { "@path": "/ruling/note" } },
+  ];
+  const packet = v2Packet([item]);
+  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  const field = mounted.target.querySelector("textarea") as HTMLTextAreaElement | null;
+  expect(field).not.toBeNull();
+  typeField(field!, "required reason", mounted.flushSync);
+  clickButton(mounted.target, "Write a spec");
+  await waitFor(() => channel.snapshot?.answers["idea-1"] !== undefined);
+  mounted.flushSync();
+  expect(channel.snapshot?.answers["idea-1"]?.answer).toEqual({
+    value: "promote_to_spec",
+    note: "required reason",
+  });
+  expect(mounted.target.textContent).toContain("required reason");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("choice with an empty optional note saves {value} only", async () => {
+  const packet = v2Packet([choiceItem("idea-1", { note: "optional" })], {
+    views: [{ id: "stack", type: "stack" }],
+    default_view: "stack",
+  });
+  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "Write a spec");
+  await waitFor(() => channel.snapshot?.answers["idea-1"] !== undefined);
+  expect(channel.snapshot?.answers["idea-1"]?.answer).toEqual({ value: "promote_to_spec" });
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("Suggestion agree/differ uses a non-default value binding", async () => {
+  const item = choiceItem("idea-1");
+  item.data = { item: { title: "idea-1", body: "idea-1 body" }, agent: { call: "keep" } };
+  item.ruling = {
+    kind: "choice",
+    choices: [
+      { value: "keep", label: "Keep", key: "y" },
+      { value: "revise", label: "Revise", key: "n" },
+    ],
+  };
+  item.card = [
+    {
+      id: "root",
+      component: "Card",
+      title: { "@path": "/item/title" },
+      children: ["answer", "sugg"],
+    },
+    { id: "answer", component: "Choices" },
+    {
+      id: "sugg",
+      component: "Suggestion",
+      value: { "@path": "/agent/call" },
+      text: "Agent call keep",
+    },
+  ];
+  const packet = v2Packet([item]);
+  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "Keep");
+  await waitFor(() => (mounted.target.textContent ?? "").includes("Just ruled"));
+  mounted.flushSync();
+  expect(mounted.target.textContent).toContain("Matches the agent");
+  expect(mounted.target.textContent).not.toContain("Differs from the agent");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("read-only channel shows the access banner and a rule attempt shows the error", async () => {
+  const packet = v2Packet([choiceItem("idea-1")]);
+  const channel = await liveLocalChannel(channelPacketFromV2(packet), { readOnly: true });
+  expect(channel.canRule).toBe(false);
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  mounted.flushSync();
+  expect(mounted.target.textContent).toContain(channel.accessNote);
+  clickButton(mounted.target, "Write a spec");
+  await settle();
+  mounted.flushSync();
+  expect(alertText(mounted.target).length).toBeGreaterThan(0);
+  expect(channel.snapshot?.answers["idea-1"]).toBeUndefined();
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("partial-failure batch keeps an undo frame for saved items and one undo reverts them", async () => {
+  const packet = v2Packet([ackBatchItem("ack-1"), ackBatchItem("ack-2"), ackBatchItem("ack-3")], {
+    views: [{ id: "list", type: "list" }],
+    default_view: "list",
+  });
+  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  let calls = 0;
+  let allowRule = true;
+  const channel: RulingChannel = {
+    get status() {
+      return inner.status;
+    },
+    get epistemicMode() {
+      return inner.epistemicMode;
+    },
+    get readOnly() {
+      return inner.readOnly;
+    },
+    get canRule() {
+      return allowRule && inner.canRule;
+    },
+    get accessNote() {
+      return allowRule ? inner.accessNote : "Workbench is read-only";
+    },
+    get lastError() {
+      return inner.lastError;
+    },
+    get snapshot() {
+      return inner.snapshot;
+    },
+    async submitRule(submission) {
+      calls += 1;
+      const res = await inner.submitRule(submission);
+      if (calls === 1) allowRule = false;
+      return res;
+    },
+    subscribe: (listener) => inner.subscribe(listener),
+    destroy: () => inner.destroy(),
+  };
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  for (const id of ["ack-1", "ack-2", "ack-3"]) {
+    checkboxFor(mounted.target, id)?.click();
+    mounted.flushSync();
+  }
+  clickButton(mounted.target, "Acknowledge selected");
+  await waitFor(() => inner.snapshot?.answers["ack-1"]?.answer !== undefined);
+  await settle();
+  mounted.flushSync();
+  expect(inner.snapshot?.answers["ack-1"]?.answer).toEqual({ action: "ack", note: null });
+  expect(inner.snapshot?.answers["ack-2"]).toBeUndefined();
+  allowRule = true;
+  clickButton(mounted.target, "Undo");
+  await waitFor(() => skipShaped(inner.snapshot?.answers["ack-1"]));
+  expect(skipShaped(inner.snapshot?.answers["ack-1"])).toBe(true);
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  inner.destroy();
+});
+
+test("paging strip and Load next reseed items from the new snapshot", async () => {
+  const page1 = v2Packet([choiceItem("page-1", { title: "First page item" })], {
+    views: [{ id: "list", type: "list" }],
+    default_view: "list",
+  });
+  const page2Item = choiceItem("page-2", { title: "Second page item" });
+  let snapshotPacket = channelPacketFromV2(page1);
+  const listeners = new Set<() => void>();
+  const channel: RulingChannel = {
+    status: "live",
+    epistemicMode: "triage",
+    readOnly: false,
+    canRule: true,
+    accessNote: "",
+    lastError: null,
+    snapshot: {
+      packet_v: 2,
+      packet_id: "pkt-v2-shell",
+      epistemic_mode: "triage",
+      read_only: false,
+      total_open_count: 2,
+      still_open_count: 2,
+      remaining_count: 1,
+      items: snapshotPacket.items,
+      revs: {},
+      answers: {},
+      packet: { ...page1, items: page1.items } as unknown as RulingPacket,
+    },
+    async submitRule() {
+      return { ok: true, new_rev: 1 };
+    },
+    async nextPage() {
+      const nextPacket = v2Packet([page2Item], {
+        views: [{ id: "list", type: "list" }],
+        default_view: "list",
+      });
+      snapshotPacket = channelPacketFromV2(nextPacket);
+      channel.snapshot = {
+        packet_v: 2,
+        packet_id: "pkt-v2-shell",
+        epistemic_mode: "triage",
+        read_only: false,
+        total_open_count: 2,
+        still_open_count: 1,
+        remaining_count: 0,
+        items: snapshotPacket.items,
+        revs: {},
+        answers: {},
+        packet: { ...nextPacket, items: nextPacket.items } as unknown as RulingPacket,
+      };
+      for (const listener of listeners) listener();
+      return true;
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    destroy() {},
+  };
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet: page1,
+    channelFactory: () => channel,
+  });
+  await settle();
+  mounted.flushSync();
+  expect(mounted.target.textContent).toContain("Showing 1 of 2");
+  expect(mounted.target.textContent).toContain("2 open");
+  expect(mounted.target.textContent).toContain("Load next (1 remaining)");
+  expect(mounted.target.textContent).toContain("First page item");
+  clickButton(mounted.target, "Load next");
+  await waitFor(() => (mounted.target.textContent ?? "").includes("Second page item"));
+  mounted.flushSync();
+  expect(mounted.target.textContent).toContain("Second page item");
+  expect(mounted.target.textContent).not.toContain("First page item");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+});
+
+function relayedTagsItem(itemId: string): ItemV2 {
+  return {
+    item_id: itemId,
+    inputs_sha256: "e".repeat(64),
+    ruling: { kind: "tags", tags: ["claim_scope"], severities: ["clear", "mild"] },
+    data: {
+      item: { title: `Relay ${itemId}`, text: `Relay ${itemId}` },
+      agent: {
+        triage_meta: {
+          batch_kind: "promote_relayed",
+          workflow_status: "relayed",
+          relayed_candidates: [
+            { ruling_id: `r-${itemId}`, verdicts: { claim_scope: "clear" }, rewrite: "from relay" },
+          ],
+        },
+      },
+    },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["tags"] },
+      { id: "tags", component: "TagVerdicts" },
+    ],
+  };
+}
+
+test("promote_relayed batch uses channel.submitBatch when present", async () => {
+  const packet = v2Packet([relayedTagsItem("rel-1"), relayedTagsItem("rel-2")], {
+    views: [{ id: "list", type: "list" }],
+    default_view: "list",
+  });
+  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const batches: unknown[] = [];
+  const channel: RulingChannel = {
+    ...inner,
+    get status() {
+      return inner.status;
+    },
+    get epistemicMode() {
+      return inner.epistemicMode;
+    },
+    get readOnly() {
+      return inner.readOnly;
+    },
+    get canRule() {
+      return inner.canRule;
+    },
+    get accessNote() {
+      return inner.accessNote;
+    },
+    get lastError() {
+      return inner.lastError;
+    },
+    get snapshot() {
+      return inner.snapshot;
+    },
+    submitRule: (submission) => inner.submitRule(submission),
+    subscribe: (listener) => inner.subscribe(listener),
+    destroy: () => inner.destroy(),
+    async submitBatch(submission) {
+      batches.push(submission);
+      return { ok: true, applied: submission.client_ids };
+    },
+  };
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  checkboxFor(mounted.target, "rel-1")?.click();
+  mounted.flushSync();
+  checkboxFor(mounted.target, "rel-2")?.click();
+  mounted.flushSync();
+  const promote = [...mounted.target.querySelectorAll("button")].find((entry) =>
+    (entry.textContent ?? "").includes("Promote relayed"),
+  );
+  expect(promote).toBeDefined();
+  promote?.click();
+  await waitFor(() => batches.length === 1);
+  expect(batches[0]).toMatchObject({
+    action: "promote_relayed",
+    client_ids: ["rel-1", "rel-2"],
+    packet_id: "pkt-v2-shell",
+  });
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  inner.destroy();
+});
+
+test("promote_relayed batch saves each candidate when submitBatch is absent", async () => {
+  const packet = v2Packet([relayedTagsItem("rel-1")], {
+    views: [{ id: "list", type: "list" }],
+    default_view: "list",
+  });
+  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel: RulingChannel = {
+    get status() {
+      return inner.status;
+    },
+    get epistemicMode() {
+      return inner.epistemicMode;
+    },
+    get readOnly() {
+      return inner.readOnly;
+    },
+    get canRule() {
+      return inner.canRule;
+    },
+    get accessNote() {
+      return inner.accessNote;
+    },
+    get lastError() {
+      return inner.lastError;
+    },
+    get snapshot() {
+      return inner.snapshot;
+    },
+    submitRule: (submission) => inner.submitRule(submission),
+    subscribe: (listener) => inner.subscribe(listener),
+    destroy: () => inner.destroy(),
+  };
+  expect(channel.submitBatch).toBeUndefined();
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  checkboxFor(mounted.target, "rel-1")?.click();
+  mounted.flushSync();
+  const promote = [...mounted.target.querySelectorAll("button")].find((entry) =>
+    (entry.textContent ?? "").includes("Promote relayed"),
+  );
+  expect(promote).toBeDefined();
+  promote?.click();
+  await waitFor(() => channel.snapshot?.answers["rel-1"]?.answer !== undefined);
+  expect(channel.snapshot?.answers["rel-1"]?.answer).toEqual({
+    tags: { claim_scope: "clear" },
+    promoted_from_ruling_id: "r-rel-1",
+  });
+  expect(channel.snapshot?.answers["rel-1"]?.rewrite).toBe("from relay");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  inner.destroy();
+});
+
+test("Open in Editor is hidden when the channel has no getEditorLink", async () => {
+  const packet = v2Packet([choiceItem("idea-1")], {
+    views: [{ id: "list", type: "list" }],
+    default_view: "list",
+  });
+  const channel = createOfflineSheetChannel(channelPacketFromV2(packet), "triage");
+  expect(channel.getEditorLink).toBeUndefined();
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  mounted.flushSync();
+  expect(mounted.target.textContent).not.toContain("Open in Editor");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
 });
 
 test("RulingShell boots from onMount and routes every packet through loadPacket", async () => {

@@ -223,6 +223,7 @@ function v2Item(
     epistemic_mode: "triage",
     catalog: CATALOG_ID,
     a2ui_version: "1.0",
+    packet_id: "pkt-v2-answers",
     items: [
       {
         item_id: itemId,

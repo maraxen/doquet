@@ -42,7 +42,7 @@ export function channelPacketFromV2(packet: PacketV2): RulingPacket {
     task_id: "",
   };
   return {
-    packet_id: typeof rec.packet_id === "string" && rec.packet_id !== "" ? rec.packet_id : "doquet-v2",
+    packet_id: packet.packet_id,
     created_at: typeof rec.created_at === "string" ? rec.created_at : "",
     epistemic_mode: packet.epistemic_mode,
     origin,
@@ -100,7 +100,9 @@ export function savedAnswerOf(
   note: unknown,
 ): Record<string, unknown> {
   if (spec.kind !== "ack") {
-    return isRecord(value) ? { ...value } : { value };
+    const answer = isRecord(value) ? { ...value } : { value };
+    if (typeof note === "string" && note !== "") answer.note = note;
+    return answer;
   }
   const rec = isRecord(value) ? value : { action: value };
   const folded: Record<string, unknown> = {

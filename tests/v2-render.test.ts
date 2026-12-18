@@ -47,6 +47,7 @@ function ideaPacket(): PacketV2 {
     epistemic_mode: "triage",
     catalog: CATALOG_ID,
     a2ui_version: "1.0",
+    packet_id: "pkt-v2-render",
     items: [
       {
         item_id: "idea-1",

@@ -425,6 +425,104 @@ def test_top_level_identity_keys_are_refused_in_blind_v2(key):
     _assert_leak(packet, f"$.{key}", key)
 
 
+def _reviewer_probe():
+    item = _clean_item(
+        triage_meta={"suggestion": "keep it", "predicted": "keep"},
+        prediction="keep",
+        ruling={
+            "kind": "choice",
+            "choices": [
+                {"value": "promote", "label": "Promote", "key": "y"},
+                {"value": "defer", "label": "Defer", "key": "h"},
+            ],
+            "suggested_value": "keep",
+        },
+    )
+    return _packet(item=item, suggestion="keep it", waivers=[{"code": "W1", "reason": "keep it"}])
+
+
+def test_reviewer_probe_packet_is_refused():
+    packet = _reviewer_probe()
+    leaks = find_blind_leaks(packet)
+    assert leaks, "expected the reviewer probe to leak"
+    with pytest.raises(PacketError):
+        assert_blind_safe(packet)
+
+
+def test_item_prediction_outside_card_is_refused():
+    packet = _packet(item=_clean_item(prediction="keep"))
+    _assert_leak(packet, "$.items[0].prediction", "prediction")
+
+
+def test_item_triage_meta_is_refused():
+    packet = _packet(item=_clean_item(triage_meta={"suggestion": "keep it", "predicted": "keep"}))
+    _assert_leak(packet, "$.items[0].triage_meta", "triage_meta")
+
+
+def test_ruling_suggested_value_is_refused():
+    item = _clean_item()
+    item["ruling"] = {**item["ruling"], "suggested_value": "keep"}
+    packet = _packet(item=item)
+    _assert_leak(packet, "$.items[0].ruling.suggested_value", "suggested_value")
+
+
+def test_ruling_candidates_is_refused():
+    item = _clean_item()
+    item["ruling"] = {**item["ruling"], "candidates": [{"figure_id": "f1"}]}
+    packet = _packet(item=item)
+    _assert_leak(packet, "$.items[0].ruling.candidates", "candidates")
+
+
+def test_top_level_suggestion_is_refused():
+    packet = _packet(suggestion="keep it")
+    _assert_leak(packet, "$.suggestion", "suggestion")
+
+
+def test_non_empty_waivers_are_refused():
+    packet = _packet(waivers=[{"code": "W1"}])
+    leaks = find_blind_leaks(packet)
+    assert leaks, "expected non-empty waivers to leak"
+    with pytest.raises(PacketError):
+        assert_blind_safe(packet)
+
+
+def test_empty_waivers_are_allowed():
+    packet = _packet(waivers=[])
+    assert find_blind_leaks(packet) == []
+    assert_blind_safe(packet)
+
+
+def test_answers_unknown_entry_key_is_refused():
+    packet = _packet(answers={"item-1": {"answer": {"value": "promote"}, "hint": "nope"}})
+    leaks = find_blind_leaks(packet)
+    assert leaks, "expected unknown answer key to leak"
+    with pytest.raises(PacketError):
+        assert_blind_safe(packet)
+
+
+def test_saved_answers_unknown_entry_key_is_refused():
+    packet = _packet(saved_answers=[{"item_id": "item-1", "answer": {"value": "promote"}, "hint": "nope"}])
+    leaks = find_blind_leaks(packet)
+    assert leaks, "expected unknown saved_answers key to leak"
+    with pytest.raises(PacketError):
+        assert_blind_safe(packet)
+
+
+def test_v2_missing_epistemic_mode_is_packet_error():
+    packet = _packet()
+    del packet["epistemic_mode"]
+    with pytest.raises(PacketError):
+        assert_blind_safe(packet)
+
+
+@pytest.mark.parametrize("mode", ["Blind", "bogus", "BLIND", ""])
+def test_v2_invalid_epistemic_mode_is_packet_error(mode):
+    packet = _packet()
+    packet["epistemic_mode"] = mode
+    with pytest.raises(PacketError):
+        assert_blind_safe(packet)
+
+
 def test_deep_nesting_under_data_item_is_packet_error():
     nested: dict = {"title": "A card"}
     for _ in range(5000):

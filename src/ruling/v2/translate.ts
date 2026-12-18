@@ -522,7 +522,7 @@ export function translateV1(packet: RulingPacket): PacketV2 {
     items,
     origin: packet.origin,
   };
-  if (typeof packet.packet_id === "string") translated.packet_id = packet.packet_id;
+  translated.packet_id = packet.packet_id;
   if (typeof packet.created_at === "string") translated.created_at = packet.created_at;
   if (packet.read_only === true) translated.read_only = true;
   if (typeof packet.title === "string") translated.title = packet.title;

@@ -1,16 +1,18 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { createRulingChannelForRuntime } from "../channel-factory";
   import { isFirstSavedAnswerReport } from "../draft-state";
+  import { canDownloadLabels } from "../labels-download";
   import {
     browserMatchMedia,
     initialNarrow,
     watchNarrow,
   } from "../layout";
-  import type { RuleResult, RulingChannel, SavedAnswerEntry } from "../types";
+  import type { RuleResult, RulingChannel, RulingPacket, SavedAnswerEntry, WorkbenchSnapshot } from "../types";
   import { answerValue, asChoiceList } from "./answer";
   import { registerAnswerSurfaces } from "./components/answers";
   import { sheetCountOf, sheetItemsOf } from "./item-adapt";
+  import { loadPacket } from "./load";
   import {
     channelPacketFromV2,
     itemById,
@@ -46,13 +48,13 @@
 
   let { packet: packetProp, channelFactory, touch: touchProp }: Props = $props();
 
-  const packet = JSON.parse(JSON.stringify(packetProp)) as PacketV2;
+  let packet = $state.raw(JSON.parse(JSON.stringify(packetProp)) as PacketV2);
 
   registerAnswerSurfaces();
 
   let states = $state<Map<string, RulingState>>(new Map());
   const surfaces = new Map<string, ItemSurface>();
-  let channel = $state<RulingChannel | null>(null);
+  let channel = $state.raw<RulingChannel | null>(null);
   let detectedTouch = $state(initialNarrow(browserMatchMedia()));
   const touch = $derived(touchProp ?? detectedTouch);
   let saveError = $state<string | null>(null);
@@ -60,17 +62,32 @@
   let editorHint = $state<string | null>(null);
   let showShortcuts = $state(false);
   let currentItem = $state<ItemV2 | null>(null);
+  let channelStatus = $state<string>("");
+  let accessNote = $state("");
+  let remainingCount = $state(0);
+  let totalOpenCount = $state(0);
+  let stillOpenCount = $state<number | undefined>(undefined);
+  let shownCount = $derived(packet.items.length);
 
   let busy = false;
   let savedAnswersLoaded = false;
   const undoStack: UndoEntry[][] = [];
   const queue: QueueItem[] = [];
-  const sheetItems = sheetItemsOf(packet);
-  const sheetCount = sheetCountOf(packet);
-  const sheetHeading = `${sheetCount} ${sheetCount === 1 ? "item needs" : "items need"} the offline sheet`;
-  const packetTitle =
-    typeof packet.title === "string" && packet.title.trim() !== "" ? packet.title : null;
-  const showEditor = packet.epistemic_mode === "triage";
+  const sheetItems = $derived(sheetItemsOf(packet));
+  const sheetCount = $derived(sheetCountOf(packet));
+  const sheetHeading = $derived(
+    `${sheetCount} ${sheetCount === 1 ? "item needs" : "items need"} the offline sheet`,
+  );
+  const packetTitle = $derived(
+    typeof packet.title === "string" && packet.title.trim() !== "" ? packet.title : null,
+  );
+  const showEditor = $derived(
+    packet.epistemic_mode === "triage" &&
+      (channel === null || typeof channel.getEditorLink === "function"),
+  );
+  const showDownload = $derived(canDownloadLabels(channelStatus as never, channel));
+  const showPaging = $derived(remainingCount > 0);
+  const canLoadNext = $derived(remainingCount > 0 && typeof channel?.nextPage === "function");
 
   function currentState(itemId: string): RulingState {
     return states.get(itemId) ?? { status: "unruled", value: null };
@@ -120,19 +137,71 @@
     void saveAnswer(itemId, answer, rewrite, typeof note === "string" ? note : undefined);
   }
 
-  untrack(() => {
-    for (const item of packet.items) {
+  function mountItems(next: PacketV2): void {
+    surfaces.clear();
+    states = new Map();
+    for (const item of next.items) {
       surfaces.set(
         item.item_id,
         createItemSurface(item, {
-          mode: packet.epistemic_mode,
+          mode: next.epistemic_mode,
           onAction: (action) => onSurfaceAction(item.item_id, action),
         }),
       );
       applyState(item.item_id, { status: "unruled", value: null });
     }
-    seedFromAnswers(savedAnswersOf(packet));
+    seedFromAnswers(savedAnswersOf(next));
+  }
+
+  untrack(() => {
+    mountItems(packet);
   });
+
+  function rawFromSnapshot(snap: WorkbenchSnapshot): unknown {
+    const embedded = snap.packet as (RulingPacket & { schema?: string }) | undefined;
+    if (embedded && embedded.schema === "doquet/2") {
+      return {
+        ...embedded,
+        answers: snap.answers,
+        revs: snap.revs,
+        packet_id: snap.packet_id,
+        epistemic_mode: snap.epistemic_mode,
+      };
+    }
+    return {
+      ...(embedded ?? {}),
+      packet_id: snap.packet_id,
+      created_at: embedded?.created_at ?? "",
+      epistemic_mode: snap.epistemic_mode,
+      origin: embedded?.origin ?? {
+        host: "",
+        store_kind: "",
+        store_path: "",
+        session_id: "",
+        task_id: "",
+      },
+      items: snap.items,
+      answers: snap.answers,
+      revs: snap.revs,
+    };
+  }
+
+  function applySnapshotCounts(snap: WorkbenchSnapshot | null): void {
+    remainingCount = snap?.remaining_count ?? 0;
+    totalOpenCount = snap?.total_open_count ?? packet.items.length;
+    stillOpenCount = snap?.still_open_count;
+  }
+
+  function reseedFromSnapshot(snap: WorkbenchSnapshot): void {
+    const loaded = loadPacket(rawFromSnapshot(snap));
+    if (!loaded.ok) {
+      saveError = loaded.errors[0]?.message ?? "Could not load the next page";
+      return;
+    }
+    packet = loaded.packet;
+    mountItems(packet);
+    applySnapshotCounts(snap);
+  }
 
   async function pump(): Promise<void> {
     if (busy) return;
@@ -146,7 +215,11 @@
   async function executeSave(job: SaveJob): Promise<void> {
     const item = itemById(packet, job.itemId);
     const ch = channel;
-    if (!item || !ch || !ch.canRule || !ch.snapshot) return;
+    if (!item || !ch || !ch.canRule || !ch.snapshot) {
+      saveError = ch ? channelErrorText(ch) : "Save failed";
+      await pump();
+      return;
+    }
     const previous = currentState(job.itemId);
     const previousEntry = ch.snapshot.answers[job.itemId];
     busy = true;
@@ -230,7 +303,13 @@
     for (const job of jobs) {
       const item = itemById(packet, job.itemId);
       const ch = channel;
-      if (!item || !ch || !ch.canRule || !ch.snapshot) return;
+      if (!item || !ch || !ch.canRule || !ch.snapshot) {
+        saveError = ch ? channelErrorText(ch) : "Save failed";
+        busy = false;
+        if (frame.length > 0) undoStack.push(frame);
+        await pump();
+        return;
+      }
       const previous = currentState(job.itemId);
       const previousEntry = ch.snapshot.answers[job.itemId];
       busy = true;
@@ -283,6 +362,99 @@
     void executeBatch(jobs);
   }
 
+  function relayedCandidateOf(item: ItemV2): {
+    ruling_id?: string;
+    verdicts?: Record<string, string>;
+    rewrite?: string | null;
+    owner_rewrite?: string | null;
+  } | null {
+    const agent = item.data.agent;
+    if (agent === null || typeof agent !== "object" || Array.isArray(agent)) return null;
+    const meta = (agent as { triage_meta?: { relayed_candidates?: unknown } }).triage_meta;
+    const candidates = meta?.relayed_candidates;
+    if (!Array.isArray(candidates) || candidates.length !== 1) return null;
+    const cand = candidates[0];
+    if (cand === null || typeof cand !== "object" || Array.isArray(cand)) return null;
+    return cand as {
+      ruling_id?: string;
+      verdicts?: Record<string, string>;
+      rewrite?: string | null;
+      owner_rewrite?: string | null;
+    };
+  }
+
+  async function executePromoteRelayed(itemIds: string[]): Promise<void> {
+    const ch = channel;
+    if (!ch || !ch.canRule || !ch.snapshot) {
+      saveError = ch ? channelErrorText(ch) : "Save failed";
+      await pump();
+      return;
+    }
+    if (typeof ch.submitBatch === "function") {
+      busy = true;
+      try {
+        const res = await ch.submitBatch({
+          action: "promote_relayed",
+          client_ids: itemIds,
+          packet_id: ch.snapshot.packet_id,
+        });
+        if (!res.ok) {
+          saveError = typeof res.error === "string" && res.error !== "" ? res.error : channelErrorText(ch);
+          return;
+        }
+        for (const itemId of itemIds) {
+          const saved = ch.snapshot?.answers[itemId];
+          if (saved?.answer) applyState(itemId, rulingStateFromEntry(saved));
+        }
+        saveError = null;
+      } catch (err) {
+        saveError = channelErrorText(ch, undefined, err);
+      } finally {
+        busy = false;
+        await pump();
+      }
+      return;
+    }
+    const jobs: SaveJob[] = [];
+    for (const itemId of itemIds) {
+      const item = itemById(packet, itemId);
+      if (!item) continue;
+      const cand = relayedCandidateOf(item);
+      if (!cand) continue;
+      jobs.push({
+        itemId,
+        answer: {
+          tags: cand.verdicts ?? {},
+          promoted_from_ruling_id: cand.ruling_id,
+        },
+        rewrite: cand.rewrite ?? cand.owner_rewrite ?? null,
+        note: undefined,
+      });
+    }
+    if (jobs.length === 0) return;
+    await executeBatch(jobs);
+  }
+
+  function onPromoteRelayed(itemIds: string[]): void {
+    if (itemIds.length === 0) return;
+    void executePromoteRelayed(itemIds);
+  }
+
+  async function onLoadNext(): Promise<void> {
+    const ch = channel;
+    if (!ch?.nextPage) return;
+    const ok = await ch.nextPage();
+    if (!ok || !ch.snapshot) {
+      saveError = channelErrorText(ch);
+      return;
+    }
+    reseedFromSnapshot(ch.snapshot);
+  }
+
+  function onDownloadLabels(): void {
+    channel?.downloadLabels?.();
+  }
+
   async function onOpenEditor(itemId: string): Promise<void> {
     const ch = channel;
     if (!ch?.getEditorLink) {
@@ -306,6 +478,7 @@
     if (!frame || frame.length === 0 || !ch) return;
     if (!ch.canRule) {
       saveError = channelErrorText(ch);
+      await pump();
       return;
     }
     busy = true;
@@ -313,7 +486,10 @@
     try {
       for (const entry of [...frame].reverse()) {
         const item = itemById(packet, entry.itemId);
-        if (!item || !ch.snapshot) return;
+        if (!item || !ch.snapshot) {
+          saveError = channelErrorText(ch);
+          return;
+        }
         const firstRuling = entry.previous.status === "unruled" || !entry.previousEntry?.answer;
         if (!firstRuling) firstRulingAll = false;
         const res = await ch.submitRule({
@@ -356,10 +532,7 @@
     await executeUndo();
   }
 
-  let channelStarted = false;
-  $effect(() => {
-    if (channelStarted) return;
-    channelStarted = true;
+  onMount(() => {
     const ch = channelFactory
       ? channelFactory()
       : createRulingChannelForRuntime({
@@ -367,8 +540,14 @@
           initialPacket: channelPacketFromV2(packet),
         });
     channel = ch;
+    channelStatus = ch.status;
+    accessNote = ch.accessNote;
+    applySnapshotCounts(ch.snapshot);
 
     const syncFromChannel = () => {
+      channelStatus = ch.status;
+      accessNote = ch.accessNote;
+      applySnapshotCounts(ch.snapshot);
       if (!ch.snapshot) return;
       if (isFirstSavedAnswerReport(savedAnswersLoaded, ch.status, true)) {
         savedAnswersLoaded = true;
@@ -432,6 +611,11 @@
     <h1 class="rl-headline">{packetTitle}</h1>
   </header>
 {/if}
+{#if accessNote}
+  <div class={`wb-banner ${channelStatus === "error" ? "bad" : ""}`.trim()} role="status">
+    {accessNote}
+  </div>
+{/if}
 {#if saveError}
   <div class="wb-banner bad" role="alert">{saveError}</div>
 {/if}
@@ -442,6 +626,21 @@
   <div class="wb-banner" role="status">{editorHint}</div>
 {/if}
 <div class="v2-shell-chrome">
+  {#if showPaging}
+    <span class="wb-muted">
+      Showing {shownCount} of {totalOpenCount} items{typeof stillOpenCount === "number" ? ` · ${stillOpenCount} open` : ""}
+    </span>
+  {/if}
+  {#if canLoadNext}
+    <button type="button" class="wb-btn-sm" onclick={() => void onLoadNext()}>
+      Load next ({remainingCount} remaining)
+    </button>
+  {/if}
+  {#if showDownload}
+    <button type="button" class="wb-btn-sm" onclick={() => onDownloadLabels()}>
+      Download labels.json
+    </button>
+  {/if}
   <button type="button" class="wb-btn-sm" onclick={() => (showShortcuts = true)}>
     ? Shortcuts
   </button>
@@ -455,6 +654,7 @@
   {onSkip}
   onUndo={() => void onUndo()}
   {onBatch}
+  {onPromoteRelayed}
   onOpenEditor={(itemId) => void onOpenEditor(itemId)}
   {showEditor}
   onCurrentItem={(item) => (currentItem = item)}

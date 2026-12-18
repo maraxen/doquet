@@ -558,6 +558,9 @@ function normalizePacket(raw: Record<string, unknown>): PacketV2 {
         if (key === "id" || key === "component") continue;
         next[key] = normalizeValue(value);
       }
+      if (component.component === "Suggestion" && !("value" in next)) {
+        next.value = { "@path": "/agent/suggested" };
+      }
       return next;
     });
   }
@@ -658,10 +661,17 @@ function validateV2(
     );
   }
 
+  if (typeof raw.packet_id !== "string" || raw.packet_id === "") {
+    errors.push(
+      error("missing_packet_id", "$.packet_id", `Packet is missing packet_id`),
+    );
+  }
+
   if (raw.views !== undefined) {
     if (!Array.isArray(raw.views)) {
       errors.push(error("unsupported_schema", "$.views", `views must be an array`));
     } else {
+      const seenViews = new Map<string, number>();
       for (let i = 0; i < raw.views.length; i++) {
         const view = raw.views[i];
         if (!isRecord(view) || typeof view.id !== "string" || typeof view.type !== "string" || !VIEW_TYPES.has(view.type)) {
@@ -672,16 +682,70 @@ function validateV2(
               `View at $.views[${i}] must have id and type stack, list or board`,
             ),
           );
+          continue;
+        }
+        const previous = seenViews.get(view.id);
+        if (previous !== undefined) {
+          errors.push(
+            error(
+              "duplicate_view",
+              `$.views[${i}].id`,
+              `Duplicate view id "${view.id}" at $.views[${i}] (also at $.views[${previous}])`,
+            ),
+          );
+        } else {
+          seenViews.set(view.id, i);
         }
       }
+      if (typeof raw.default_view === "string" && raw.default_view !== "") {
+        const declared = raw.views.filter((view) => isRecord(view) && typeof view.id === "string");
+        const pool =
+          declared.length > 0
+            ? declared.map((view) => (view as { id: string }).id)
+            : ["stack", "list"];
+        if (!pool.includes(raw.default_view)) {
+          errors.push(
+            error(
+              "bad_default_view",
+              "$.default_view",
+              `default_view "${raw.default_view}" names no view`,
+            ),
+          );
+        }
+      }
+    }
+  } else if (typeof raw.default_view === "string" && raw.default_view !== "") {
+    if (raw.default_view !== "stack" && raw.default_view !== "list") {
+      errors.push(
+        error(
+          "bad_default_view",
+          "$.default_view",
+          `default_view "${raw.default_view}" names no view`,
+        ),
+      );
     }
   }
 
   if (!Array.isArray(raw.items)) {
     errors.push(error("unsupported_schema", "$.items", `Packet items must be an array`));
   } else {
+    const seenItems = new Map<string, number>();
     for (let i = 0; i < raw.items.length; i++) {
       checkItem(raw.items[i], i, errors);
+      const item = raw.items[i];
+      if (!isRecord(item) || typeof item.item_id !== "string" || item.item_id === "") continue;
+      const previous = seenItems.get(item.item_id);
+      if (previous !== undefined) {
+        errors.push(
+          error(
+            "duplicate_item",
+            `$.items[${i}].item_id`,
+            `Duplicate item_id "${item.item_id}" at items[${i}] (also at items[${previous}])`,
+          ),
+        );
+      } else {
+        seenItems.set(item.item_id, i);
+      }
     }
   }
 
@@ -711,6 +775,12 @@ export function loadPacket(
         if (!loaded.ok) return loaded;
         return { ok: true, packet: loaded.packet, translated: true };
       } catch (err) {
+        if (err instanceof RangeError) {
+          return {
+            ok: false,
+            errors: [error("nesting_too_deep", "$", "nesting too deep")],
+          };
+        }
         const msg = err instanceof Error ? err.message : String(err);
         return {
           ok: false,
@@ -730,7 +800,21 @@ export function loadPacket(
     };
   }
 
-  const loaded = validateV2(raw);
-  if (!loaded.ok) return loaded;
-  return { ok: true, packet: loaded.packet, translated: false };
+  try {
+    const loaded = validateV2(raw);
+    if (!loaded.ok) return loaded;
+    return { ok: true, packet: loaded.packet, translated: false };
+  } catch (err) {
+    if (err instanceof RangeError) {
+      return {
+        ok: false,
+        errors: [error("nesting_too_deep", "$", "nesting too deep")],
+      };
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    return {
+      ok: false,
+      errors: [error("unsupported_schema", "$", `could not load v2 packet: ${msg}`)],
+    };
+  }
 }

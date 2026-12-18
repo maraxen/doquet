@@ -1,6 +1,4 @@
 <script lang="ts">
-  import { resolveDynamic } from "../a2ui/resolve";
-  import { rulingCatalog } from "../catalog";
   import type { ItemSurface } from "../surface";
 
   interface Props {
@@ -9,26 +7,19 @@
     text?: unknown;
   }
 
-  let { surface, text }: Props = $props();
+  let { surface, value, text }: Props = $props();
 
-  function isRecord(value: unknown): value is Record<string, unknown> {
-    return value !== null && typeof value === "object" && !Array.isArray(value);
+  function isRecord(rec: unknown): rec is Record<string, unknown> {
+    return rec !== null && typeof rec === "object" && !Array.isArray(rec);
   }
 
   const ruling = $derived(surface.model.data.ruling);
   const ruled = $derived(isRecord(ruling) && ruling.status === "ruled");
   const agrees = $derived(
-    resolveDynamic(
-      {
-        "@call": "agreesWithSuggestion",
-        args: {
-          ruling: { "@path": "/ruling" },
-          suggested: { "@path": "/agent/suggested" },
-        },
-      },
-      surface.model.data,
-      rulingCatalog.functions,
-    ) === true,
+    ruled &&
+      value !== undefined &&
+      isRecord(ruling) &&
+      ruling.value === value,
   );
   const suggestionText = $derived(typeof text === "string" ? text : "");
 </script>

@@ -31,6 +31,7 @@ function validChoicePacket(): PacketV2 {
     epistemic_mode: "triage",
     catalog: CATALOG,
     a2ui_version: "1.0",
+    packet_id: "pkt-v2-load",
     items: [
       {
         item_id: "item-1",
@@ -847,6 +848,74 @@ test("loadPacket over 10 odd v1-shaped inputs never throws and returns ok:false"
     const result = loadPacket(input);
     expect(result.ok).toBe(false);
   }
+});
+
+test("missing_packet_id: a v2 packet without packet_id is refused", () => {
+  const packet = validChoicePacket();
+  delete (packet as { packet_id?: string }).packet_id;
+  const result = loadPacket(packet);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.some((error) => error.code === "missing_packet_id")).toBe(true);
+});
+
+test("duplicate_item: duplicate item_id names both indices", () => {
+  const packet = validChoicePacket();
+  const item = packet.items[0]!;
+  packet.items = [item, { ...item }];
+  const result = loadPacket(packet);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  const match = result.errors.find((error) => error.code === "duplicate_item");
+  expect(match).toBeDefined();
+  expect(match?.message).toContain("0");
+  expect(match?.message).toContain("1");
+});
+
+test("duplicate view ids are refused", () => {
+  const packet = {
+    ...validChoicePacket(),
+    views: [
+      { id: "list", type: "list" as const },
+      { id: "list", type: "stack" as const },
+    ],
+  };
+  const result = loadPacket(packet);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.some((error) => error.message.toLowerCase().includes("view"))).toBe(true);
+});
+
+test("default_view naming no view is refused", () => {
+  const packet = {
+    ...validChoicePacket(),
+    views: [{ id: "list", type: "list" as const }],
+    default_view: "missing",
+  };
+  const result = loadPacket(packet);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.some((error) => error.path.includes("default_view"))).toBe(true);
+});
+
+test("loadPacket maps a deep native v2 chain to nesting_too_deep", () => {
+  let nested: Record<string, unknown> = { title: "A card" };
+  for (let i = 0; i < 20000; i++) nested = { n: nested };
+  const packet = validChoicePacket();
+  packet.epistemic_mode = "blind";
+  packet.items[0]!.data = { item: nested };
+  packet.items[0]!.facets = { deck: "alpha" };
+  let thrown: unknown;
+  let result: ReturnType<typeof loadPacket> | undefined;
+  try {
+    result = loadPacket(packet);
+  } catch (err) {
+    thrown = err;
+  }
+  expect(thrown).toBeUndefined();
+  expect(result?.ok).toBe(false);
+  if (!result || result.ok) return;
+  expect(result.errors.some((error) => error.code === "nesting_too_deep")).toBe(true);
 });
 
 test("a native v2 packet may carry sheet_items", () => {

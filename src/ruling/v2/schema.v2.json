@@ -3,7 +3,7 @@
   "$id": "urn:doquet:schema:ruling.v2",
   "title": "doquet ruling packet schema v2",
   "type": "object",
-  "required": ["schema", "epistemic_mode", "catalog", "a2ui_version", "items"],
+  "required": ["schema", "epistemic_mode", "catalog", "a2ui_version", "packet_id", "items"],
   "properties": {
     "schema": { "type": "string", "const": "doquet/2" },
     "epistemic_mode": { "type": "string", "enum": ["blind", "triage"] },
@@ -27,7 +27,7 @@
       "type": "array",
       "items": { "type": "object" }
     },
-    "packet_id": { "type": "string" },
+    "packet_id": { "type": "string", "minLength": 1 },
     "created_at": { "type": "string" },
     "read_only": { "type": "boolean" },
     "title": { "type": "string" },

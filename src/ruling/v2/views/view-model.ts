@@ -127,7 +127,10 @@ export function groupItems(
     const missing: ItemV2[] = [];
     const missingKey = `No ${facetKey}`;
     for (const item of items) {
-      const value = item.facets?.[facetKey];
+      const value =
+        item.facets !== undefined && Object.hasOwn(item.facets, facetKey)
+          ? item.facets[facetKey]
+          : undefined;
       if (value === undefined) {
         missing.push(item);
         continue;
@@ -167,8 +170,14 @@ export function sortItems(items: ItemV2[], sortBy?: string): ItemV2[] {
   const facetKey = facetKeyOf(sortBy);
   if (facetKey === null) return [...items];
   indexed.sort((left, right) => {
-    const a = left.item.facets?.[facetKey];
-    const b = right.item.facets?.[facetKey];
+    const a =
+      left.item.facets !== undefined && Object.hasOwn(left.item.facets, facetKey)
+        ? left.item.facets[facetKey]
+        : undefined;
+    const b =
+      right.item.facets !== undefined && Object.hasOwn(right.item.facets, facetKey)
+        ? right.item.facets[facetKey]
+        : undefined;
     if (a === undefined && b === undefined) return left.index - right.index;
     if (a === undefined) return 1;
     if (b === undefined) return -1;

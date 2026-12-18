@@ -91,6 +91,7 @@ function packetOf(items: ItemV2[], extra: Partial<PacketV2> = {}): PacketV2 {
     epistemic_mode: "triage",
     catalog: CATALOG_ID,
     a2ui_version: "1.0",
+    packet_id: "pkt-v2-views",
     items,
     ...extra,
   };
@@ -911,4 +912,45 @@ test("Escape and the backdrop close the search panel", async () => {
   expect(target.querySelector('[aria-label="Search and filters"][role="dialog"]')).toBeNull();
   unmount(instance);
   target.remove();
+});
+
+test("StackView plain u undoes on the All ruled end state", async () => {
+  const item = loadItems(packetOf([choiceItem("idea-1")]))[0]!;
+  const undos: number[] = [];
+  const states = new Map<string, RulingState>([
+    ["idea-1", { status: "ruled", value: "promote_to_spec" }],
+  ]);
+  const { target, instance, unmount } = await mountStack({
+    item,
+    states,
+    onRule: () => {},
+    onSkip: () => {},
+    onUndo: () => {
+      undos.push(1);
+    },
+  });
+  expect(target.textContent).toContain("All ruled");
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "u", bubbles: true }));
+  expect(undos).toEqual([1]);
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "z", bubbles: true }));
+  expect(undos).toEqual([1, 1]);
+  unmount(instance);
+  target.remove();
+});
+
+test("groupItems and sortItems ignore inherited facet:__proto__ and facet:constructor", async () => {
+  const { groupItems, sortItems } = await loadViewModel();
+  const items = loadItems(
+    packetOf([
+      choiceItem("idea-1", { facets: { deck: "alpha" } }),
+      choiceItem("idea-2", { facets: { deck: "beta" } }),
+    ]),
+  );
+  const groups = groupItems(items, new Map(), "facet:__proto__");
+  expect(groups).toHaveLength(1);
+  expect(groups[0]?.key).toBe("No __proto__");
+  expect(groups[0]?.items.map((item) => item.item_id)).toEqual(["idea-1", "idea-2"]);
+  const ctorGroups = groupItems(items, new Map(), "facet:constructor");
+  expect(ctorGroups[0]?.key).toBe("No constructor");
+  expect(sortItems(items, "facet:__proto__").map((item) => item.item_id)).toEqual(["idea-1", "idea-2"]);
 });

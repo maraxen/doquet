@@ -19,6 +19,7 @@
     onSkip: (itemId: string) => void;
     onUndo: () => void;
     onBatch?: (itemIds: string[], value: unknown) => void;
+    onPromoteRelayed?: (itemIds: string[]) => void;
     onOpenEditor?: (itemId: string) => void;
     showEditor?: boolean;
   }
@@ -32,6 +33,7 @@
     blind = false,
     onUndo,
     onBatch,
+    onPromoteRelayed,
     onOpenEditor,
     showEditor = false,
   }: Props = $props();
@@ -53,6 +55,17 @@
   const allClassify = $derived(
     selectedItems.length > 0 &&
       selectedItems.every((item) => item.ruling.kind === "choice" && Array.isArray((item.ruling as { options?: string[] }).options)),
+  );
+  const allPromoteRelayed = $derived(
+    selectedItems.length > 0 &&
+      selectedItems.every((item) => {
+        const agent = item.data.agent;
+        const meta =
+          agent !== null && typeof agent === "object" && !Array.isArray(agent)
+            ? (agent as { triage_meta?: { batch_kind?: string; workflow_status?: string } }).triage_meta
+            : undefined;
+        return meta?.batch_kind === "promote_relayed" && meta?.workflow_status === "relayed";
+      }),
   );
 
   function toggleBatchSelect(item: ItemV2, shiftKey = false): void {
@@ -80,6 +93,13 @@
     onBatch?.(ids, value);
     batchSelected = new Set();
   }
+
+  function applyPromoteRelayed(): void {
+    const ids = selectedItems.map((item) => item.item_id);
+    if (ids.length === 0) return;
+    onPromoteRelayed?.(ids);
+    batchSelected = new Set();
+  }
 </script>
 
 <div class="v2-list">
@@ -89,6 +109,11 @@
   {#if batchSelected.size > 0}
     <section class="wb-batch-bar" aria-label="Safe batch actions">
       <strong>{batchSelected.size} selected</strong>
+      {#if allPromoteRelayed}
+        <button type="button" class="wb-btn-sm primary" onclick={() => applyPromoteRelayed()}>
+          Promote relayed ({batchSelected.size})
+        </button>
+      {/if}
       {#if allAck}
         <button type="button" class="wb-btn-sm primary" onclick={() => applyBatch("ack")}>
           Acknowledge selected ({batchSelected.size})
