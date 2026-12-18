@@ -34,7 +34,15 @@ function rewriteSpecifier(fromFile: string, specifier: string, outRoot: string):
     return rel.replaceAll("\\", "/");
   }
   const found = existingPath(abs);
-  return pathToFileURL(found ?? abs).href;
+  const resolved = found ?? abs;
+  if (resolved.endsWith(`${join("src/ruling/v2/components", "answers.ts")}`) || resolved.endsWith("answers.ts")) {
+    const compiled = join(outRoot, relative(REPO_ROOT, resolved) + ".js");
+    const fromOut = join(outRoot, relative(REPO_ROOT, fromFile) + ".js");
+    let rel = relative(dirname(fromOut), compiled);
+    if (!rel.startsWith(".")) rel = "./" + rel;
+    return rel.replaceAll("\\", "/");
+  }
+  return pathToFileURL(resolved).href;
 }
 
 function rewriteImports(code: string, fromFile: string, outRoot: string): string {
@@ -112,6 +120,13 @@ const CLIENT_SVELTE_FILES = [
   "src/ruling/v2/views/ListView.svelte",
   "src/ruling/v2/views/BoardView.svelte",
   "src/ruling/v2/views/ViewHost.svelte",
+  "src/ruling/components/KeyboardLegend.svelte",
+  "src/ruling/components/RulingLayout.svelte",
+  "src/ruling/components/SheetOnlyList.svelte",
+  "src/ruling/components/TriageWorkbench.svelte",
+  "src/ruling/components/BlindWorkbench.svelte",
+  "src/ruling/components/RulingShell.svelte",
+  "src/ruling/v2/V2Shell.svelte",
 ];
 
 /**
@@ -122,10 +137,10 @@ export function compileClientCardTree(outRoot: string): string {
   mkdirSync(outRoot, { recursive: true });
   compileSvelteModule(join(REPO_ROOT, "src/ruling/v2/a2ui/data-model.svelte.ts"), outRoot);
   compileSvelteModule(join(REPO_ROOT, "src/ruling/v2/answer-draft.svelte.ts"), outRoot);
+  compileTsModule(join(REPO_ROOT, "src/ruling/v2/components/answers.ts"), outRoot);
   for (const rel of CLIENT_SVELTE_FILES) {
     compileSvelteFile(join(REPO_ROOT, rel), outRoot);
   }
-  compileTsModule(join(REPO_ROOT, "src/ruling/v2/components/answers.ts"), outRoot);
   compileTsModule(join(REPO_ROOT, "src/ruling/v2/views/view-model.ts"), outRoot);
   compileTsModule(join(REPO_ROOT, "src/ruling/v2/answer.ts"), outRoot);
   return pathToFileURL(join(outRoot, "src/ruling/v2/components/A2uiCard.svelte.js")).href;

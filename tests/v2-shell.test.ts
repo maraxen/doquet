@@ -1,0 +1,732 @@
+import { afterAll, expect, test } from "bun:test";
+import { plugin } from "bun";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { compile, compileModule } from "svelte/compiler";
+import { render } from "svelte/server";
+import { createOfflineSheetChannel } from "../src/ruling/ArtifactRulingChannel";
+import {
+  createLocalRulingChannel,
+  type LocalEventSource,
+} from "../src/ruling/LocalRulingChannel";
+import type { RulingChannel, RulingPacket, SavedAnswerEntry } from "../src/ruling/types";
+import { CATALOG_ID } from "../src/ruling/v2/catalog";
+import { loadPacket } from "../src/ruling/v2/load";
+import type { ItemV2, PacketV2 } from "../src/ruling/v2/types";
+import { installHappyDom } from "./helpers/happy-dom";
+import { compileClientAnswers, compileClientCardTree } from "./helpers/svelte-client";
+
+plugin({
+  name: "svelte-v2-shell",
+  setup(build) {
+    build.onLoad({ filter: /\.svelte$/ }, ({ path }) => {
+      const source = readFileSync(path, "utf8");
+      const { js } = compile(source, { filename: path, generate: "server" });
+      return { contents: js.code, loader: "js" };
+    });
+    build.onLoad({ filter: /\.svelte\.ts$/ }, ({ path }) => {
+      const source = readFileSync(path, "utf8");
+      const transpiled = new Bun.Transpiler({ loader: "ts" }).transformSync(source);
+      const { js } = compileModule(transpiled, {
+        filename: path.replace(/\.ts$/, ".js"),
+        generate: "client",
+      });
+      return { contents: js.code, loader: "js" };
+    });
+  },
+});
+
+const clientOut = join(import.meta.dir, ".v2-shell-client");
+const fixtures = join(import.meta.dir, "../fixtures/ruling");
+
+afterAll(() => {
+  try {
+    rmSync(clientOut, { recursive: true, force: true });
+  } catch {
+    // Client output is written only by the mount tests.
+  }
+});
+
+function origin(): RulingPacket["origin"] {
+  return {
+    host: "local",
+    store_kind: "rubric_store",
+    store_path: "",
+    session_id: "s-shell",
+    task_id: "t-shell",
+  };
+}
+
+function choiceItem(
+  itemId: string,
+  opts: { title?: string; note?: "none" | "optional" | "required"; reveal?: boolean } = {},
+): ItemV2 {
+  const title = opts.title ?? itemId;
+  const reveal = opts.reveal === true;
+  return {
+    item_id: itemId,
+    inputs_sha256: "a".repeat(64),
+    ruling: {
+      kind: "choice",
+      choices: [
+        { value: "promote_to_spec", label: "Write a spec", key: "y", swipe: "right" },
+        { value: "defer", label: "Park it", key: "h", swipe: "left" },
+      ],
+      ...(opts.note !== undefined ? { note: opts.note } : {}),
+    },
+    data: { item: { title, body: `${title} body` }, agent: {} },
+    card: [
+      {
+        id: "root",
+        component: "Card",
+        title: { "@path": "/item/title" },
+        children: reveal ? ["body", "answer", "asPromote", "asDefer", "skipped"] : ["body", "answer"],
+      },
+      { id: "body", component: "Text", text: { "@path": "/item/body" } },
+      { id: "answer", component: "Choices" },
+      ...(reveal
+        ? [
+            {
+              id: "asPromote",
+              component: "Reveal",
+              when: { "@call": "isRuledAs", args: { value: "promote_to_spec" } },
+              child: "promoteMark",
+            },
+            { id: "promoteMark", component: "Text", text: "RULED_PROMOTE" },
+            {
+              id: "asDefer",
+              component: "Reveal",
+              when: { "@call": "isRuledAs", args: { value: "defer" } },
+              child: "deferMark",
+            },
+            { id: "deferMark", component: "Text", text: "RULED_DEFER" },
+            {
+              id: "skipped",
+              component: "Reveal",
+              when: { "@call": "isSkipped" },
+              child: "skipMark",
+            },
+            { id: "skipMark", component: "Text", text: "SKIPPED_MARK" },
+          ]
+        : []),
+    ],
+  };
+}
+
+function ackItem(itemId: string): ItemV2 {
+  return {
+    item_id: itemId,
+    inputs_sha256: "b".repeat(64),
+    ruling: {
+      kind: "ack",
+      actions: ["ack", "dismiss"],
+      needs_quote: true,
+      require_note: true,
+      note: "required",
+    },
+    data: { item: { title: "Ack card", body: "Please acknowledge." }, agent: {} },
+    card: [
+      {
+        id: "root",
+        component: "Card",
+        title: { "@path": "/item/title" },
+        children: ["body", "answer"],
+      },
+      { id: "body", component: "Text", text: { "@path": "/item/body" } },
+      { id: "answer", component: "Choices" },
+    ],
+  };
+}
+
+function tagsItem(itemId: string): ItemV2 {
+  return {
+    item_id: itemId,
+    inputs_sha256: "c".repeat(64),
+    ruling: {
+      kind: "tags",
+      tags: ["claim_scope"],
+      severities: ["clear", "mild"],
+      allow_rewrite: true,
+    },
+    data: { item: { title: "Tags card", body: "Sample sentence." }, agent: {} },
+    card: [
+      {
+        id: "root",
+        component: "Card",
+        title: { "@path": "/item/title" },
+        children: ["body", "tags", "rewrite"],
+      },
+      { id: "body", component: "Text", text: { "@path": "/item/body" } },
+      { id: "tags", component: "TagVerdicts" },
+      { id: "rewrite", component: "ProseRewrite" },
+    ],
+  };
+}
+
+function v2Packet(items: ItemV2[], extra: Record<string, unknown> = {}): PacketV2 & Record<string, unknown> {
+  const raw = {
+    schema: "doquet/2" as const,
+    epistemic_mode: "triage" as const,
+    catalog: CATALOG_ID,
+    a2ui_version: "1.0" as const,
+    packet_id: "pkt-v2-shell",
+    created_at: "2026-12-18T00:00:00Z",
+    origin: origin(),
+    views: [{ id: "board", type: "board" as const }],
+    default_view: "board",
+    items,
+    ...extra,
+  };
+  const loaded = loadPacket(raw);
+  if (!loaded.ok) {
+    throw new Error(loaded.errors.map((err) => err.message).join("; "));
+  }
+  return { ...loaded.packet, ...raw, items: loaded.packet.items };
+}
+
+function v1TriagePacket(): RulingPacket {
+  return JSON.parse(readFileSync(join(fixtures, "triage-mixed.json"), "utf8")) as RulingPacket;
+}
+
+function v1ChoicePacket(): RulingPacket {
+  return {
+    schema_version: "ruling.v1",
+    packet_v: 2,
+    packet_id: "pkt-v2-shell",
+    created_at: "2026-12-18T00:00:00Z",
+    epistemic_mode: "triage",
+    origin: origin(),
+    items: [
+      {
+        item_id: "idea-1",
+        feature: "ideas",
+        adapter: "ideas.triage",
+        inputs_sha256: "a".repeat(64),
+        answer: {
+          kind: "binary",
+          positive: "promote_to_spec",
+          negative: "defer",
+          labels: { promote_to_spec: "Write a spec", defer: "Park it" },
+        },
+        show: { text: "idea-1 body" },
+      },
+    ],
+  };
+}
+
+function channelPacketFromV2(packet: PacketV2 & Record<string, unknown>): RulingPacket {
+  return {
+    packet_id: String(packet.packet_id ?? "pkt-v2-shell"),
+    created_at: String(packet.created_at ?? "2026-12-18T00:00:00Z"),
+    epistemic_mode: packet.epistemic_mode,
+    origin: (packet.origin as RulingPacket["origin"] | undefined) ?? origin(),
+    items: packet.items.map((item) => ({
+      item_id: item.item_id,
+      client_id: item.item_id,
+      feature: "v2",
+      adapter: "v2",
+      inputs_sha256: item.inputs_sha256,
+      answer: { kind: "preview" as const },
+      show: { text: item.item_id },
+    })),
+    answers: answersRecord(packet),
+  };
+}
+
+function answersRecord(packet: PacketV2 & Record<string, unknown>): Record<string, SavedAnswerEntry> {
+  const fromPacket = packet.answers;
+  if (fromPacket && typeof fromPacket === "object" && !Array.isArray(fromPacket)) {
+    return fromPacket as Record<string, SavedAnswerEntry>;
+  }
+  const saved = packet.saved_answers;
+  if (!Array.isArray(saved)) return {};
+  const out: Record<string, SavedAnswerEntry> = {};
+  saved.forEach((entry, index) => {
+    const rec = entry as SavedAnswerEntry & { item_id?: string; client_id?: string };
+    const id = rec.item_id ?? rec.client_id ?? packet.items[index]?.item_id;
+    if (typeof id === "string") out[id] = rec;
+  });
+  return out;
+}
+
+class FakeEs implements LocalEventSource {
+  onerror: ((ev: unknown) => void) | null = null;
+  addEventListener(): void {}
+  close(): void {}
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status });
+}
+
+async function liveLocalChannel(
+  packet: RulingPacket,
+  opts: { readOnly?: boolean } = {},
+): Promise<RulingChannel> {
+  const readOnly = opts.readOnly === true;
+  const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith("/session")) {
+      return json({ ok: true, epistemic_mode: packet.epistemic_mode, read_only: readOnly });
+    }
+    if (url.endsWith("/packet")) {
+      return json({
+        packet_v: 2,
+        packet_id: packet.packet_id,
+        epistemic_mode: packet.epistemic_mode,
+        read_only: readOnly,
+        total_open_count: packet.items.length,
+        remaining_count: 0,
+        items: packet.items,
+        revs: packet.revs ?? {},
+        answers: packet.answers ?? {},
+      });
+    }
+    if (url.endsWith("/rule")) {
+      if (readOnly) {
+        return json({ ok: false, reason: "owner_confirmation_required", error: "read-only" }, 403);
+      }
+      const submission = JSON.parse(String(init?.body ?? "{}")) as {
+        expected_rev?: number;
+      };
+      return json({
+        ok: true,
+        ruling_id: "r-shell",
+        new_rev: (submission.expected_rev ?? 0) + 1,
+        still_open_count: 0,
+      });
+    }
+    return json({}, 404);
+  }) as typeof fetch;
+
+  const channel = createLocalRulingChannel({
+    expectedMode: packet.epistemic_mode,
+    initialPacket: packet,
+    fetchImpl: fakeFetch,
+    EventSourceImpl: FakeEs,
+    locationObj: {
+      origin: "http://127.0.0.1:4123",
+      pathname: "/",
+      search: "",
+      hash: "#mrx_token=tok_shell",
+    },
+    historyObj: { replaceState() {} },
+    storageObj: { getItem: () => null, setItem() {} },
+  });
+  await waitFor(() => channel.status === "live" || channel.status === "read-only");
+  return channel;
+}
+
+async function waitFor(pred: () => boolean, ms = 400): Promise<void> {
+  const start = Date.now();
+  while (!pred()) {
+    if (Date.now() - start > ms) throw new Error("timed out waiting for channel");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+async function settle(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await Promise.resolve();
+}
+
+function embedPacket(packet: unknown): () => void {
+  const g = globalThis as Record<string, unknown>;
+  const prev = g.document;
+  g.document = {
+    getElementById: (id: string) =>
+      id === "mrx-ruling-packet" ? { textContent: JSON.stringify(packet) } : null,
+    querySelector: () => null,
+  };
+  return () => {
+    g.document = prev;
+  };
+}
+
+function embedPacketInDom(packet: unknown): void {
+  const existing = document.getElementById("mrx-ruling-packet");
+  existing?.remove();
+  const el = document.createElement("script");
+  el.id = "mrx-ruling-packet";
+  el.type = "application/json";
+  el.textContent = JSON.stringify(packet);
+  document.body.appendChild(el);
+}
+
+async function mountClient(
+  componentPath: string,
+  props: Record<string, unknown>,
+  embed?: unknown,
+): Promise<{
+  target: HTMLElement;
+  instance: unknown;
+  unmount: (instance: unknown) => void;
+  flushSync: (fn?: () => void) => void;
+}> {
+  installHappyDom();
+  if (embed !== undefined) embedPacketInDom(embed);
+  mkdirSync(clientOut, { recursive: true });
+  compileClientCardTree(clientOut);
+  const answersUrl = compileClientAnswers(clientOut);
+  const { registerAnswerSurfaces } = (await import(answersUrl + "?t=" + Date.now())) as {
+    registerAnswerSurfaces: () => void;
+  };
+  registerAnswerSurfaces();
+  const url = pathToFileURL(join(clientOut, componentPath + ".js")).href;
+  const { default: Component } = (await import(url + "?t=" + Date.now())) as { default: unknown };
+  const { mount, unmount, flushSync } = (await import(
+    pathToFileURL(join(import.meta.dir, "../node_modules/svelte/src/index-client.js")).href
+  )) as {
+    mount: (component: unknown, options: { target: Element; props: Record<string, unknown> }) => unknown;
+    unmount: (instance: unknown) => void;
+    flushSync: (fn?: () => void) => void;
+  };
+  const target = document.createElement("div");
+  document.body.appendChild(target);
+  const instance = mount(Component, { target, props });
+  flushSync();
+  return { target, instance, unmount, flushSync };
+}
+
+function clickButton(target: HTMLElement, label: string): void {
+  const button = [...target.querySelectorAll("button")].find((entry) =>
+    entry.textContent?.includes(label),
+  );
+  expect(button).toBeDefined();
+  button?.click();
+}
+
+function typeField(field: HTMLTextAreaElement | HTMLInputElement, value: string, flushSync: (fn?: () => void) => void): void {
+  field.value = value;
+  field.dispatchEvent(new window.Event("input", { bubbles: true }));
+  flushSync();
+}
+
+function entryCore(entry: SavedAnswerEntry | undefined): { answer: unknown; rewrite: unknown; skipped?: unknown } {
+  return {
+    answer: entry?.answer,
+    rewrite: entry?.rewrite ?? null,
+    ...(entry?.skipped !== undefined ? { skipped: entry.skipped } : {}),
+  };
+}
+
+test("a v1 embedded packet still mounts the v1 workbench", async () => {
+  const restore = embedPacket(v1TriagePacket());
+  try {
+    const { default: RulingShell } = await import("../src/ruling/components/RulingShell.svelte");
+    const html = render(RulingShell, { props: {} }).body;
+    expect(html).toContain("Loading workbench");
+    expect(html).not.toContain("v2-host");
+  } finally {
+    restore();
+  }
+
+  const mounted = await mountClient("src/ruling/components/RulingShell.svelte", {}, v1TriagePacket());
+  await settle();
+  await waitFor(() => (mounted.target.textContent ?? "").includes("Triage"), 1500);
+  expect(mounted.target.textContent).toContain("Triage");
+  expect(mounted.target.innerHTML).not.toContain("v2-host");
+  expect(mounted.target.querySelector("[data-epistemic-mode='triage']")).not.toBeNull();
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+});
+
+test("a doquet/2 embedded packet loads through V2Shell and shows the card", async () => {
+  const packet = v2Packet([choiceItem("idea-1")]);
+  const mounted = await mountClient("src/ruling/components/RulingShell.svelte", {}, packet);
+  await settle();
+  await waitFor(() => (mounted.target.textContent ?? "").includes("idea-1"), 1500);
+  expect(mounted.target.innerHTML).toContain("v2-host");
+  expect(mounted.target.textContent).toContain("Write a spec");
+  expect(mounted.target.querySelector("[data-epistemic-mode='triage']")).toBeNull();
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+});
+
+test("choice ruling through V2Shell with LocalRulingChannel stores a SavedAnswerEntry deep-equal to v1", async () => {
+  const v1Packet = v1ChoicePacket();
+  const v1Channel = await liveLocalChannel(v1Packet);
+  const v1Res = await v1Channel.submitRule({
+    client_id: "idea-1",
+    packet_id: v1Packet.packet_id,
+    inputs_sha256: "a".repeat(64),
+    expected_rev: 0,
+    answer: { value: "promote_to_spec" },
+    rewrite: null,
+  });
+  expect(v1Res.ok).toBe(true);
+  const v1Entry = v1Channel.snapshot?.answers["idea-1"];
+  v1Channel.destroy();
+
+  const packet = v2Packet([choiceItem("idea-1")]);
+  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "Write a spec");
+  await waitFor(() => channel.snapshot?.answers["idea-1"] !== undefined);
+  const v2Entry = channel.snapshot?.answers["idea-1"];
+  expect(entryCore(v2Entry)).toEqual(entryCore(v1Entry));
+  expect(v2Entry?.answer).toEqual({ value: "promote_to_spec" });
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("ack with a required note saves {action, note, quote} deep-equal to v1", async () => {
+  const v1Packet: RulingPacket = {
+    schema_version: "ruling.v1",
+    packet_v: 2,
+    packet_id: "pkt-v2-shell",
+    created_at: "2026-12-18T00:00:00Z",
+    epistemic_mode: "triage",
+    origin: origin(),
+    items: [
+      {
+        item_id: "ack-1",
+        feature: "feedback",
+        adapter: "prose.feedback",
+        inputs_sha256: "b".repeat(64),
+        answer: {
+          kind: "ack",
+          actions: ["ack", "dismiss"],
+          needs_quote: true,
+          require_note: true,
+        },
+        show: { text: "Please acknowledge." },
+        triage_meta: { needs_quote: true },
+      },
+    ],
+  };
+  const v1Channel = await liveLocalChannel(v1Packet);
+  const v1Res = await v1Channel.submitRule({
+    client_id: "ack-1",
+    packet_id: v1Packet.packet_id,
+    inputs_sha256: "b".repeat(64),
+    expected_rev: 0,
+    answer: { action: "ack", note: "Seen in review", quote: "verbatim quote" },
+    rewrite: null,
+  });
+  expect(v1Res.ok).toBe(true);
+  const v1Entry = v1Channel.snapshot?.answers["ack-1"];
+  v1Channel.destroy();
+
+  const packet = v2Packet([ackItem("ack-1")]);
+  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  const note = mounted.target.querySelector("textarea") as HTMLTextAreaElement | null;
+  const quote = mounted.target.querySelector("input[type='text']") as HTMLInputElement | null;
+  expect(note).not.toBeNull();
+  expect(quote).not.toBeNull();
+  if (note) typeField(note, "Seen in review", mounted.flushSync);
+  if (quote) typeField(quote, "verbatim quote", mounted.flushSync);
+  clickButton(mounted.target, "Ack");
+  await waitFor(() => channel.snapshot?.answers["ack-1"] !== undefined);
+  const v2Entry = channel.snapshot?.answers["ack-1"];
+  expect(v2Entry?.answer).toEqual({ action: "ack", note: "Seen in review", quote: "verbatim quote" });
+  expect(Object.keys(v2Entry?.answer ?? {})).toEqual(["action", "note", "quote"]);
+  expect(entryCore(v2Entry)).toEqual(entryCore(v1Entry));
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("rewrite is saved beside the answer where v1 puts it", async () => {
+  const packet = v2Packet([tagsItem("tags-1")]);
+  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "clear");
+  const rewrite = mounted.target.querySelector("textarea") as HTMLTextAreaElement | null;
+  expect(rewrite).not.toBeNull();
+  if (rewrite) typeField(rewrite, "Scoped sentence.", mounted.flushSync);
+  clickButton(mounted.target, "Save");
+  await waitFor(() => channel.snapshot?.answers["tags-1"] !== undefined);
+  const entry = channel.snapshot?.answers["tags-1"];
+  expect(entry?.answer).toEqual({ tags: { claim_scope: "clear" } });
+  expect(entry?.rewrite).toBe("Scoped sentence.");
+  expect(entry?.answer).not.toHaveProperty("rewrite");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("rule, undo, then a different rule leaves the last value in the channel and /ruling", async () => {
+  const packet = v2Packet([choiceItem("idea-1", { reveal: true })]);
+  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "Write a spec");
+  await waitFor(() => (mounted.target.textContent ?? "").includes("RULED_PROMOTE"));
+  clickButton(mounted.target, "Undo");
+  await settle();
+  mounted.flushSync();
+  clickButton(mounted.target, "Park it");
+  await waitFor(() => {
+    const answer = channel.snapshot?.answers["idea-1"]?.answer as { value?: string } | undefined;
+    return answer?.value === "defer" && (mounted.target.textContent ?? "").includes("RULED_DEFER");
+  });
+  expect(channel.snapshot?.answers["idea-1"]?.answer).toEqual({ value: "defer" });
+  expect(mounted.target.textContent).toContain("RULED_DEFER");
+  expect(mounted.target.textContent).not.toContain("RULED_PROMOTE");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("offline channel still updates /ruling and saves locally", async () => {
+  const packet = v2Packet([choiceItem("idea-1", { reveal: true })]);
+  const channelPacket = channelPacketFromV2(packet);
+  const channel = createOfflineSheetChannel(channelPacket, "triage");
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "Write a spec");
+  await waitFor(() => channel.snapshot?.answers["idea-1"] !== undefined);
+  mounted.flushSync();
+  expect(channel.snapshot?.answers["idea-1"]?.answer).toEqual({ value: "promote_to_spec" });
+  expect(channel.status).toBe("offline");
+  expect(mounted.target.textContent).toContain("RULED_PROMOTE");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("read-only channel matches v1: ruling is refused and nothing is stored", async () => {
+  const packet = v2Packet([choiceItem("idea-1")]);
+  const channel = await liveLocalChannel(channelPacketFromV2(packet), { readOnly: true });
+  expect(channel.canRule).toBe(false);
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "Write a spec");
+  await settle();
+  expect(channel.snapshot?.answers["idea-1"]).toBeUndefined();
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("saved answers in the packet seed /ruling at load", async () => {
+  const packet = v2Packet([choiceItem("idea-1", { reveal: true })], {
+    answers: {
+      "idea-1": {
+        answer: { value: "promote_to_spec" },
+        rewrite: null,
+        ruled_at: "2026-12-18T01:00:00Z",
+      },
+    },
+    saved_answers: [
+      {
+        item_id: "idea-1",
+        answer: { value: "promote_to_spec" },
+        rewrite: null,
+        ruled_at: "2026-12-18T01:00:00Z",
+      },
+    ],
+  });
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => createOfflineSheetChannel(channelPacketFromV2(packet), "triage"),
+  });
+  await settle();
+  expect(mounted.target.textContent).toContain("RULED_PROMOTE");
+  const undo = [...mounted.target.querySelectorAll("button")].find((entry) =>
+    entry.textContent?.includes("Undo"),
+  );
+  expect(undo).toBeDefined();
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+});
+
+test("load errors render every message and path, and no card", async () => {
+  const packet = {
+    schema: "doquet/2",
+    epistemic_mode: "triage",
+    catalog: "https://example.invalid/wrong-catalog",
+    a2ui_version: "0.9",
+    items: [
+      {
+        item_id: "bad-1",
+        inputs_sha256: "a".repeat(64),
+        ruling: { kind: "choice", choices: [{ value: "a", label: "A" }] },
+        data: { item: { title: "Broken card" } },
+        card: [
+          { id: "root", component: "Card", children: ["missing"] },
+          { id: "x", component: "NotAComponent" },
+        ],
+      },
+    ],
+  };
+  const restore = embedPacket(packet);
+  try {
+    const { default: RulingShell } = await import("../src/ruling/components/RulingShell.svelte");
+    const html = render(RulingShell, { props: {} }).body;
+    expect(html).toContain("wb-banner");
+    expect(html).toContain("bad");
+    expect(html).toContain("Unknown catalog");
+    expect(html).toContain("Unsupported a2ui_version");
+    expect(html).toContain("$.catalog");
+    expect(html).toContain("$.a2ui_version");
+    expect(html).not.toContain("Broken card");
+    expect(html).not.toContain("v2-host");
+    expect(html).not.toContain("Write a spec");
+  } finally {
+    restore();
+  }
+});
+
+test("skip saves what v1 saves for Decide later", async () => {
+  const skipItem = choiceItem("idea-1", { reveal: true });
+  skipItem.ruling = {
+    kind: "choice",
+    choices: [
+      { value: "promote_to_spec", label: "Write a spec", key: "y", swipe: "right" },
+      { value: "defer", label: "Park it", key: "h" },
+    ],
+  };
+  const skipPacket = v2Packet([skipItem], {
+    views: [{ id: "stack", type: "stack" }],
+    default_view: "stack",
+  });
+  const skipChannel = await liveLocalChannel(channelPacketFromV2(skipPacket));
+  const skipMounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet: skipPacket,
+    channelFactory: () => skipChannel,
+  });
+  await settle();
+  const card = skipMounted.target.querySelector("[data-stack-card]") as HTMLElement | null;
+  expect(card).not.toBeNull();
+  card?.dispatchEvent(
+    new window.PointerEvent("pointerdown", { bubbles: true, clientX: 180 }),
+  );
+  card?.dispatchEvent(
+    new window.PointerEvent("pointerup", { bubbles: true, clientX: 40 }),
+  );
+  await waitFor(() => skipChannel.snapshot?.answers["idea-1"] !== undefined);
+  expect(skipChannel.snapshot?.answers["idea-1"]?.answer).toEqual({ skipped: true });
+  skipMounted.flushSync();
+  expect(skipMounted.target.textContent).toContain("1 to decide later");
+  skipMounted.unmount(skipMounted.instance);
+  skipMounted.target.remove();
+  skipChannel.destroy();
+});
