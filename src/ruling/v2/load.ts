@@ -1,4 +1,5 @@
 import { isCall } from "./a2ui/resolve";
+import { findBlindLeaks } from "./blind";
 import { CATALOG_ID, rulingCatalog, validateProps } from "./catalog";
 import type { A2uiComponent, LoadError, PacketV2 } from "./types";
 
@@ -699,6 +700,10 @@ export function loadPacket(
     for (let i = 0; i < raw.items.length; i++) {
       checkItem(raw.items[i], i, errors);
     }
+  }
+
+  if (raw.epistemic_mode === "blind") {
+    errors.push(...findBlindLeaks(raw as unknown as PacketV2));
   }
 
   if (errors.length > 0) {

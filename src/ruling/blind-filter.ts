@@ -102,7 +102,7 @@ export class BlindIsolationError extends Error {
  * and with any value (null included). Kept apart from FORBIDDEN_SHOW_KEYS. `seed` is not here: it is
  * refused at the top level of a packet only. Mirrors python/doquet/shell.py.
  */
-const BLIND_IDENTITY_KEYS: ReadonlySet<string> = new Set([
+export const BLIND_IDENTITY_KEYS: ReadonlySet<string> = new Set([
   "subject_key",
   "client_id_map",
   "packet_salt",

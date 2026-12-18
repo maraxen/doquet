@@ -1,0 +1,331 @@
+import pytest
+
+from doquet.packet_v2 import check_tree, find_blind_leaks
+from doquet.shell import PacketError, assert_blind_safe
+
+CATALOG = "https://github.com/maraxen/doquet/catalogs/ruling/v1"
+
+
+def _clean_item(**over):
+    item = {
+        "item_id": "item-1",
+        "inputs_sha256": "abc123",
+        "facets": {"deck": "alpha", "surface": "prose", "adapter": "plain", "feature": "tone"},
+        "ruling": {
+            "kind": "choice",
+            "choices": [
+                {"value": "promote", "label": "Promote", "key": "y"},
+                {"value": "defer", "label": "Defer", "key": "h"},
+            ],
+        },
+        "data": {"item": {"title": "A card"}},
+        "card": [
+            {"id": "root", "component": "Card", "title": {"@path": "/item/title"}, "children": ["body"]},
+            {"id": "body", "component": "Text", "text": "Hello"},
+        ],
+    }
+    item.update(over)
+    return item
+
+
+def _packet(*, mode="blind", item=None, **over):
+    packet = {
+        "schema": "doquet/2",
+        "epistemic_mode": mode,
+        "catalog": CATALOG,
+        "a2ui_version": "1.0",
+        "items": [item if item is not None else _clean_item()],
+    }
+    packet.update(over)
+    return packet
+
+
+def _leaky_item():
+    return _clean_item(
+        facets={
+            "deck": "alpha",
+            "severity": "high",
+            "date": "2026-06-14",
+            "prediction": "promote",
+        },
+        data={
+            "item": {"title": "A card", "prediction": "promote"},
+            "agent": {"suggested": "promote"},
+        },
+        card=[
+            {"id": "root", "component": "Card", "children": ["sugg", "reveal"]},
+            {
+                "id": "sugg",
+                "component": "Suggestion",
+                "value": {"@path": "/agent/suggested"},
+                "text": "Agent suggests promote",
+            },
+            {
+                "id": "reveal",
+                "component": "Reveal",
+                "when": {
+                    "@call": "and",
+                    "args": {
+                        "x": {"@path": "/agent/x"},
+                        "values": [
+                            {"@call": "agreesWithSuggestion"},
+                            {"@call": "isRuledAs", "args": {"value": "promote"}},
+                        ],
+                    },
+                },
+                "child": "body",
+            },
+            {"id": "body", "component": "Text", "text": "Hello"},
+        ],
+    )
+
+
+def _assert_leak(packet, path, offender):
+    leaks = find_blind_leaks(packet)
+    assert leaks, "expected at least one blind leak"
+    joined = "\n".join(leaks)
+    assert path in joined
+    assert offender.lower() in joined.lower()
+    with pytest.raises(PacketError, match=offender):
+        assert_blind_safe(packet)
+
+
+def test_clean_blind_packet_passes():
+    packet = _packet()
+    assert find_blind_leaks(packet) == []
+    assert check_tree(packet["items"][0]) == []
+    assert_blind_safe(packet)
+
+
+def test_non_empty_agent_is_refused():
+    packet = _packet(item=_clean_item(data={"item": {"title": "A card"}, "agent": {"suggested": "promote"}}))
+    _assert_leak(packet, "$.items[0].data.agent", "agent")
+
+
+def test_suggestion_node_is_refused():
+    packet = _packet(
+        item=_clean_item(
+            card=[
+                {"id": "root", "component": "Card", "children": ["sugg"]},
+                {
+                    "id": "sugg",
+                    "component": "Suggestion",
+                    "value": "promote",
+                    "text": "Agent suggests promote",
+                },
+            ]
+        )
+    )
+    _assert_leak(packet, "$.items[0].card[1]", "Suggestion")
+
+
+def test_agrees_with_suggestion_call_is_refused():
+    packet = _packet(
+        item=_clean_item(
+            card=[
+                {
+                    "id": "root",
+                    "component": "Reveal",
+                    "when": {"@call": "agreesWithSuggestion"},
+                    "child": "body",
+                },
+                {"id": "body", "component": "Text", "text": "Hello"},
+            ]
+        )
+    )
+    _assert_leak(packet, "$.items[0].card[0].when", "agreesWithSuggestion")
+
+
+def test_is_ruled_as_call_is_refused():
+    packet = _packet(
+        item=_clean_item(
+            card=[
+                {
+                    "id": "root",
+                    "component": "Reveal",
+                    "when": {"@call": "isRuledAs", "args": {"value": "promote"}},
+                    "child": "body",
+                },
+                {"id": "body", "component": "Text", "text": "Hello"},
+            ]
+        )
+    )
+    _assert_leak(packet, "$.items[0].card[0].when", "isRuledAs")
+
+
+def test_agent_binding_nested_in_reveal_when_args_is_refused():
+    packet = _packet(
+        item=_clean_item(
+            card=[
+                {"id": "root", "component": "Card", "children": ["body", "reveal"]},
+                {"id": "body", "component": "Text", "text": "Hello"},
+                {
+                    "id": "reveal",
+                    "component": "Reveal",
+                    "when": {
+                        "@call": "and",
+                        "args": {"x": {"@path": "/agent/x"}, "values": [True, True]},
+                    },
+                    "child": "body",
+                },
+            ]
+        )
+    )
+    _assert_leak(packet, "$.items[0].card[2].when.args.x", "/agent/x")
+
+
+def test_facet_key_outside_blind_facets_is_refused():
+    packet = _packet(
+        item=_clean_item(
+            facets={
+                "deck": "alpha",
+                "surface": "prose",
+                "adapter": "plain",
+                "feature": "tone",
+                "severity": "high",
+            }
+        )
+    )
+    _assert_leak(packet, "$.items[0].facets.severity", "severity")
+
+
+def test_forbidden_key_under_item_is_refused():
+    packet = _packet(item=_clean_item(data={"item": {"title": "A card", "prediction": "promote"}}))
+    _assert_leak(packet, "$.items[0].data.item.prediction", "prediction")
+
+
+def test_forbidden_key_under_facets_is_refused():
+    packet = _packet(item=_clean_item(facets={"deck": "alpha", "prediction": "promote"}))
+    _assert_leak(packet, "$.items[0].facets.prediction", "prediction")
+
+
+def test_non_identity_facet_key_is_refused():
+    packet = _packet(
+        item=_clean_item(
+            facets={
+                "deck": "alpha",
+                "surface": "prose",
+                "adapter": "plain",
+                "feature": "tone",
+                "date": "2026-06-14",
+            }
+        )
+    )
+    _assert_leak(packet, "$.items[0].facets.date", "date")
+
+
+def test_nested_forbidden_key_under_item_is_case_insensitive():
+    packet = _packet(item=_clean_item(data={"item": {"title": "A card", "nested": {"Prediction": "promote"}}}))
+    _assert_leak(packet, "$.items[0].data.item.nested.Prediction", "Prediction")
+
+
+def test_identity_key_anywhere_in_blind_item_is_refused():
+    packet = _packet(item=_clean_item(data={"item": {"title": "A card", "extra": {"subject_key": "hidden"}}}))
+    _assert_leak(packet, "$.items[0].data.item.extra.subject_key", "subject_key")
+
+
+def test_absent_null_and_empty_agent_are_allowed():
+    assert find_blind_leaks(_packet(item=_clean_item(data={"item": {"title": "A card"}}))) == []
+    assert find_blind_leaks(_packet(item=_clean_item(data={"item": {"title": "A card"}, "agent": None}))) == []
+    empty = _packet(item=_clean_item(data={"item": {"title": "A card"}, "agent": {}}))
+    assert find_blind_leaks(empty) == []
+    assert_blind_safe(empty)
+
+
+def test_triage_packet_holding_every_leak_passes():
+    packet = _packet(mode="triage", item=_leaky_item())
+    assert check_tree(packet["items"][0]) == []
+    assert_blind_safe(packet)
+
+
+def test_check_tree_duplicate_id():
+    item = _clean_item(
+        card=[
+            {"id": "root", "component": "Card", "children": ["body"]},
+            {"id": "body", "component": "Text", "text": "one"},
+            {"id": "body", "component": "Text", "text": "two"},
+        ]
+    )
+    errors = check_tree(item)
+    assert any("duplicate_id" in err for err in errors)
+    with pytest.raises(PacketError, match="duplicate_id"):
+        assert_blind_safe(_packet(item=item))
+
+
+def test_check_tree_missing_root():
+    item = _clean_item(card=[{"id": "body", "component": "Text", "text": "Hello"}])
+    errors = check_tree(item)
+    assert any("missing_root" in err for err in errors)
+    with pytest.raises(PacketError, match="missing_root"):
+        assert_blind_safe(_packet(item=item))
+
+
+def test_check_tree_dangling_children():
+    item = _clean_item(card=[{"id": "root", "component": "Card", "children": ["ghost"]}])
+    errors = check_tree(item)
+    assert any("dangling_child" in err for err in errors)
+    with pytest.raises(PacketError, match="dangling_child"):
+        assert_blind_safe(_packet(item=item))
+
+
+def test_check_tree_dangling_child():
+    item = _clean_item(card=[{"id": "root", "component": "Reveal", "when": True, "child": "missing-child"}])
+    errors = check_tree(item)
+    assert any("dangling_child" in err for err in errors)
+
+
+def test_check_tree_dangling_component_id_form():
+    item = _clean_item(
+        card=[{"id": "root", "component": "Card", "children": {"componentId": "ghost"}}]
+    )
+    errors = check_tree(item)
+    assert any("dangling_child" in err for err in errors)
+
+
+def test_check_tree_cycle():
+    item = _clean_item(
+        card=[
+            {"id": "root", "component": "Card", "children": ["loop"]},
+            {"id": "loop", "component": "Column", "children": ["root"]},
+        ]
+    )
+    errors = check_tree(item)
+    assert any("cycle" in err for err in errors)
+    with pytest.raises(PacketError, match="cycle"):
+        assert_blind_safe(_packet(mode="triage", item=item))
+
+
+@pytest.mark.parametrize(
+    "item",
+    [None, 5, "x", [], {"card": None}, {"card": [None]}, {"card": [{}]}, {"card": "nope"}],
+)
+def test_check_tree_malformed_item_returns_list(item):
+    errors = check_tree(item)
+    assert isinstance(errors, list)
+
+
+@pytest.mark.parametrize(
+    "packet",
+    [
+        None,
+        [],
+        5,
+        {"schema": "doquet/2"},
+        {"schema": "doquet/2", "epistemic_mode": "blind", "items": None},
+        {"schema": "doquet/2", "epistemic_mode": "blind", "items": [None, 5, "x", []]},
+        {"schema": "doquet/2", "epistemic_mode": "blind", "items": [{"data": "nope", "card": "nope"}]},
+    ],
+)
+def test_find_blind_leaks_malformed_packet_returns_list(packet):
+    leaks = find_blind_leaks(packet)
+    assert isinstance(leaks, list)
+
+
+def test_assert_blind_safe_v2_malformed_raises_packet_error_only():
+    packet = {
+        "schema": "doquet/2",
+        "epistemic_mode": "blind",
+        "items": [None, {"card": "nope"}, {"card": [None]}],
+    }
+    with pytest.raises(PacketError):
+        assert_blind_safe(packet)

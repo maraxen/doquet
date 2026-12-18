@@ -1,0 +1,213 @@
+"""Structural and blind-isolation checks for doquet/2 packets."""
+
+from __future__ import annotations
+
+from typing import Any
+
+_BLIND_FACET_KEYS = frozenset({"deck", "surface", "adapter", "feature"})
+_BLIND_CALLS = frozenset({"agreesWithSuggestion", "isRuledAs"})
+
+
+def _is_dict(value: Any) -> bool:
+    return isinstance(value, dict)
+
+
+def _child_refs(component: dict[str, Any]) -> list[tuple[str, str]]:
+    refs: list[tuple[str, str]] = []
+    child = component.get("child")
+    if isinstance(child, str):
+        refs.append((child, "child"))
+    children = component.get("children")
+    if isinstance(children, list):
+        for entry in children:
+            if isinstance(entry, str):
+                refs.append((entry, "children"))
+    elif isinstance(children, dict) and isinstance(children.get("componentId"), str):
+        refs.append((children["componentId"], "children"))
+    return refs
+
+
+def check_tree(item: Any) -> list[str]:
+    """Return structural problems in one v2 item's card tree.
+
+    Codes match the TypeScript loader: duplicate_id, missing_root,
+    dangling_child, cycle. Malformed JSON-shaped input yields messages
+    and never raises.
+    """
+    errors: list[str] = []
+    if not _is_dict(item):
+        return ["missing_root: item must be an object with a card array"]
+    card = item.get("card")
+    if not isinstance(card, list):
+        return ['missing_root: card must be an array with root id "root"']
+
+    seen: dict[str, int] = {}
+    nodes: list[tuple[int, str, dict[str, Any]]] = []
+    for index, entry in enumerate(card):
+        path = f"card[{index}]"
+        if not _is_dict(entry) or not isinstance(entry.get("id"), str) or not isinstance(entry.get("component"), str):
+            errors.append(f"missing_root: card component at {path} must have string id and component")
+            continue
+        entry_id = entry["id"]
+        previous = seen.get(entry_id)
+        if previous is not None:
+            errors.append(
+                f'duplicate_id: Duplicate component id "{entry_id}" at {path} (also at card[{previous}])'
+            )
+        else:
+            seen[entry_id] = index
+        nodes.append((index, entry_id, entry))
+
+    if "root" not in seen:
+        errors.append('missing_root: Card tree is missing required root id "root"')
+
+    ids = set(seen)
+    adjacency: dict[str, list[str]] = {}
+    for index, node_id, component in nodes:
+        nxt: list[str] = []
+        for ref_id, prop in _child_refs(component):
+            if ref_id not in ids:
+                errors.append(
+                    f'dangling_child: Component "{node_id}" {prop} references missing id "{ref_id}"'
+                )
+            else:
+                nxt.append(ref_id)
+        adjacency[node_id] = adjacency.get(node_id, []) + nxt
+
+    white, gray, black = 0, 1, 2
+    color = {node_id: white for node_id in ids}
+
+    def visit(node_id: str) -> None:
+        color[node_id] = gray
+        for child_id in adjacency.get(node_id, []):
+            state = color.get(child_id, white)
+            if state == gray:
+                errors.append(f'cycle: Card tree has a cycle involving component id "{child_id}"')
+                continue
+            if state == white:
+                visit(child_id)
+        color[node_id] = black
+
+    if "root" in ids:
+        visit("root")
+    for node_id in ids:
+        if color.get(node_id, white) == white:
+            visit(node_id)
+    return errors
+
+
+def _scan_keys(value: Any, path: str, keys: frozenset[str], label: str, errors: list[str]) -> None:
+    if isinstance(value, list):
+        for index, entry in enumerate(value):
+            _scan_keys(entry, f"{path}[{index}]", keys, label, errors)
+        return
+    if not _is_dict(value):
+        return
+    for key, nested in value.items():
+        name = str(key)
+        child_path = f"{path}.{name}"
+        if name.casefold() in keys:
+            errors.append(f'blind_leak: {child_path} refuses {label} key "{name}"')
+        _scan_keys(nested, child_path, keys, label, errors)
+
+
+def _is_agent_path(path: str) -> bool:
+    return path == "/agent" or path.startswith("/agent/")
+
+
+def _walk_card_value(value: Any, path: str, errors: list[str]) -> None:
+    if _is_dict(value) and isinstance(value.get("@path"), str):
+        pointer = value["@path"]
+        if _is_agent_path(pointer):
+            errors.append(f'blind_leak: {path} refuses binding "{pointer}"')
+    if _is_dict(value) and isinstance(value.get("@call"), str):
+        name = value["@call"]
+        if name in _BLIND_CALLS:
+            errors.append(f'blind_leak: {path} refuses @call "{name}"')
+        if "args" in value and value.get("args") is not None:
+            _walk_card_value(value.get("args"), f"{path}.args", errors)
+        for key, nested in value.items():
+            if key in ("@call", "args"):
+                continue
+            _walk_card_value(nested, f"{path}.{key}", errors)
+        return
+    if isinstance(value, list):
+        for index, entry in enumerate(value):
+            _walk_card_value(entry, f"{path}[{index}]", errors)
+        return
+    if not _is_dict(value):
+        return
+    for key, nested in value.items():
+        if isinstance(value.get("@path"), str) and key == "@path":
+            continue
+        _walk_card_value(nested, f"{path}.{key}", errors)
+
+
+def _check_agent(data: Any, item_path: str, errors: list[str]) -> None:
+    if not _is_dict(data) or "agent" not in data:
+        return
+    agent = data.get("agent")
+    if agent is None:
+        return
+    if _is_dict(agent) and len(agent) == 0:
+        return
+    errors.append(f"blind_leak: {item_path}.data.agent refuses non-empty /agent")
+
+
+def _check_facets(facets: Any, item_path: str, forbidden: frozenset[str], errors: list[str]) -> None:
+    if not _is_dict(facets):
+        return
+    for key in facets:
+        name = str(key)
+        if name not in _BLIND_FACET_KEYS:
+            errors.append(f'blind_leak: {item_path}.facets.{name} refuses facet key "{name}"')
+    _scan_keys(facets, f"{item_path}.facets", forbidden, "forbidden", errors)
+
+
+def _check_card(card: Any, item_path: str, errors: list[str]) -> None:
+    if not isinstance(card, list):
+        return
+    for index, entry in enumerate(card):
+        if not _is_dict(entry):
+            continue
+        path = f"{item_path}.card[{index}]"
+        if entry.get("component") == "Suggestion":
+            errors.append(f"blind_leak: {path} refuses Suggestion component")
+        for key, value in entry.items():
+            if key in ("id", "component"):
+                continue
+            _walk_card_value(value, f"{path}.{key}", errors)
+
+
+def _check_item(
+    item: Any,
+    index: int,
+    forbidden: frozenset[str],
+    identity: frozenset[str],
+    errors: list[str],
+) -> None:
+    if not _is_dict(item):
+        return
+    item_path = f"$.items[{index}]"
+    data = item.get("data")
+    _check_agent(data, item_path, errors)
+    if _is_dict(data):
+        _scan_keys(data.get("item"), f"{item_path}.data.item", forbidden, "forbidden", errors)
+    _check_facets(item.get("facets"), item_path, forbidden, errors)
+    _scan_keys(item, item_path, identity, "identity", errors)
+    _check_card(item.get("card"), item_path, errors)
+
+
+def find_blind_leaks(packet: Any) -> list[str]:
+    """Return blind-isolation leaks in a v2 packet. Never raises on JSON-shaped input."""
+    from doquet.shell import FORBIDDEN_SHOW_KEYS, _BLIND_IDENTITY_KEYS
+
+    errors: list[str] = []
+    if not _is_dict(packet):
+        return errors
+    items = packet.get("items")
+    if not isinstance(items, list):
+        return errors
+    for index, item in enumerate(items):
+        _check_item(item, index, FORBIDDEN_SHOW_KEYS, _BLIND_IDENTITY_KEYS, errors)
+    return errors

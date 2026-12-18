@@ -187,6 +187,11 @@ def test_schema_copies_match():
     assert py_copy.read_bytes() == ts_copy.read_bytes()
     pinned = (py_dir / "ruling.v1.sha256").read_text(encoding="utf-8").split()[0]
     assert hashlib.sha256(py_copy.read_bytes()).hexdigest() == pinned
+    ts_copy_v2 = Path(doquet.__file__).resolve().parents[2] / "src" / "ruling" / "v2" / "schema.v2.json"
+    py_copy_v2 = py_dir / "ruling.v2.json"
+    assert py_copy_v2.read_bytes() == ts_copy_v2.read_bytes()
+    pinned_v2 = (py_dir / "ruling.v2.sha256").read_text(encoding="utf-8").split()[0]
+    assert hashlib.sha256(py_copy_v2.read_bytes()).hexdigest() == pinned_v2
 
 
 def test_license_copies_match():
