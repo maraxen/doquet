@@ -1,6 +1,8 @@
-import type { LoadError, PacketV2 } from "./types";
+import { isCall } from "./a2ui/resolve";
+import { CATALOG_ID, rulingCatalog, validateProps } from "./catalog";
+import type { A2uiComponent, LoadError, PacketV2 } from "./types";
 
-export const CATALOG_ID = "https://github.com/maraxen/doquet/catalogs/ruling/v1";
+export { CATALOG_ID };
 
 const ALLOWED_ACTIONS = new Set(["rule", "open", "copy"]);
 const RULING_KINDS = new Set(["choice", "tags", "conflict", "ack", "approve", "preview"]);
@@ -442,6 +444,121 @@ function checkRulingShape(ruling: unknown, path: string, itemId: string, errors:
   }
 }
 
+const CALL_DEFAULTS: Record<string, Record<string, { "@path": string }>> = {
+  isRuled: { ruling: { "@path": "/ruling" } },
+  isUnruled: { ruling: { "@path": "/ruling" } },
+  isSkipped: { ruling: { "@path": "/ruling" } },
+  isRuledAs: { ruling: { "@path": "/ruling" } },
+  agreesWithSuggestion: {
+    ruling: { "@path": "/ruling" },
+    suggested: { "@path": "/agent/suggested" },
+  },
+  isBlind: { mode: { "@path": "/mode" } },
+  isTriage: { mode: { "@path": "/mode" } },
+  facetEquals: { facets: { "@path": "/facets" } },
+};
+
+function walkUnknownFunctions(value: unknown, path: string, errors: LoadError[]): void {
+  if (isCall(value)) {
+    const name = value["@call"];
+    if (!rulingCatalog.functions.has(name)) {
+      errors.push(error("unknown_function", path, `Unknown function "${name}"`));
+    }
+    if (value.args !== undefined) {
+      walkUnknownFunctions(value.args, `${path}.args`, errors);
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      walkUnknownFunctions(value[i], `${path}[${i}]`, errors);
+    }
+    return;
+  }
+  if (isRecord(value)) {
+    for (const [key, nested] of Object.entries(value)) {
+      walkUnknownFunctions(nested, `${path}.${key}`, errors);
+    }
+  }
+}
+
+function checkCatalog(card: unknown[], itemPath: string, errors: LoadError[]): void {
+  for (let i = 0; i < card.length; i++) {
+    const entry = card[i];
+    if (!isRecord(entry) || typeof entry.id !== "string" || typeof entry.component !== "string") {
+      continue;
+    }
+    const path = `${itemPath}.card[${i}]`;
+    if (rulingCatalog.components[entry.component] === undefined) {
+      errors.push(
+        error(
+          "unknown_component",
+          `${path}.component`,
+          `Unknown component "${entry.component}"`,
+        ),
+      );
+    } else {
+      for (const propError of validateProps(entry as A2uiComponent)) {
+        errors.push({
+          ...propError,
+          path: propError.path === "" ? path : `${path}.${propError.path}`,
+        });
+      }
+    }
+    for (const [key, value] of Object.entries(entry)) {
+      if (key === "id" || key === "component") continue;
+      walkUnknownFunctions(value, `${path}.${key}`, errors);
+    }
+  }
+}
+
+function cloneJson<T>(value: T): T {
+  return structuredClone(value);
+}
+
+function normalizeValue(value: unknown): unknown {
+  if (isCall(value)) {
+    const args: Record<string, unknown> = { ...(value.args ?? {}) };
+    const defaults = CALL_DEFAULTS[value["@call"]];
+    if (defaults !== undefined) {
+      for (const [key, fallback] of Object.entries(defaults)) {
+        if (!(key in args)) args[key] = cloneJson(fallback);
+      }
+    }
+    const normalizedArgs: Record<string, unknown> = {};
+    for (const [key, arg] of Object.entries(args)) {
+      normalizedArgs[key] = normalizeValue(arg);
+    }
+    return { "@call": value["@call"], args: normalizedArgs };
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => normalizeValue(entry));
+  }
+  if (isRecord(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [key, nested] of Object.entries(value)) {
+      out[key] = normalizeValue(nested);
+    }
+    return out;
+  }
+  return value;
+}
+
+function normalizePacket(raw: Record<string, unknown>): PacketV2 {
+  const packet = cloneJson(raw) as unknown as PacketV2;
+  for (const item of packet.items) {
+    item.card = item.card.map((component) => {
+      const next: A2uiComponent = { id: component.id, component: component.component };
+      for (const [key, value] of Object.entries(component)) {
+        if (key === "id" || key === "component") continue;
+        next[key] = normalizeValue(value);
+      }
+      return next;
+    });
+  }
+  return packet;
+}
+
 function checkItem(item: unknown, index: number, errors: LoadError[]): void {
   const path = `$.items[${index}]`;
   if (!isRecord(item)) {
@@ -498,10 +615,7 @@ function checkItem(item: unknown, index: number, errors: LoadError[]): void {
   }
   checkTree(item.card, path, errors);
   checkActionsAndUrls(item.card, path, errors);
-}
-
-function asPacketV2(raw: Record<string, unknown>): PacketV2 {
-  return raw as unknown as PacketV2;
+  checkCatalog(item.card, path, errors);
 }
 
 /**
@@ -589,5 +703,5 @@ export function loadPacket(
     return { ok: false, errors };
   }
 
-  return { ok: true, packet: asPacketV2(raw), translated: false };
+  return { ok: true, packet: normalizePacket(raw), translated: false };
 }

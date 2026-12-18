@@ -379,7 +379,7 @@ test("loadPacket accepts an OpenLink url that is a @path binding", () => {
 });
 
 test("loadPacket accepts an OpenLink url that is a @call binding", () => {
-  const result = loadPacket(packetWithOpenLink({ "@call": "href" }));
+  const result = loadPacket(packetWithOpenLink({ "@call": "isTriage" }));
   expect(result.ok).toBe(true);
 });
 
