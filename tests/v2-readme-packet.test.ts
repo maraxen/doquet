@@ -19,6 +19,13 @@ function firstJsonFence(section: string): string {
   return match![1]!;
 }
 
+test("B2-11: README says identity keys are refused anywhere in a blind packet", () => {
+  const markdown = readFileSync(README, "utf8");
+  expect(markdown).toContain(
+    "refused anywhere in the packet (every top-level key, sheet items and saved answers)",
+  );
+});
+
 test("README Packet v2 example loads with ok:true", () => {
   const markdown = readFileSync(README, "utf8");
   const section = packetV2Section(markdown);

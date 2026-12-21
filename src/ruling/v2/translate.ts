@@ -296,7 +296,10 @@ function buildCard(
   }
   if (typeof show.target_width_px === "number") {
     itemData.target_width_px = show.target_width_px;
-    addText(build, "target-width", `Target ${show.target_width_px}px`);
+    // The Image toolbar already shows Target Npx when a figure is present.
+    if (svg === undefined && png === undefined) {
+      addText(build, "target-width", `Target ${show.target_width_px}px`);
+    }
   }
 
   if (mode === "triage") {

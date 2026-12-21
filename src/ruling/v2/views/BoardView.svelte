@@ -2,7 +2,7 @@
   import type { ItemSurface } from "../surface";
   import type { ItemV2, RulingState } from "../types";
   import A2uiCard from "../components/A2uiCard.svelte";
-  import { groupItems, sortItems } from "./view-model";
+  import { groupItems, nextUnruledAfter, sortItems } from "./view-model";
   import { handleListBoardKey } from "./view-keys";
 
   interface Props {
@@ -37,6 +37,9 @@
   const displayOrder = $derived(grouped.flatMap((group) => group.items));
   let selectedId = $state<string | null>(null);
   let boardEl = $state<HTMLElement | null>(null);
+  let lastCurrentId: string | null = null;
+  let lastCurrentStatus: string | null = null;
+  let orderBeforeRule: ItemV2[] = [];
 
   const currentId = $derived(
     selectedId !== null && displayOrder.some((item) => item.item_id === selectedId)
@@ -74,6 +77,23 @@
 
   $effect(() => {
     onCurrentItem?.(current);
+  });
+
+  $effect(() => {
+    const id = currentId;
+    const status = id ? (states.get(id)?.status ?? "unruled") : "unruled";
+    if (status === "unruled" && id) orderBeforeRule = displayOrder;
+    if (
+      id &&
+      lastCurrentId === id &&
+      lastCurrentStatus === "unruled" &&
+      (status === "ruled" || status === "skipped")
+    ) {
+      const next = nextUnruledAfter(orderBeforeRule.length > 0 ? orderBeforeRule : displayOrder, states, id);
+      if (next) selectedId = next;
+    }
+    lastCurrentId = id;
+    lastCurrentStatus = status;
   });
 </script>
 

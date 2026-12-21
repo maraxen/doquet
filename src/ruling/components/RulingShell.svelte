@@ -8,6 +8,7 @@
 
   let errorMsg = $state<string | null>(null);
   let v2Packet = $state<PacketV2 | null>(null);
+  let v2Translated = $state(false);
   let loadErrors = $state<LoadError[] | null>(null);
 
   function isRecord(value: unknown): value is Record<string, unknown> {
@@ -35,6 +36,7 @@
       return;
     }
     v2Packet = loaded.packet;
+    v2Translated = loaded.translated;
   }
 
   /**
@@ -91,7 +93,7 @@
 {:else if errorMsg}
   <div class="wb-banner bad" role="alert">{errorMsg}</div>
 {:else if v2Packet}
-  <V2Shell packet={v2Packet} />
+  <V2Shell packet={v2Packet} translated={v2Translated} />
 {:else}
   <div class="wb-banner" role="status">Loading workbench…</div>
 {/if}

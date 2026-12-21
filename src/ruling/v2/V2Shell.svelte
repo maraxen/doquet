@@ -38,6 +38,7 @@
     packet: PacketV2;
     channelFactory?: () => RulingChannel;
     touch?: boolean;
+    translated?: boolean;
   }
 
   type SaveJob = {
@@ -55,12 +56,13 @@
   type QueueItem =
     | { kind: "save"; job: SaveJob }
     | { kind: "undo" }
-    | { kind: "batch"; jobs: SaveJob[]; batch?: BatchSubmission }
-    | { kind: "promote"; itemIds: string[] };
+    | { kind: "batch"; jobs: SaveJob[]; batch?: BatchSubmission; resolve?: (ok: boolean) => void }
+    | { kind: "promote"; itemIds: string[]; resolve?: (ok: boolean) => void };
 
-  let { packet: packetProp, channelFactory, touch: touchProp }: Props = $props();
+  let { packet: packetProp, channelFactory, touch: touchProp, translated: translatedProp = false }: Props = $props();
 
   let packet = $state.raw(JSON.parse(JSON.stringify(packetProp)) as PacketV2);
+  let translated = $state(translatedProp);
 
   registerAnswerSurfaces();
 
@@ -89,6 +91,10 @@
   let savedAnswersLoaded = false;
   let lastAnswersKey = "";
   let lastAnswerEntries: Record<string, SavedAnswerEntry> = {};
+  const dirtyDrafts = new Set<string>();
+  const lastSyncedDraft = new Map<string, string>();
+  let batchQueued = false;
+  let promoteQueued = false;
   const undoStack: UndoEntry[][] = [];
   const queue: QueueItem[] = [];
   const sheetItems = $derived(sheetItemsOf(packet));
@@ -124,6 +130,38 @@
     surfaces.get(itemId)?.setRuling(state);
   }
 
+  function draftFingerprint(itemId: string): string {
+    const draft = surfaces.get(itemId)?.draft;
+    if (!draft) return "";
+    return JSON.stringify({
+      note: draft.note,
+      rewrite: draft.rewrite,
+      tags: draft.tags,
+      fine: draft.fine,
+      quote: draft.quote,
+      reviewed: draft.reviewed,
+      candidate: draft.candidate,
+      figureId: draft.figureId,
+      unavailableFigureId: draft.unavailableFigureId,
+    });
+  }
+
+  function markDraftSynced(itemId: string): void {
+    lastSyncedDraft.set(itemId, draftFingerprint(itemId));
+    dirtyDrafts.delete(itemId);
+  }
+
+  function draftIsDirty(itemId: string): boolean {
+    if (dirtyDrafts.has(itemId)) return true;
+    const synced = lastSyncedDraft.get(itemId);
+    if (synced === undefined) return false;
+    if (draftFingerprint(itemId) !== synced) {
+      dirtyDrafts.add(itemId);
+      return true;
+    }
+    return false;
+  }
+
   function seedFromAnswers(answers: Record<string, SavedAnswerEntry>): void {
     for (const item of packet.items) {
       const entry = answers[item.item_id];
@@ -131,6 +169,7 @@
       const surface = surfaces.get(item.item_id);
       if (surface) {
         restoreDraftFromSaved(surface.draft, item.ruling, entry, item.data.item, item.data.agent);
+        markDraftSynced(item.item_id);
       }
     }
   }
@@ -145,9 +184,10 @@
       if (entry?.answer) applyState(item.item_id, rulingStateFromEntry(entry));
       if (JSON.stringify(entry ?? null) === JSON.stringify(previous ?? null)) continue;
       const surface = surfaces.get(item.item_id);
-      if (surface) {
-        restoreDraftFromSaved(surface.draft, item.ruling, entry, item.data.item, item.data.agent);
-      }
+      if (!surface) continue;
+      if (draftIsDirty(item.item_id)) continue;
+      restoreDraftFromSaved(surface.draft, item.ruling, entry, item.data.item, item.data.agent);
+      markDraftSynced(item.item_id);
     }
     lastAnswerEntries = { ...answers };
   }
@@ -198,6 +238,8 @@
     }
     lastAnswersKey = "";
     lastAnswerEntries = {};
+    dirtyDrafts.clear();
+    lastSyncedDraft.clear();
     seedFromAnswers(savedAnswersOf(next));
   }
 
@@ -247,6 +289,7 @@
       return;
     }
     packet = loaded.packet;
+    translated = loaded.translated;
     undoStack.length = 0;
     queue.length = 0;
     queueLen = 0;
@@ -260,9 +303,15 @@
     queueLen = queue.length;
     if (!next) return;
     if (next.kind === "save") await executeSave(next.job);
-    else if (next.kind === "batch") await executeBatch(next.jobs, next.batch);
-    else if (next.kind === "promote") await executePromoteRelayed(next.itemIds);
-    else await executeUndo();
+    else if (next.kind === "batch") {
+      const ok = await executeBatch(next.jobs, next.batch);
+      batchQueued = queue.some((item) => item.kind === "batch");
+      next.resolve?.(ok);
+    } else if (next.kind === "promote") {
+      const ok = await executePromoteRelayed(next.itemIds);
+      promoteQueued = queue.some((item) => item.kind === "promote");
+      next.resolve?.(ok);
+    } else await executeUndo();
   }
 
   async function executeSave(job: SaveJob): Promise<void> {
@@ -301,6 +350,8 @@
       undoStack.push([{ itemId: job.itemId, previous, previousEntry }]);
       saveError = null;
       undoNotice = null;
+      dirtyDrafts.delete(job.itemId);
+      markDraftSynced(job.itemId);
     } catch (err) {
       saveError = channelErrorText(ch, undefined, err);
     } finally {
@@ -374,8 +425,13 @@
           saveError = typeof res.error === "string" && res.error !== "" ? res.error : channelErrorText(ch);
           return false;
         }
+        const appliedIds = Array.isArray(res.applied) ? new Set(res.applied) : null;
+        const appliedFrame: UndoEntry[] = [];
         for (const job of jobs) {
           const saved = ch.snapshot?.answers[job.itemId];
+          const applied =
+            appliedIds !== null ? appliedIds.has(job.itemId) : saved?.answer !== undefined;
+          if (!applied) continue;
           if (saved?.answer) applyState(job.itemId, rulingStateFromEntry(saved));
           else {
             applyState(job.itemId, {
@@ -383,11 +439,21 @@
               value: rulingValueOf(job.answer),
             });
           }
+          const prior = frame.find((entry) => entry.itemId === job.itemId);
+          if (prior) appliedFrame.push(prior);
         }
-        if (frame.length > 0) undoStack.push(frame);
-        saveError = null;
+        if (appliedFrame.length > 0) undoStack.push(appliedFrame);
+        const refusedCount =
+          res.refused && typeof res.refused === "object"
+            ? Object.keys(res.refused).length
+            : jobs.filter((job) => (appliedIds !== null ? !appliedIds.has(job.itemId) : false)).length;
+        if (refusedCount > 0) {
+          saveError = `${refusedCount} refused`;
+        } else {
+          saveError = null;
+        }
         undoNotice = null;
-        return true;
+        return appliedFrame.length === jobs.length;
       } catch (err) {
         saveError = channelErrorText(ch, undefined, err);
         return false;
@@ -449,7 +515,7 @@
     return frame.length === jobs.length;
   }
 
-  function batchSubmissionOf(itemIds: string[], value: unknown): BatchSubmission | undefined {
+  function batchSubmissionOf(itemIds: string[], value: unknown, note = ""): BatchSubmission | undefined {
     const ch = channel;
     if (!ch?.snapshot) return undefined;
     const items = itemIds.map((id) => itemById(packet, id)).filter((item): item is ItemV2 => item !== undefined);
@@ -460,11 +526,14 @@
         item.ruling.kind === "choice" && Array.isArray((item.ruling as { options?: string[] }).options),
     );
     if (allAck) {
-      return {
+      const submission: BatchSubmission = {
         action: "ack_feedback",
         client_ids: itemIds,
         packet_id: ch.snapshot.packet_id,
       };
+      const resolution = note.trim() || undefined;
+      if (resolution !== undefined) submission.resolution_note = resolution;
+      return submission;
     }
     if (allClassify && typeof value === "string") {
       return {
@@ -477,14 +546,17 @@
     return undefined;
   }
 
-  async function onBatch(itemIds: string[], value: unknown): Promise<boolean> {
+  async function onBatch(itemIds: string[], value: unknown, note = ""): Promise<boolean> {
     const jobs = itemIds.map((id) => jobForChoice(id, value)).filter((job): job is SaveJob => job !== null);
     if (jobs.length === 0) return false;
-    const batch = batchSubmissionOf(itemIds, value);
+    const batch = batchSubmissionOf(itemIds, value, note);
     if (busy) {
-      queue.push({ kind: "batch", jobs, batch });
-      queueLen = queue.length;
-      return false;
+      if (batchQueued) return false;
+      batchQueued = true;
+      return await new Promise<boolean>((resolve) => {
+        queue.push({ kind: "batch", jobs, batch, resolve });
+        queueLen = queue.length;
+      });
     }
     return executeBatch(jobs, batch);
   }
@@ -566,9 +638,12 @@
   async function onPromoteRelayed(itemIds: string[]): Promise<boolean> {
     if (itemIds.length === 0) return false;
     if (busy) {
-      queue.push({ kind: "promote", itemIds });
-      queueLen = queue.length;
-      return false;
+      if (promoteQueued) return false;
+      promoteQueued = true;
+      return await new Promise<boolean>((resolve) => {
+        queue.push({ kind: "promote", itemIds, resolve });
+        queueLen = queue.length;
+      });
     }
     return executePromoteRelayed(itemIds);
   }
@@ -577,12 +652,18 @@
     const ch = channel;
     if (!ch?.nextPage) return;
     if (busy || queue.length > 0) return;
-    const ok = await ch.nextPage();
-    if (!ok || !ch.snapshot) {
-      saveError = channelErrorText(ch);
-      return;
+    busy = true;
+    try {
+      const ok = await ch.nextPage();
+      if (!ok || !ch.snapshot) {
+        saveError = channelErrorText(ch);
+        return;
+      }
+      reseedFromSnapshot(ch.snapshot);
+    } finally {
+      busy = false;
+      await pump();
     }
-    reseedFromSnapshot(ch.snapshot);
   }
 
   function onDownloadLabels(): void {
@@ -795,10 +876,11 @@
   {surfaces}
   {states}
   {touch}
+  {translated}
   {onRule}
   {onSkip}
   onUndo={() => void onUndo()}
-  onBatch={(ids, value) => onBatch(ids, value)}
+  onBatch={(ids, value, note) => onBatch(ids, value, note)}
   onPromoteRelayed={(ids) => onPromoteRelayed(ids)}
   onOpenEditor={(itemId) => void onOpenEditor(itemId)}
   {showEditor}

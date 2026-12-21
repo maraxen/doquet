@@ -1,12 +1,12 @@
 <script lang="ts">
   import FeedCard from "../../components/FeedCard.svelte";
   import { rangeIds } from "../../queue-groups";
-  import { batchEligible, metaOf } from "../item-adapt";
+  import { batchEligible, promoteRelayedEligible } from "../item-adapt";
   import type { ItemSurface } from "../surface";
   import type { ItemV2, RulingState } from "../types";
   import A2uiCard from "../components/A2uiCard.svelte";
   import { asChoiceList } from "../answer";
-  import { groupItems, itemTitle, sortItems } from "./view-model";
+  import { groupItems, itemTitle, nextUnruledAfter, sortItems } from "./view-model";
   import { handleListBoardKey } from "./view-keys";
 
   interface Props {
@@ -16,10 +16,15 @@
     groupBy?: string;
     sortBy?: string;
     blind?: boolean;
+    translated?: boolean;
     onRule: (itemId: string, ruling: { value: unknown; note: string | undefined }) => void;
     onSkip: (itemId: string) => void;
     onUndo: () => void;
-    onBatch?: (itemIds: string[], value: unknown) => void | boolean | Promise<boolean | void>;
+    onBatch?: (
+      itemIds: string[],
+      value: unknown,
+      note?: string,
+    ) => void | boolean | Promise<boolean | void>;
     onPromoteRelayed?: (itemIds: string[]) => void | boolean | Promise<boolean | void>;
     onOpenEditor?: (itemId: string) => void;
     showEditor?: boolean;
@@ -33,6 +38,7 @@
     groupBy,
     sortBy,
     blind = false,
+    translated = false,
     onRule,
     onSkip,
     onUndo,
@@ -49,6 +55,11 @@
   let batchSelected = $state<Set<string>>(new Set());
   let lastCheckedId = $state<string | null>(null);
   let listEl = $state<HTMLElement | null>(null);
+  let batchNote = $state("");
+  let batchPending = $state(false);
+  let lastCurrentId: string | null = null;
+  let lastCurrentStatus: string | null = null;
+  let orderBeforeRule: ItemV2[] = [];
 
   const currentId = $derived(
     selectedId !== null && displayOrder.some((item) => item.item_id === selectedId)
@@ -69,22 +80,18 @@
       selectedItems.every((item) => item.ruling.kind === "choice" && Array.isArray((item.ruling as { options?: string[] }).options)),
   );
   const allPromoteRelayed = $derived(
-    selectedItems.length > 0 &&
-      selectedItems.every((item) => {
-        const meta = metaOf(item);
-        return meta?.batch_kind === "promote_relayed" && meta?.workflow_status === "relayed";
-      }),
+    selectedItems.length > 0 && selectedItems.every((item) => promoteRelayedEligible(item, translated)),
   );
 
   function toggleBatchSelect(item: ItemV2, shiftKey = false): void {
-    if (!batchEligible(item, states)) return;
+    if (!batchEligible(item, states, translated)) return;
     const next = new Set(batchSelected);
     const id = item.item_id;
     if (shiftKey && lastCheckedId !== null) {
       const orderIds = displayOrder.map((row) => row.item_id);
       for (const rid of rangeIds(orderIds, lastCheckedId, id)) {
         const row = displayOrder.find((entry) => entry.item_id === rid);
-        if (row && batchEligible(row, states)) next.add(rid);
+        if (row && batchEligible(row, states, translated)) next.add(rid);
       }
     } else if (next.has(id)) {
       next.delete(id);
@@ -97,16 +104,29 @@
 
   async function applyBatch(value: unknown): Promise<void> {
     const ids = selectedItems.map((item) => item.item_id);
-    if (ids.length === 0) return;
-    const ok = await onBatch?.(ids, value);
-    if (ok !== false) batchSelected = new Set();
+    if (ids.length === 0 || batchPending) return;
+    batchPending = true;
+    try {
+      const ok = await onBatch?.(ids, value, batchNote);
+      if (ok !== false) {
+        batchSelected = new Set();
+        batchNote = "";
+      }
+    } finally {
+      batchPending = false;
+    }
   }
 
   async function applyPromoteRelayed(): Promise<void> {
     const ids = selectedItems.map((item) => item.item_id);
-    if (ids.length === 0) return;
-    const ok = await onPromoteRelayed?.(ids);
-    if (ok !== false) batchSelected = new Set();
+    if (ids.length === 0 || batchPending) return;
+    batchPending = true;
+    try {
+      const ok = await onPromoteRelayed?.(ids);
+      if (ok !== false) batchSelected = new Set();
+    } finally {
+      batchPending = false;
+    }
   }
 
   function moveSelection(delta: number): void {
@@ -139,6 +159,23 @@
   $effect(() => {
     onCurrentItem?.(current);
   });
+
+  $effect(() => {
+    const id = currentId;
+    const status = id ? (states.get(id)?.status ?? "unruled") : "unruled";
+    if (status === "unruled" && id) orderBeforeRule = displayOrder;
+    if (
+      id &&
+      lastCurrentId === id &&
+      lastCurrentStatus === "unruled" &&
+      (status === "ruled" || status === "skipped")
+    ) {
+      const next = nextUnruledAfter(orderBeforeRule.length > 0 ? orderBeforeRule : displayOrder, states, id);
+      if (next) selectedId = next;
+    }
+    lastCurrentId = id;
+    lastCurrentStatus = status;
+  });
 </script>
 
 <div class="v2-list" bind:this={listEl}>
@@ -159,6 +196,14 @@
         </button>
       {/if}
       {#if allAck}
+        <label class="wb-pane-label" for="v2-batch-note">Resolution note (optional)</label>
+        <textarea
+          id="v2-batch-note"
+          class="wb-textarea"
+          rows="2"
+          bind:value={batchNote}
+          placeholder="Optional resolution note…"
+        ></textarea>
         <button type="button" class="wb-btn-sm primary" onclick={() => void applyBatch("ack")}>
           Acknowledge selected ({batchSelected.size})
         </button>
@@ -189,7 +234,7 @@
         {#each group.items as item, i (item.item_id)}
           {@const surface = surfaces.get(item.item_id)}
           {@const currentRow = currentId === item.item_id}
-          {@const eligible = !blind && batchEligible(item, states)}
+          {@const eligible = !blind && batchEligible(item, states, translated)}
           {#snippet body()}
             <div class="wb-queue-snippet">{itemTitle(item)}</div>
           {/snippet}

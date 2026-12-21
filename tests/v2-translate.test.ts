@@ -16,6 +16,7 @@ import {
   baselinePath,
   missingFromVisibleText,
   readBaseline,
+  visibleTextFromHtml,
 } from "./helpers/v1-text-baseline";
 
 plugin({
@@ -382,6 +383,10 @@ test("(b) packet-derived visible text matches frozen v1 baselines in unruled and
       expect(appearing([text], ruledV2)).toEqual([text]);
     }
     expect(appearing([...hidden], ruledV2)).toEqual(baseline.ruled);
+    if (name === "figure-review.json") {
+      const visible = visibleTextFromHtml(unruledV2);
+      expect(visible.split("Target 320px").length - 1).toBe(1);
+    }
   }
 });
 
@@ -425,6 +430,27 @@ test("(d) each blind fixture translates to a packet findBlindLeaks accepts", () 
     readFileSync(join(import.meta.dir, "../fixtures/ruling/blind-prose.json"), "utf8"),
   ) as RulingPacket;
   expect(findBlindLeaks(translateV1(existing))).toEqual([]);
+});
+
+test("B2-10: Target Npx is omitted as a text line when the Image toolbar shows it", async () => {
+  const withImage = translateV1(readProducer("figure-review.json"));
+  expect(withImage.items[0]?.card.some((node) => node.id === "target-width")).toBe(false);
+  expect(withImage.items[0]?.card.some((node) => node.component === "Image")).toBe(true);
+  const loaded = loadPacket(withImage);
+  expect(loaded.ok).toBe(true);
+  if (!loaded.ok) return;
+  const html = await renderV2(loaded.packet, false);
+  expect(html).toContain("Target 320px");
+  expect(visibleTextFromHtml(html).split("Target 320px").length - 1).toBe(1);
+
+  const noImagePacket = readProducer("figure-review.json");
+  const item = noImagePacket.items[0]!;
+  delete (item.show as { image_svg?: string }).image_svg;
+  delete (item.show as { image_png?: string }).image_png;
+  const noImage = translateV1(noImagePacket);
+  const textNode = noImage.items[0]?.card.find((node) => node.id === "target-width");
+  expect(textNode?.component).toBe("Text");
+  expect(textNode?.text).toBe("Target 320px");
 });
 
 test("translateV1 always sets packet_id from the v1 packet", () => {

@@ -41,6 +41,27 @@ export function ruleItem(
   onRule(item.item_id, { value, note });
 }
 
+const LIST_BOARD_CONTROL_SELECTOR =
+  "button, a[href], summary, [role=button], input, textarea, select, [contenteditable]";
+
+/** A focused control keeps its own keys, including Enter and Space. */
+export function listBoardKeysBlockedByTarget(target: EventTarget | null): boolean {
+  if (keysBlockedByTarget(target)) return true;
+  if (target === null || typeof target !== "object") return false;
+  const node = target as {
+    closest?: (selector: string) => unknown;
+    tagName?: string;
+    getAttribute?: (name: string) => string | null;
+  };
+  if (typeof node.closest === "function") {
+    return node.closest(LIST_BOARD_CONTROL_SELECTOR) !== null;
+  }
+  const tag = node.tagName;
+  if (tag === "BUTTON" || tag === "SUMMARY" || tag === "A") return true;
+  if (typeof node.getAttribute === "function" && node.getAttribute("role") === "button") return true;
+  return false;
+}
+
 /** Shared list/board keys: choice keys, s, u/z, j/k, Enter. */
 export function handleListBoardKey(
   ev: KeyboardEvent,
@@ -56,7 +77,7 @@ export function handleListBoardKey(
   },
 ): void {
   if (ev.isComposing || ev.key === "Process") return;
-  const inField = keysBlockedByTarget(ev.target);
+  const inField = listBoardKeysBlockedByTarget(ev.target);
   if (isUndoChord(ev)) {
     if (inField) return;
     ev.preventDefault();

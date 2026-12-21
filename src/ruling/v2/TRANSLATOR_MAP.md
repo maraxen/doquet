@@ -25,7 +25,7 @@
 | show.surface | Text | used when facets.surface is absent |
 | show.image_svg | Image | encoded as a data:image/svg+xml URL |
 | show.image_png | Image | encoded as a data:image/png URL when no SVG |
-| show.target_width_px | Text | v1 ImageViewer shows Target Npx |
+| show.target_width_px | Image toolbar, or Text when there is no image | v1 ImageViewer shows Target Npx |
 | show.run_id | Text | shown on approve items |
 | show.output_path | Text | shown on approve items |
 | show.sha256 | Text | shown on approve items |

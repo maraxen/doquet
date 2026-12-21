@@ -362,12 +362,14 @@ test("blind: no forbidden word, no identity rail, verdicts rendered", async () =
   for (const touch of [true, false]) {
     const packet = loadOrThrow(blindPacket(["o1", "o2"]));
     const html = await renderV2Shell(withStackView(packet), touch);
-    const lower = html.toLowerCase();
+    const cards = await renderV2Cards(packet);
+    const combined = `${html}\n${cards}`;
+    const lower = combined.toLowerCase();
     const forbidden = [...[...FORBIDDEN_SHOW_KEYS].filter((k) => k !== "tag"), "session_relayed", "open in editor", "data-tag"];
     for (const word of forbidden) expect(lower).not.toContain(word);
-    expect(html).not.toMatch(/\btag\b/i);
-    expect(html).not.toContain("rl-identity");
-    for (const m of html.matchAll(/class="([^"]*)"/g)) expect(m[1]).not.toContain("-tag-");
+    expect(combined).not.toMatch(/\btag\b/i);
+    expect(combined).not.toContain("rl-identity");
+    for (const m of combined.matchAll(/class="([^"]*)"/g)) expect(m[1]).not.toContain("-tag-");
     expect(html).toContain("rl-choice");
   }
 });

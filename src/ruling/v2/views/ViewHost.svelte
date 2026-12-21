@@ -16,11 +16,12 @@
     surfaces: Map<string, ItemSurface>;
     states: Map<string, RulingState>;
     touch: boolean;
+    translated?: boolean;
     onRule: (itemId: string, ruling: { value: unknown; note: string | undefined }) => void;
     onSkip: (itemId: string) => void;
     onUndo: () => void;
-    onBatch?: (itemIds: string[], value: unknown) => void;
-    onPromoteRelayed?: (itemIds: string[]) => void;
+    onBatch?: (itemIds: string[], value: unknown, note?: string) => void | boolean | Promise<boolean | void>;
+    onPromoteRelayed?: (itemIds: string[]) => void | boolean | Promise<boolean | void>;
     onOpenEditor?: (itemId: string) => void;
     showEditor?: boolean;
     onCurrentItem?: (item: ItemV2 | null) => void;
@@ -32,6 +33,7 @@
     surfaces,
     states,
     touch,
+    translated = false,
     onRule,
     onSkip,
     onUndo,
@@ -176,11 +178,12 @@
         groupBy={active.group_by}
         sortBy={active.sort_by}
         {blind}
+        {translated}
         {onRule}
         {onSkip}
         {onUndo}
-        {onBatch}
-        {onPromoteRelayed}
+        onBatch={(ids, value, note) => onBatch?.(ids, value, note)}
+        onPromoteRelayed={(ids) => onPromoteRelayed?.(ids)}
         {onOpenEditor}
         {showEditor}
         {onCurrentItem}

@@ -31,7 +31,7 @@ The JSON is escaped so it cannot close the tag: `<`, `>` and `&` are written as 
 
 A packet has an `epistemic_mode`:
 
-- `blind`: the reviewer rules without seeing any prior judgement. The packet may not contain judge fields (the `FORBIDDEN_SHOW_KEYS` set); `assert_blind_safe` refuses one that does. On blind packets `subject_key`, `client_id_map` and `packet_salt` are refused at any depth of `items`, `sheet_items` and `answers`, in any casing. The schema requires `triage_meta` to be null on blind items, so the flags below never reach a blind packet.
+- `blind`: the reviewer rules without seeing any prior judgement. The packet may not contain judge fields (the `FORBIDDEN_SHOW_KEYS` set); `assert_blind_safe` refuses one that does. On blind packets `subject_key`, `client_id_map` and `packet_salt` are refused anywhere in the packet (every top-level key, sheet items and saved answers), in any casing. The schema requires `triage_meta` to be null on blind items, so the flags below never reach a blind packet.
 - `triage`: the reviewer sees prior findings and acts on them. Extra display and behaviour data goes in each item's `triage_meta`.
 
 Three optional `triage_meta` flags control behaviour. `adapter` is display and filter text only and never changes behaviour.
@@ -185,7 +185,7 @@ Python:
 - The triage and blind workbenches are retired. Carried over: the sheet list, batch rulings, filters and search, the editor link, the key legend, paging, and the offline `labels.json` download.
 - `inject_packet` and `standalone_page` accept v1 and v2. A blind packet that would show agent data is refused with `PacketError` before any page is built.
 - Payload and wire: the v2 schema is new; saved answers for v1 packets are unchanged from 0.1.2.
-- The artifact JS bundle is 205,935 B (0.1.2: 165,647 B).
+- The artifact JS bundle is 209,106 B (0.1.2: 165,647 B).
 
 ### 0.1.2
 

@@ -10,7 +10,7 @@ import { translateV1 } from "../src/ruling/v2/translate";
 import type { RulingPacket } from "../src/ruling/types";
 import type { ItemV2, PacketV2 } from "../src/ruling/v2/types";
 import { CATALOG_ID } from "../src/ruling/v2/catalog";
-import { loadOrThrow, renderV2List } from "./helpers/v2-ssr";
+import { loadOrThrow, renderV2Cards, renderV2List } from "./helpers/v2-ssr";
 
 plugin({
   name: "svelte-v2-reveal-after",
@@ -131,8 +131,11 @@ function nativePacket(items: ItemV2[], answers: PacketV2["saved_answers"] = unde
   };
 }
 
-async function htmlOf(raw: unknown, _ruledCards = false): Promise<string> {
-  return renderV2List(loadOrThrow(raw));
+async function htmlOf(raw: unknown, ruledCards = false): Promise<string> {
+  const packet = loadOrThrow(raw);
+  const shell = await renderV2List(packet);
+  const cards = await renderV2Cards(packet, ruledCards);
+  return `${shell}\n${cards}`;
 }
 
 function assertHeldBack(html: string): void {

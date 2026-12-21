@@ -1,4 +1,4 @@
-import { groupQueue } from "../../queue-groups";
+import { groupQueue, nextOpenId } from "../../queue-groups";
 import type { AnswerStatus } from "../../types";
 import type { FacetValue, ItemV2, PacketV2, RulingState, ViewSpec } from "../types";
 
@@ -243,6 +243,21 @@ export function keysBlockedByTarget(target: EventTarget | null): boolean {
     return node.closest("input, textarea, select, [contenteditable='true'], [contenteditable='']") !== null;
   }
   return false;
+}
+
+/** After ruling or skipping `fromId`, the next unruled item; null keeps the current item. */
+export function nextUnruledAfter(
+  items: ItemV2[],
+  states: Map<string, RulingState>,
+  fromId: string,
+): string | null {
+  return nextOpenId(
+    items.map((item) => ({
+      id: item.item_id,
+      status: states.get(item.item_id)?.status ?? "unruled",
+    })),
+    fromId,
+  );
 }
 
 export function itemTitle(item: ItemV2): string {
