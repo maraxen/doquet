@@ -1,0 +1,15 @@
+{
+  "unruled": [
+    "Accepted",
+    "False positive",
+    "Fixed",
+    "R_AXIS_LABEL",
+    "The reader flagged a mismatched axis label.",
+    "axis label mismatch",
+    "caption",
+    "open",
+    "panel-b",
+    "reader_flag"
+  ],
+  "ruled": []
+}

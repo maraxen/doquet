@@ -15,11 +15,11 @@ Fonts live in `public/assets/fonts/` (OFL, see `OFL.txt`). Fixtures for the test
 
 JavaScript:
 
-    bun add git+https://github.com/maraxen/doquet.git#v0.1.2
+    bun add git+https://github.com/maraxen/doquet.git#v0.2.0
 
 Python:
 
-    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.1.2#subdirectory=python"
+    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.2.0#subdirectory=python"
 
 ## Packet contract
 
@@ -31,7 +31,7 @@ The JSON is escaped so it cannot close the tag: `<`, `>` and `&` are written as 
 
 A packet has an `epistemic_mode`:
 
-- `blind`: the reviewer rules without seeing any prior judgement. The packet may not contain judge fields (the `FORBIDDEN_SHOW_KEYS` set); `assert_blind_safe` refuses one that does. On blind packets `subject_key`, `client_id_map` and `packet_salt` are refused at any depth of `items`, `sheet_items` and `answers`, in any casing. The schema requires `triage_meta` to be null on blind items, so the flags below never reach a blind packet.
+- `blind`: the reviewer rules without seeing any prior judgement. The packet may not contain judge fields (the `FORBIDDEN_SHOW_KEYS` set); `assert_blind_safe` refuses one that does. On blind packets `subject_key`, `client_id_map` and `packet_salt` are refused anywhere in the packet (every top-level key, sheet items and saved answers), in any casing. The schema requires `triage_meta` to be null on blind items, so the flags below never reach a blind packet.
 - `triage`: the reviewer sees prior findings and acts on them. Extra display and behaviour data goes in each item's `triage_meta`.
 
 Three optional `triage_meta` flags control behaviour. `adapter` is display and filter text only and never changes behaviour.
@@ -47,7 +47,7 @@ These change only what the reader sees. None of them changes what is submitted.
 - `title` (packet): the page heading. Without it the page uses its default heading ("Calibration Workbench" on blind pages, "Triage & Audit Workbench" on triage pages). Blind pages show `title` and `labels` as written, so neither may give away a prior judgement.
 - `labels` (on an answer): raw value to button text. The submitted value is always the raw one. Without a label, the button shows the raw id with underscores as spaces and a capital first letter. A binary answer of exactly `present` and `absent` keeps its built-in wording ("Yes, defect present", "No, absent"). `labels` has no effect on tags and conflict_choice answers.
 - `sheet_items` and `sheet_only` (on the packet): listed under the queue as text, never ruled on the page.
-- `swipe` and `irreversible` (on an answer) are reserved. The schema accepts them, but they have no effect yet.
+- `swipe` picks the swipe direction's choice. `irreversible` keeps a choice from being styled as the primary one.
 
 An ack answer with one label and one unlabelled action:
 
@@ -60,6 +60,66 @@ An ack answer with one label and one unlabelled action:
 ```
 
 The first button reads "Seen, no action". The second reads "Promote to spec", from its raw id.
+
+## Packet v2
+
+A doquet/2 packet names `"schema": "doquet/2"` and carries one card tree per item. Bindings use `{"@path": "..."}`. v1 packets still load through the translator; the field map is in `src/ruling/v2/TRANSLATOR_MAP.md`.
+
+```json
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "triage",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "packet_id": "pkt-readme-v2",
+  "items": [
+    {
+      "item_id": "note-1",
+      "inputs_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "facets": { "deck": "demo", "surface": "prose" },
+      "ruling": {
+        "kind": "choice",
+        "choices": [
+          { "value": "keep", "label": "Keep", "key": "y" },
+          { "value": "revise", "label": "Revise", "key": "n" }
+        ]
+      },
+      "data": {
+        "item": {
+          "title": "A synthetic note",
+          "body": "The river is quiet today."
+        },
+        "agent": { "suggested": "keep" }
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": { "@path": "/item/title" },
+          "children": ["body", "reveal"]
+        },
+        {
+          "id": "body",
+          "component": "Text",
+          "text": { "@path": "/item/body" }
+        },
+        {
+          "id": "reveal",
+          "component": "Reveal",
+          "when": { "@call": "isRuled" },
+          "child": "suggestion"
+        },
+        {
+          "id": "suggestion",
+          "component": "Suggestion",
+          "value": { "@path": "/agent/suggested" },
+          "text": "Suggested: keep"
+        }
+      ]
+    }
+  ]
+}
+```
 
 ## Python API
 
@@ -79,6 +139,8 @@ The exports are raw `.ts` and `.svelte` files, not a prebuilt bundle. A consumer
 
 Two tabs ruling the same item at once: the last write wins on the server. The losing tab shows "Another tab changed N item(s)".
 
+Blind checks refuse known agent-output field names (`suggested`, `suggested_action`, `suggested_label`, `predicted`, `predicted_value`, `agent_guess`, and the rest of `FORBIDDEN_SHOW_KEYS`); producers must not put agent output under other names.
+
 ## Tests
 
 Run each file once; do not run a whole suite at once.
@@ -90,15 +152,40 @@ Run each file once; do not run a whole suite at once.
     bun test tests/ruling-triage-ui.test.ts
     bun test tests/ruling-blind-isolation.test.ts
     bun test tests/ruling-review-fixes.test.ts
+    bun test tests/ruling-verdicts.test.ts
+    bun test tests/ruling-layout.test.ts
+    bun test tests/ruling-enter-focus.test.ts
     bun test tests/shell-build.test.ts
+    bun test tests/v2-load.test.ts
+    bun test tests/v2-blind.test.ts
+    bun test tests/v2-catalog.test.ts
+    bun test tests/v2-render.test.ts
+    bun test tests/v2-shell.test.ts
+    bun test tests/v2-views.test.ts
+    bun test tests/v2-answers.test.ts
+    bun test tests/v2-translate.test.ts
+    bun test tests/v2-reveal-after.test.ts
+    bun test tests/v2-readme-packet.test.ts
+    bun test tests/v2-size-gate.test.ts
 
 `tests/shell-build.test.ts` rebuilds the shells and compares them with the committed ones, so it needs write access to `node_modules/.vite-temp` (outside a sandbox). After changing `src/`, run `bun run build:shell` to refresh `python/doquet/shell/`.
 
 Python:
 
-    cd python && .venv/bin/python -m pytest tests/test_shell.py -q -p no:cacheprovider
+    uv run --directory python pytest tests/test_shell.py
+    uv run --directory python pytest tests/test_packet_v2.py
 
 ## Changes
+
+### 0.2.0
+
+- Packet v2: a `doquet/2` packet carries `packet_id` and one card tree per item, built from A2UI components in the ruling catalog (`Card`, `Text`, `Reveal`, `Suggestion` and others), with values bound by `{"@path": "..."}`. See "Packet v2".
+- v1 packets still load: a translator maps them to v2 and keeps the packet-derived text the v1 page showed (`src/ruling/v2/TRANSLATOR_MAP.md`). A malformed packet reports an error instead of throwing.
+- Views: stack (one card at a time), list and board. Undo and saves apply only after the channel accepts them.
+- The triage and blind workbenches are retired. Carried over: the sheet list, batch rulings, filters and search, the editor link, the key legend, paging, and the offline `labels.json` download.
+- `inject_packet` and `standalone_page` accept v1 and v2. A blind packet that would show agent data is refused with `PacketError` before any page is built.
+- Payload and wire: the v2 schema is new; saved answers for v1 packets are unchanged from 0.1.2.
+- The artifact JS bundle is 211,640 B (0.1.2: 165,647 B).
 
 ### 0.1.2
 

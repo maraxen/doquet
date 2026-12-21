@@ -1,0 +1,63 @@
+{
+  "schema_version": "ruling.v1",
+  "packet_v": 1,
+  "packet_id": "pkt-ideas-triage",
+  "title": "Ideas queue",
+  "created_at": "2026-12-18T00:00:00Z",
+  "epistemic_mode": "triage",
+  "read_only": false,
+  "origin": {
+    "host": "local",
+    "store_kind": "idea_store",
+    "store_path": "store/ideas",
+    "session_id": "sess-ideas",
+    "task_id": "task-ideas"
+  },
+  "items": [
+    {
+      "client_id": "idea_item_001",
+      "item_id": "ideas|idea-001",
+      "feature": "ideas.triage",
+      "subject_key": "idea-001",
+      "adapter": "ideas.triage",
+      "inputs_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "answer": {
+        "kind": "binary",
+        "positive": "promote_to_spec",
+        "negative": "defer",
+        "labels": {
+          "promote_to_spec": "Write a spec",
+          "defer": "Park it"
+        },
+        "swipe": { "left": "defer", "right": "promote_to_spec" },
+        "irreversible": ["promote_to_spec"]
+      },
+      "show": {
+        "text": "Cache the ruling queue between visits.",
+        "context": "Deck: ideas. Surface: card.",
+        "surface": "card",
+        "idea_body": "Keep the last packet in memory so a reload does not refetch."
+      },
+      "facets": {
+        "deck": "ideas",
+        "surface": "card",
+        "adapter": "ideas.triage",
+        "feature": "ideas.triage"
+      },
+      "triage_meta": {
+        "workflow_status": "open",
+        "source": "idea_inbox",
+        "suggestion": "Promote this idea to a spec.",
+        "suggested_value": "promote_to_spec"
+      }
+    }
+  ],
+  "answers": {
+    "idea_item_001": {
+      "answer": { "value": "defer" },
+      "rev": 2,
+      "ruled_at": "2026-12-18T01:00:00Z"
+    }
+  },
+  "revs": { "idea_item_001": 2 }
+}

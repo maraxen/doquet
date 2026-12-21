@@ -1,0 +1,96 @@
+{
+  "schema_version": "ruling.v1",
+  "packet_v": 1,
+  "packet_id": "pkt-relayed-approve",
+  "title": "Relayed approve",
+  "created_at": "2026-12-18T00:00:00Z",
+  "epistemic_mode": "triage",
+  "origin": {
+    "host": "local",
+    "store_kind": "figure_store",
+    "store_path": "store/repin",
+    "session_id": "sess-repin",
+    "task_id": "task-repin"
+  },
+  "items": [
+    {
+      "client_id": "approve_item_001",
+      "item_id": "repin|fig-1",
+      "feature": "repin.requests",
+      "adapter": "repin.requests",
+      "inputs_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+      "answer": {
+        "kind": "approve",
+        "actions": ["approve", "dismiss", "graduate_to_figure"],
+        "candidates": [
+          {
+            "figure_id": "fig-alpha",
+            "path": "https://example.org/figures/fig-alpha.toml",
+            "title": "Alpha panel"
+          }
+        ],
+        "allow_dismiss": true,
+        "labels": { "approve": "Approve pin", "dismiss": "Dismiss pin" }
+      },
+      "show": {
+        "text": "Repin the overview figure after the source refresh.",
+        "run_id": "run-repin-9",
+        "output_path": "https://example.org/outputs/overview.svg",
+        "sha256": "9999999999999999999999999999999999999999999999999999999999999999",
+        "fresh": false
+      },
+      "triage_meta": {
+        "workflow_status": "relayed",
+        "source": "session_relayed",
+        "flow_lock": true,
+        "run_id": "run-repin-9",
+        "output_path": "https://example.org/outputs/overview.svg",
+        "sha256": "9999999999999999999999999999999999999999999999999999999999999999",
+        "fresh": false,
+        "relayed_candidates": [
+          {
+            "ruling_id": "rel-approve-1",
+            "verdicts": { "claim_scope": "mild" },
+            "rewrite": "Pin the overview figure to the refreshed source.",
+            "owner_rewrite": "Owner pin note.",
+            "ruled_at": "2026-12-17T00:00:00Z",
+            "idempotency_key": "idem-1",
+            "source": "relay"
+          }
+        ],
+        "source_freshness": {
+          "state": "stale",
+          "figure_id": "fig-alpha",
+          "source_path": "https://example.org/sources/overview.csv",
+          "pinned_sha256": "aaaaaaaaaaaabbbbbbbbbbbbccccccccccccddddddddddddeeeeeeeeeeeeffff",
+          "current_sha256": "ffffeeeeeeeeddddddddddddccccccccccccbbbbbbbbbbbbaaaaaaaaaaaa0000",
+          "failed_assertions": [
+            { "name": "row_count", "expected": 10, "actual": 8, "op": "eq" }
+          ],
+          "failed_series_assertions": [
+            {
+              "name": "peak_value",
+              "caption_label": "Peak",
+              "op": "lte",
+              "scope": "series",
+              "mode": "frames",
+              "threshold": 1.5,
+              "actual_value": 2.0,
+              "unit": "u",
+              "source_id": "src-1",
+              "source_path": "https://example.org/sources/overview.csv"
+            }
+          ],
+          "errors": ["Source digest changed."]
+        },
+        "editor_ref": {
+          "deck_dir": "decks/demo",
+          "slide_id": "slide-09",
+          "element_id": "fig-alpha"
+        },
+        "audit_trail": [{ "event": "relayed", "actor": "reviewer-a" }],
+        "prediction": { "label": "approve", "score": 0.8 }
+      }
+    }
+  ]
+}

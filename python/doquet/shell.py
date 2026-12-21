@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from importlib.resources import files
 from pathlib import Path
 from typing import Any, Literal
@@ -38,10 +39,17 @@ FORBIDDEN_SHOW_KEYS: frozenset[str] = frozenset(
         "relayed",
         "prediction",
         "predicted",
+        "predicted_value",
         "quote",
         "judge_quote",
         "reason",
         "suggestion",
+        "suggested",
+        "suggested_action",
+        "suggested_label",
+        "suggested_value",
+        "suggestion_reveal",
+        "agent_guess",
         "is_probe",
         "probe",
         "detector_rules",
@@ -75,19 +83,66 @@ def shell_dir(target: ShellTarget) -> Path:
     return Path(str(files("doquet") / "shell" / target))
 
 
+def fold_blind_key(key: str) -> str:
+    """NFKC, strip Unicode format characters, then lowercase.
+
+    Used for every v1 and v2 blind key comparison. ``str.lower`` matches
+    JavaScript ``toLowerCase`` on the forbidden and identity key set.
+    """
+    nfkc = unicodedata.normalize("NFKC", key)
+    stripped = "".join(ch for ch in nfkc if unicodedata.category(ch) != "Cf")
+    return stripped.lower()
+
+
+_REVIEWER_ANSWER_KEYS: frozenset[str] = frozenset({"quote", "note"})
+
+# Packet JSON size cap for inject_packet / standalone_page (64 MiB).
+MAX_PACKET_JSON_BYTES = 64 * 1024 * 1024
+MAX_PACKET_ITEMS = 10_000
+MAX_CARD_NODES_PER_ITEM = 1_000
+
+
 def find_forbidden_keys(value: Any, *, prefix: str = "") -> list[str]:
-    """Recursively return the paths of any keys in ``FORBIDDEN_SHOW_KEYS`` (case-insensitive)."""
+    """Recursively return the paths of any keys in ``FORBIDDEN_SHOW_KEYS`` after fold."""
     hits: list[str] = []
     if isinstance(value, dict):
         for k, v in value.items():
             ks = str(k)
             path = f"{prefix}.{ks}" if prefix else ks
-            if ks.casefold() in FORBIDDEN_SHOW_KEYS:
+            if fold_blind_key(ks) in FORBIDDEN_SHOW_KEYS:
                 hits.append(path)
             hits.extend(find_forbidden_keys(v, prefix=path))
     elif isinstance(value, list):
         for idx, elem in enumerate(value):
             hits.extend(find_forbidden_keys(elem, prefix=f"{prefix}[{idx}]"))
+    return hits
+
+
+def _find_forbidden_in_saved_answer(entry: Any, *, prefix: str) -> list[str]:
+    """Scan a saved-answer entry, allowing ``quote`` and ``note`` inside ``answer``."""
+    hits: list[str] = []
+    if not isinstance(entry, dict):
+        return find_forbidden_keys(entry, prefix=prefix)
+    for k, v in entry.items():
+        ks = str(k)
+        path = f"{prefix}.{ks}" if prefix else ks
+        if ks == "answer" and isinstance(v, dict):
+            for ak, av in v.items():
+                aks = str(ak)
+                answer_path = f"{path}.{aks}"
+                if fold_blind_key(aks) in _REVIEWER_ANSWER_KEYS:
+                    if av is None or isinstance(av, str):
+                        continue
+                    hits.append(answer_path)
+                    hits.extend(find_forbidden_keys(av, prefix=answer_path))
+                    continue
+                if fold_blind_key(aks) in FORBIDDEN_SHOW_KEYS:
+                    hits.append(answer_path)
+                hits.extend(find_forbidden_keys(av, prefix=answer_path))
+            continue
+        if fold_blind_key(ks) in FORBIDDEN_SHOW_KEYS:
+            hits.append(path)
+        hits.extend(find_forbidden_keys(v, prefix=path))
     return hits
 
 
@@ -107,7 +162,7 @@ def _find_keys(value: Any, keys: frozenset[str], *, prefix: str) -> list[str]:
         for k, v in value.items():
             ks = str(k)
             path = f"{prefix}.{ks}"
-            if ks.casefold() in keys:
+            if fold_blind_key(ks) in keys:
                 hits.append(path)
             hits.extend(_find_keys(v, keys, prefix=path))
     elif isinstance(value, list):
@@ -116,19 +171,58 @@ def _find_keys(value: Any, keys: frozenset[str], *, prefix: str) -> list[str]:
     return hits
 
 
-def assert_blind_safe(packet: dict[str, Any]) -> None:
-    """Fail closed when a blind-mode packet would expose data the reviewer must not see.
+def _assert_blind_safe_v2(packet: dict[str, Any]) -> None:
+    """Structural tree check for every v2 item, plus blind leaks when the packet is blind."""
+    from doquet.packet_v2 import check_tree, find_blind_leaks
 
-    The whole packet is scanned (items, sheet_items, answers, waivers, top level), not
-    only each item's ``show``/``facets``. ``inputs_sha256`` holds a hash *value*; the scan
-    is over keys, so it is unaffected. A missing ``epistemic_mode`` is refused.
-    """
     mode = packet.get("epistemic_mode")
     if mode is None:
         raise PacketError("epistemic_mode_mismatch: packet must set epistemic_mode explicitly")
     if mode not in ("blind", "triage"):
         raise PacketError(
             f"epistemic_mode_mismatch: epistemic_mode must be 'blind' or 'triage' (got {mode!r})"
+        )
+    try:
+        problems: list[str] = []
+        items = packet.get("items")
+        if isinstance(items, list):
+            if len(items) > MAX_PACKET_ITEMS:
+                problems.append(
+                    f"too_many_items: packet has {len(items)} items; at most {MAX_PACKET_ITEMS} are allowed"
+                )
+            for item in items:
+                problems.extend(check_tree(item))
+        if mode == "blind":
+            problems.extend(find_blind_leaks(packet))
+        if problems:
+            raise PacketError(problems[0])
+    except RecursionError:
+        raise PacketError("nesting too deep") from None
+
+
+def assert_blind_safe(packet: dict[str, Any]) -> None:
+    """Fail closed when a blind-mode packet would expose data the reviewer must not see.
+
+    The whole packet is scanned (items, sheet_items, answers, saved_answers, waivers,
+    top level), not only each item's ``show``/``facets``. For a ``doquet/2`` packet the
+    same scan covers every item key except ``card`` (the binding walk covers the card)
+    and every top-level key except ``items``. ``inputs_sha256`` holds a hash *value*;
+    the scan is over keys, so it is unaffected. A missing ``epistemic_mode`` is refused.
+    """
+    if isinstance(packet, dict) and packet.get("schema") == "doquet/2":
+        _assert_blind_safe_v2(packet)
+        return
+    mode = packet.get("epistemic_mode")
+    if mode is None:
+        raise PacketError("epistemic_mode_mismatch: packet must set epistemic_mode explicitly")
+    if mode not in ("blind", "triage"):
+        raise PacketError(
+            f"epistemic_mode_mismatch: epistemic_mode must be 'blind' or 'triage' (got {mode!r})"
+        )
+    items = packet.get("items")
+    if isinstance(items, list) and len(items) > MAX_PACKET_ITEMS:
+        raise PacketError(
+            f"too_many_items: packet has {len(items)} items; at most {MAX_PACKET_ITEMS} are allowed"
         )
     if mode != "blind":
         return
@@ -146,7 +240,7 @@ def assert_blind_safe(packet: dict[str, Any]) -> None:
             if not isinstance(item, dict):
                 raise PacketError(f"invalid_packet: $.{key}[{idx}] must be an object in blind mode")
             for item_key, item_val in item.items():
-                folded = str(item_key).casefold()
+                folded = fold_blind_key(str(item_key))
                 if folded in _BLIND_ITEM_KEYS_REFUSED or (folded == "triage_meta" and item_val is not None):
                     raise PacketError(
                         f"forbidden_key: $.{key}[{idx}].{item_key} must not be exposed in blind mode"
@@ -187,14 +281,37 @@ def assert_blind_safe(packet: dict[str, Any]) -> None:
         raw_items = packet.get(key)
         if isinstance(raw_items, list):
             scanned[key] = [
-                {k: v for k, v in it.items() if not (str(k).casefold() == "triage_meta" and v is None)}
+                {k: v for k, v in it.items() if not (fold_blind_key(str(k)) == "triage_meta" and v is None)}
                 if isinstance(it, dict)
                 else it
                 for it in raw_items
             ]
+    answers_for_scan = scanned.pop("answers", None)
+    saved_for_scan = scanned.pop("saved_answers", None)
     leaked = find_forbidden_keys(scanned, prefix="$")
+    if isinstance(answers_for_scan, dict):
+        for cid, entry in answers_for_scan.items():
+            leaked.extend(_find_forbidden_in_saved_answer(entry, prefix=f"$.answers.{cid}"))
+    elif answers_for_scan is not None:
+        leaked.extend(find_forbidden_keys(answers_for_scan, prefix="$.answers"))
+    if isinstance(saved_for_scan, list):
+        for idx, entry in enumerate(saved_for_scan):
+            leaked.extend(_find_forbidden_in_saved_answer(entry, prefix=f"$.saved_answers[{idx}]"))
+    elif saved_for_scan is not None:
+        leaked.extend(find_forbidden_keys(saved_for_scan, prefix="$.saved_answers"))
     if leaked:
         raise PacketError(f"forbidden_key: blind packet leaks forbidden keys at {sorted(set(leaked))}")
+    for key, value in packet.items():
+        if key == "items":
+            continue
+        name = str(key)
+        if fold_blind_key(name) in _BLIND_IDENTITY_KEYS:
+            raise PacketError(f"forbidden_key: blind packet exposes identity key {name!r}")
+        identity = _find_keys(value, _BLIND_IDENTITY_KEYS, prefix=f"$.{name}")
+        if identity:
+            raise PacketError(
+                f"forbidden_key: blind packet exposes identity keys at {sorted(set(identity))}"
+            )
 
 
 def inject_packet(html: str, packet: dict[str, Any]) -> str:
@@ -203,9 +320,12 @@ def inject_packet(html: str, packet: dict[str, Any]) -> str:
     Replaces the existing placeholder tag; if none exists, inserts one before ``</body>``
     (or at the end of the document). Blind-safety is checked first.
     """
+    encoded_json = json.dumps(packet, sort_keys=True)
+    if len(encoded_json.encode("utf-8")) > MAX_PACKET_JSON_BYTES:
+        raise PacketError("packet_too_large: packet JSON exceeds 64 MiB")
     assert_blind_safe(packet)
     encoded = (
-        json.dumps(packet, sort_keys=True)
+        encoded_json
         .replace("<", "\\u003c")
         .replace(">", "\\u003e")
         .replace("&", "\\u0026")

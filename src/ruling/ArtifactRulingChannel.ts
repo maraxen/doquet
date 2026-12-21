@@ -1,4 +1,5 @@
-import { assertBlindSafePacket, refusalText } from "./blind-filter";
+import { assertBlindSafePacket, BlindIsolationError, refusalText } from "./blind-filter";
+import { loadPacket } from "./v2/load";
 import type {
   ChannelStatus,
   EpistemicMode,
@@ -71,8 +72,24 @@ function initialSnapshotFromPacket(
       `epistemic_mode_mismatch: expected ${expectedMode}, packet is ${rawPacket.epistemic_mode}`,
     );
   }
-  const packet =
-    rawPacket.epistemic_mode === "blind" ? assertBlindSafePacket(rawPacket) : rawPacket;
+  const schema = (rawPacket as RulingPacket & { schema?: string }).schema;
+  let packet = rawPacket;
+  if (rawPacket.epistemic_mode === "blind") {
+    if (schema === "doquet/2") {
+      const loaded = loadPacket(rawPacket);
+      if (!loaded.ok) {
+        const first = loaded.errors[0];
+        throw new BlindIsolationError(
+          first?.code === "blind_leak" ? "forbidden_key" : "blind_mode_leakage",
+          first?.message ?? "Blind Mode refuses a leaky v2 packet",
+          first?.path,
+        );
+      }
+      packet = loaded.packet as unknown as RulingPacket;
+    } else {
+      packet = assertBlindSafePacket(rawPacket);
+    }
+  }
   const answers: Record<string, SavedAnswerEntry> = { ...(packet.answers ?? {}) };
   const revs: Record<string, number> = { ...(packet.revs ?? {}) };
   const totalOpen = packet.total_open_count ?? packet.items.length;
@@ -104,11 +121,25 @@ function getSessionStorage(): StorageLike | null {
   }
 }
 
+function itemClientId(item: unknown): string {
+  if (!item || typeof item !== "object") return "";
+  const rec = item as { client_id?: string; item_id?: string };
+  if (typeof rec.client_id === "string" && rec.client_id !== "") return rec.client_id;
+  if (typeof rec.item_id === "string") return rec.item_id;
+  return "";
+}
+
 function persistOffline(snapshot: WorkbenchSnapshot, key: string): void {
   try {
+    const inputs_sha256: Record<string, string> = {};
+    for (const item of snapshot.items) {
+      const id = itemClientId(item);
+      const hash = (item as { inputs_sha256?: string }).inputs_sha256;
+      if (id !== "" && typeof hash === "string") inputs_sha256[id] = hash;
+    }
     getSessionStorage()?.setItem(
       key,
-      JSON.stringify({ answers: snapshot.answers, revs: snapshot.revs }),
+      JSON.stringify({ answers: snapshot.answers, revs: snapshot.revs, inputs_sha256 }),
     );
   } catch {
     // Persistence is best-effort; failure is non-fatal.
@@ -125,13 +156,29 @@ function restoreOffline(snapshot: WorkbenchSnapshot, key: string): WorkbenchSnap
     return snapshot;
   }
   if (!parsed || typeof parsed !== "object") return snapshot;
-  const { answers, revs } = parsed as { answers?: unknown; revs?: unknown };
+  const { answers, revs, inputs_sha256: storedHashes } = parsed as {
+    answers?: unknown;
+    revs?: unknown;
+    inputs_sha256?: unknown;
+  };
   if (!answers || typeof answers !== "object" || !revs || typeof revs !== "object") {
     return snapshot;
   }
+  const hashMap =
+    storedHashes && typeof storedHashes === "object" && !Array.isArray(storedHashes)
+      ? (storedHashes as Record<string, unknown>)
+      : null;
   const nextAnswers = { ...snapshot.answers };
   const nextRevs = { ...snapshot.revs };
+  const itemsById = new Map<string, { inputs_sha256?: string }>();
+  for (const item of snapshot.items) {
+    const rec = item as { client_id?: string; item_id?: string; inputs_sha256?: string };
+    const id = itemClientId(item);
+    if (id !== "") itemsById.set(id, rec);
+  }
   for (const [cid, entry] of Object.entries(answers as Record<string, unknown>)) {
+    const item = itemsById.get(cid);
+    if (item === undefined) continue;
     const rev = (revs as Record<string, unknown>)[cid];
     if (typeof rev !== "number" || !Number.isInteger(rev) || rev < 1) continue;
     if (!entry || typeof entry !== "object") continue;
@@ -142,6 +189,23 @@ function restoreOffline(snapshot: WorkbenchSnapshot, key: string): WorkbenchSnap
     if (e.rev !== rev) continue;
     if (e.epistemic_mode !== snapshot.epistemic_mode) continue;
     if (rev < (nextRevs[cid] ?? 0)) continue;
+    if (hashMap) {
+      const stored = hashMap[cid];
+      if (
+        typeof stored === "string" &&
+        typeof item.inputs_sha256 === "string" &&
+        stored !== item.inputs_sha256
+      ) {
+        continue;
+      }
+    }
+    if (
+      typeof e.inputs_sha256 === "string" &&
+      typeof item.inputs_sha256 === "string" &&
+      e.inputs_sha256 !== item.inputs_sha256
+    ) {
+      continue;
+    }
     nextAnswers[cid] = entry as SavedAnswerEntry;
     nextRevs[cid] = rev;
   }

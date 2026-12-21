@@ -1,13 +1,14 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { plugin } from "bun";
-import { compile } from "svelte/compiler";
+import { compile, compileModule } from "svelte/compiler";
 import { render } from "svelte/server";
 import { FORBIDDEN_SHOW_KEYS } from "../src/ruling/blind-filter";
 import { choicesFor, labelFor, type Choice } from "../src/ruling/choices";
 import { canRuleByKey, keyAllowedWithoutItem, sheetBlocksKeys } from "../src/ruling/layout";
 import { orderVerdicts, primaryOf, ruleIfSelected, sourceLine } from "../src/ruling/verdicts";
-import type { BlindRulingItem, RulingAnswerSpec, TriageRulingItem, WorkbenchSnapshot } from "../src/ruling/types";
+import type { BlindRulingItem, RulingAnswerSpec, TriageRulingItem } from "../src/ruling/types";
+import { loadOrThrow, renderPacketHtml, renderV2Cards, renderV2List, renderV2Shell, withStackView } from "./helpers/v2-ssr";
 
 plugin({
   name: "svelte-server-compile",
@@ -15,6 +16,15 @@ plugin({
     build.onLoad({ filter: /\.svelte$/ }, ({ path }) => {
       const source = readFileSync(path, "utf8");
       const { js } = compile(source, { filename: path, generate: "server" });
+      return { contents: js.code, loader: "js" };
+    });
+    build.onLoad({ filter: /\.svelte\.ts$/ }, ({ path }) => {
+      const source = readFileSync(path, "utf8");
+      const transpiled = new Bun.Transpiler({ loader: "ts" }).transformSync(source);
+      const { js } = compileModule(transpiled, {
+        filename: path.replace(/\.ts$/, ".js"),
+        generate: "client",
+      });
       return { contents: js.code, loader: "js" };
     });
   },
@@ -142,61 +152,52 @@ test("VerdictGroup compact: primary gets the primary tone; drop is drop; first o
   ]);
 });
 
-test("current card shows a source line and full text; others do not; blind has no source line", async () => {
-  const html = await renderTriage([triageItem("one"), triageItem("two")]);
-  const [current, other] = articles(html);
-  expect(current).toContain("wb-queue-source");
-  expect(current).toContain("wb-queue-snippet-full");
-  expect(other).not.toContain("wb-queue-source");
-  expect(other).not.toContain("wb-queue-snippet-full");
-  const { default: BlindWorkbench } = await import("../src/ruling/components/BlindWorkbench.svelte");
-  const blind = render(BlindWorkbench, {
-    props: { initialSnapshot: snapshot("blind", ["o1", "o2"].map(blindItem)), narrow: true },
-  }).body;
+test("current v2 card shows the item text; other list rows stay collapsed; blind has no source line", async () => {
+  const packet = triagePacket([triageItem("one"), triageItem("two")]);
+  const stack = await renderV2Shell(withStackView(loadOrThrow(packet)));
+  expect(stack).toContain("Text of one.");
+  expect(stack).not.toContain("Text of two.");
+  expect(stack).not.toContain("wb-queue-source");
+  const list = await renderV2List(loadOrThrow(packet));
+  expect(list).toContain("Text of one.");
+  expect(list).toContain("Text of two.");
+  expect(list).toContain('role="group"');
+  expect((list.match(/role="group"/g) ?? []).length).toBe(1);
+  const blind = await renderV2Shell(withStackView(loadOrThrow(blindPacket(["o1", "o2"]))));
   expect(blind).not.toContain("wb-queue-source");
-  expect(blind).toContain("wb-queue-snippet-full");
+  expect(blind).toContain("Blind text of o1.");
 });
 
-test("narrow hides the batch checkbox column; wide keeps it", async () => {
-  const items = [triageItem("one"), triageItem("two")];
-  expect(await renderTriage(items, true)).not.toContain("wb-checkbox-cell");
-  expect(await renderTriage(items, false)).toContain("wb-checkbox-cell");
+test("ineligible binary items have no batch checkbox on narrow or wide", async () => {
+  const packet = loadOrThrow(triagePacket([triageItem("one"), triageItem("two")]));
+  expect(await renderV2List(packet, true)).not.toContain("wb-checkbox-cell");
+  expect(await renderV2List(packet, false)).not.toContain("wb-checkbox-cell");
 });
 
-test("a repin approve (sha or freshness detail) shows Open, not single-tap verdicts", async () => {
-  const repin = triageItem("rp", { kind: "approve", actions: ["approve", "dismiss"] });
-  (repin as unknown as { show: Record<string, unknown> }).show.sha256 = "ab".repeat(32);
-  const html = await renderTriage([repin]);
-  const [card] = articles(html);
-  expect(card).not.toContain('role="group"');
-  expect(card).toMatch(/<button[^>]*>\s*Open\s*<\/button>/);
+test("batch-eligible ack items show a checkbox in the list view", async () => {
+  const packet = loadOrThrow(
+    triagePacket([
+      {
+        ...triageItem("ack_one", { kind: "ack", actions: ["ack"] }),
+        triage_meta: { batch_kind: "ack" },
+      },
+    ]),
+  );
+  const html = await renderV2List(packet);
+  expect(html).toContain("wb-checkbox-cell");
+  expect(html).toContain("Select ack_one for batch action");
 });
 
-test("the fallback current card (selection not in the tab) shows Open and no verdict group", async () => {
-  const { default: RulingLayout } = await import("../src/ruling/components/RulingLayout.svelte");
-  const { createRawSnippet } = await import("svelte");
-  const snip = (html: string) => createRawSnippet(() => ({ render: () => html }));
-  const html = render(RulingLayout as never, {
-    props: {
-      groups: [{ key: "open", title: "To rule", tab: "To rule", items: [{ id: "r1" }, { id: "r2" }] }],
-      activeTab: "open",
-      onTab: () => {},
-      selectedId: "elsewhere",
-      onSelect: () => {},
-      open: false,
-      onBack: () => {},
-      title: "T",
-      progress: { done: 0, total: 2 },
-      narrow: true,
-      row: snip("<span>row</span>"),
-      verdicts: snip('<div role="group">v</div>'),
-      detail: snip("<span>d</span>"),
-      tools: snip("<span>t</span>"),
-      chrome: snip("<span>c</span>"),
+test("a repin approve still shows its sha and the approve choices", async () => {
+  const html = (await renderPacketHtml(triagePacket([
+    {
+      ...triageItem("rp", { kind: "approve", actions: ["approve", "dismiss"] }),
+      show: { text: "Text of rp.", sha256: "ab".repeat(32) },
     },
-  }).body;
-  expect(html).not.toContain('role="group"');
-  expect(html).toMatch(/<button[^>]*>\s*Open\s*<\/button>/);
+  ]))).html;
+  expect(html).toContain("ab".repeat(32));
+  expect(html).toContain('role="group"');
+  expect(html).toContain("Approve");
 });
 
 test("sourceLine: file and local id from the last segment; never repeats the adapter", () => {
@@ -225,19 +226,10 @@ test("canRuleByKey: only a selection inside the active tab can be ruled by key",
   expect(canRuleByKey("a", [])).toBe(false);
 });
 
-test("both workbenches' key handlers use the sheet and tab guards, and y/n/s are behind canRuleByKey", () => {
-  for (const f of ["TriageWorkbench.svelte", "BlindWorkbench.svelte"]) {
-    const src = readFileSync(root + "/src/ruling/components/" + f, "utf8");
-    const handler = src.slice(src.indexOf("function handleKeydown"), src.indexOf("onMount("));
-    expect(handler).toContain("sheetBlocksKeys(narrow, filtersOpen)");
-    // The sheet guard comes before any rule or move key.
-    expect(handler.indexOf("sheetBlocksKeys")).toBeLessThan(handler.indexOf('ev.key === "j"'));
-    expect(handler.indexOf("sheetBlocksKeys")).toBeLessThan(handler.indexOf("saveCurrent"));
-    const s = handler.slice(handler.indexOf('ev.key === "s"'), handler.indexOf('ev.key === "r"'));
-    expect(s).toContain("canRuleByKey(");
-    const yn = handler.slice(handler.indexOf('ev.key === "y"') - 200, handler.indexOf('ev.key === "y"'));
-    expect(yn).toContain("canRuleByKey(");
-  }
+test("v2 stack key handler ignores keys while a text field is focused", () => {
+  const src = readFileSync(root + "/src/ruling/v2/views/StackView.svelte", "utf8");
+  expect(src).toContain("keysBlockedByTarget");
+  expect(src).toContain("matchChoiceKey");
 });
 
 test("keyAllowedWithoutItem: navigation and UI keys only", () => {
@@ -249,23 +241,12 @@ test("keyAllowedWithoutItem: navigation and UI keys only", () => {
   }
 });
 
-test("both key handlers gate on the active-tab selection after the sheet guard and before any edit, save or rule key", () => {
-  for (const f of ["TriageWorkbench.svelte", "BlindWorkbench.svelte"]) {
-    const src = readFileSync(root + "/src/ruling/components/" + f, "utf8");
-    const h = src.slice(src.indexOf("function handleKeydown"), src.indexOf("onMount("));
-    const at = (needle: string) => {
-      const i = h.indexOf(needle);
-      expect(i).toBeGreaterThan(-1);
-      return i;
-    };
-    const gate = at("!keyAllowedWithoutItem(ev.key)");
-    expect(at("showShortcuts")).toBeLessThan(at("sheetBlocksKeys"));
-    expect(at("sheetBlocksKeys")).toBeLessThan(gate);
-    expect(h.slice(gate - 120, gate)).toContain("canRuleByKey(selectedId, tabIds)");
-    for (const needle of ['(ev.metaKey || ev.ctrlKey) && ev.key === "Enter"', 'ev.key === "f"', "/^[1-9]$/", 'ev.key === "c"', 'ev.key === "x"', 'ev.key === "Enter"', 'ev.key === "y"']) {
-      if (h.includes(needle)) expect(gate).toBeLessThan(h.indexOf(needle));
-    }
-  }
+test("v2 stack rules the current unruled item from a declared choice key", () => {
+  const src = readFileSync(root + "/src/ruling/v2/views/StackView.svelte", "utf8");
+  const handler = src.slice(src.indexOf("function onKeydown"), src.indexOf("$effect("));
+  expect(handler).toContain("if (!current) return");
+  expect(handler).toContain("matchChoiceKey(keyMap(current), ev.key)");
+  expect(handler).toContain("ruleCurrent(value)");
 });
 
 test("large binary verdicts show [y] and [n] by value; compact and non-binary do not", async () => {
@@ -330,103 +311,80 @@ function blindItem(id: string): BlindRulingItem {
   } as unknown as BlindRulingItem;
 }
 
-function snapshot(mode: "triage" | "blind", items: unknown[]): WorkbenchSnapshot {
+function origin() {
+  return { host: "local", store_kind: "x", store_path: "y", session_id: "s", task_id: "t" };
+}
+
+function triagePacket(items: TriageRulingItem[]): Record<string, unknown> {
   return {
-    packet_v: 2,
     packet_id: "pkt-verdicts",
-    epistemic_mode: mode,
-    read_only: false,
-    total_open_count: items.length,
-    remaining_count: 0,
+    created_at: "2026-12-18T00:00:00Z",
+    epistemic_mode: "triage",
+    origin: origin(),
     items,
-    revs: {},
-    answers: {},
-  } as unknown as WorkbenchSnapshot;
+  };
 }
 
-async function renderTriage(items: TriageRulingItem[], narrow = true): Promise<string> {
-  const { default: TriageWorkbench } = await import("../src/ruling/components/TriageWorkbench.svelte");
-  return render(TriageWorkbench, { props: { initialSnapshot: snapshot("triage", items), narrow } }).body;
+function blindPacket(ids: string[]): Record<string, unknown> {
+  return {
+    packet_id: "pkt-verdicts-blind",
+    created_at: "2026-12-18T00:00:00Z",
+    epistemic_mode: "blind",
+    origin: origin(),
+    items: ids.map(blindItem),
+  };
 }
 
-function articles(html: string): string[] {
-  return [...html.matchAll(/<article[^>]*>[\s\S]*?<\/article>/g)].map((m) => m[0]);
-}
-
-test("feed: the current binary card has verdicts inside the article but outside the select button", async () => {
-  const html = await renderTriage([triageItem("one"), triageItem("two")]);
-  const [current, other] = articles(html);
-  expect(current).toContain('role="group"');
-  expect(other).not.toContain('role="group"');
-  const select = current!.match(/<button[^>]*class="[^"]*rl-card-btn[^"]*"[\s\S]*?<\/button>/);
-  expect(select).not.toBeNull();
-  expect(select![0]).not.toContain('role="group"');
-  expect(select![0]).not.toContain("rl-choice");
-  const after = current!.slice(current!.indexOf(select![0]) + select![0].length);
-  expect(after).toContain('role="group"');
+test("feed: the current binary card has verdicts; collapsed list rows do not", async () => {
+  const packet = loadOrThrow(triagePacket([triageItem("one"), triageItem("two")]));
+  const stack = await renderV2Shell(withStackView(packet));
+  expect(stack).toContain('role="group"');
+  expect(stack).toContain("rl-choice");
+  const list = await renderV2List(packet);
+  expect(list).toContain('role="group"');
+  expect((list.match(/role="group"/g) ?? []).length).toBe(1);
+  const cards = await renderV2Cards(packet);
+  expect(cards).toContain('role="group"');
 });
 
-test("feed: a tags item shows Open and no verdict group", async () => {
-  const tags = triageItem("tg", { kind: "tags", tags: ["x", "y"] });
-  const html = await renderTriage([tags]);
-  const [card] = articles(html);
-  expect(card).not.toContain('role="group"');
-  expect(card).toMatch(/<button[^>]*>\s*Open\s*<\/button>/);
+test("feed: a tags item shows Fine and Save, not a choice group", async () => {
+  const html = (
+    await renderPacketHtml(
+      triagePacket([triageItem("tg", { kind: "tags", tags: ["x", "y"], severities: ["clear", "mild"] })]),
+    )
+  ).html;
+  expect(html).toContain("Fine (no defect)");
+  expect(html).toContain("Save");
+  expect(html).not.toContain('aria-label="Your ruling"');
 });
 
 test("blind: no forbidden word, no identity rail, verdicts rendered", async () => {
-  const { default: BlindWorkbench } = await import("../src/ruling/components/BlindWorkbench.svelte");
-  for (const narrow of [true, false]) {
-    const html = render(BlindWorkbench, {
-      props: { initialSnapshot: snapshot("blind", ["o1", "o2"].map(blindItem)), narrow },
-    }).body;
-    const lower = html.toLowerCase();
+  for (const touch of [true, false]) {
+    const packet = loadOrThrow(blindPacket(["o1", "o2"]));
+    const html = await renderV2Shell(withStackView(packet), touch);
+    const cards = await renderV2Cards(packet);
+    const combined = `${html}\n${cards}`;
+    const lower = combined.toLowerCase();
     const forbidden = [...[...FORBIDDEN_SHOW_KEYS].filter((k) => k !== "tag"), "session_relayed", "open in editor", "data-tag"];
     for (const word of forbidden) expect(lower).not.toContain(word);
-    expect(html).not.toMatch(/\btag\b/i);
-    expect(html).not.toContain("rl-identity");
-    for (const m of html.matchAll(/class="([^"]*)"/g)) expect(m[1]).not.toContain("-tag-");
+    expect(combined).not.toMatch(/\btag\b/i);
+    expect(combined).not.toContain("rl-identity");
+    for (const m of combined.matchAll(/class="([^"]*)"/g)) expect(m[1]).not.toContain("-tag-");
     expect(html).toContain("rl-choice");
   }
 });
 
-async function renderLayout(selectedId: string | null): Promise<string> {
-  const { default: RulingLayout } = await import("../src/ruling/components/RulingLayout.svelte");
-  const { createRawSnippet } = await import("svelte");
-  const snip = (html: string) => createRawSnippet(() => ({ render: () => html }));
-  return render(RulingLayout as never, {
-    props: {
-      groups: [{ key: "open", title: "To rule", tab: "To rule", items: [{ id: "r1" }, { id: "r2" }] }],
-      activeTab: "open",
-      onTab: () => {},
-      selectedId,
-      onSelect: () => {},
-      open: false,
-      onBack: () => {},
-      title: "T",
-      progress: { done: 0, total: 2 },
-      narrow: true,
-      row: createRawSnippet((item: () => { id: string }) => ({ render: () => `<span>row ${item().id}</span>` })),
-      verdicts: createRawSnippet((item: () => { id: string }) => ({
-        render: () => `<div role="group">verdicts ${item().id}</div>`,
-      })),
-      detail: snip("<span>d</span>"),
-      tools: snip("<span>t</span>"),
-      chrome: snip("<span>c</span>"),
-    },
-  }).body;
-}
-
-test("feed: verdicts show only on the card whose id is the selected id", async () => {
-  const selected = await renderLayout("r2");
-  expect(selected).toContain("verdicts r2");
-  expect(selected).not.toContain("verdicts r1");
-  // The selection is not in the active tab: the first card is current, but carries no verdicts.
-  const stray = await renderLayout("not-in-this-tab");
-  expect(stray).toContain("rl-card-current");
-  expect(stray).not.toContain('role="group"');
-  const none = await renderLayout(null);
-  expect(none).not.toContain('role="group"');
+test("feed: list view keeps verdicts off the collapsed rows until a card is selected", async () => {
+  const packet = loadOrThrow(triagePacket([triageItem("one"), triageItem("two")]));
+  const list = await renderV2List(packet);
+  expect(list).toContain("Text of one.");
+  expect(list).toContain("Text of two.");
+  expect(list).toContain('role="group"');
+  expect((list.match(/role="group"/g) ?? []).length).toBe(1);
+  const stack = await renderV2Shell(withStackView(packet));
+  expect(stack).toContain("Text of one.");
+  expect(stack).not.toContain("Text of two.");
+  expect(stack).toContain('role="group"');
 });
 
 test("ruleIfSelected rules only the selected item, otherwise selects it", () => {
@@ -439,19 +397,18 @@ test("ruleIfSelected rules only the selected item, otherwise selects it", () => 
   expect(calls).toEqual(["rule", "select a", "select a"]);
 });
 
-test("both workbenches' feed verdicts go through ruleIfSelected", () => {
-  for (const f of ["TriageWorkbench.svelte", "BlindWorkbench.svelte"]) {
-    const src = readFileSync(root + "/src/ruling/components/" + f, "utf8");
-    const snippet = src.slice(src.indexOf("{#snippet verdicts("), src.indexOf("{#snippet footer()"));
-    expect(snippet).toContain("ruleIfSelected(");
-    expect(snippet).not.toMatch(/onChoose=\{\(choice\) => void submit/);
-  }
+test("v2 choices dispatch the chosen value from the card", () => {
+  const src = readFileSync(root + "/src/ruling/v2/components/Choices.svelte", "utf8");
+  expect(src).toContain("onChoose={ruleChoice}");
+  expect(src).toContain('name: "rule"');
 });
 
-test("verdicts.ts imports only types and choices; BlindWorkbench stays free of triage code", () => {
+test("verdicts.ts imports only types and choices; the v2 shell stays free of triage workbench code", () => {
   const v = readFileSync(root + "/src/ruling/verdicts.ts", "utf8");
   const imports = [...v.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]);
   expect(imports.every((p) => p === "./choices" || p === "./types")).toBe(true);
-  const blind = readFileSync(root + "/src/ruling/components/BlindWorkbench.svelte", "utf8");
-  for (const w of ["triage-filter", "WaiversPreview", "Open in Editor"]) expect(blind).not.toContain(w);
+  const shell = readFileSync(root + "/src/ruling/v2/V2Shell.svelte", "utf8");
+  for (const w of ["triage-filter", "WaiversPreview", "Open in Editor", "TriageWorkbench"]) {
+    expect(shell).not.toContain(w);
+  }
 });

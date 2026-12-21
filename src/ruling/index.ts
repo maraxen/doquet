@@ -7,3 +7,6 @@ export * from "./draft-state";
 export * from "./ArtifactRulingChannel";
 export * from "./LocalRulingChannel";
 export * from "./channel-factory";
+export * from "./v2/types";
+export * from "./v2/load";
+

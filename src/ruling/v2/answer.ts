@@ -1,0 +1,222 @@
+import { choicesFor } from "../choices";
+import type {
+  AckAnswerSpec,
+  ApproveAnswerSpec,
+  BinaryAnswerSpec,
+  ClassifyAnswerSpec,
+} from "../types";
+import type {
+  AckRulingSpec,
+  ApproveRulingSpec,
+  ChoiceRulingSpec,
+  NoteRequirement,
+  RulingSpecV2,
+} from "./types";
+
+export type AnswerInput =
+  | { kind: "choice"; value: string }
+  | { kind: "tags"; tags: Record<string, string>; fine?: boolean; rewrite?: string | null }
+  | { kind: "conflict"; tags: Record<string, string>; fine?: boolean; rewrite?: string | null }
+  | {
+      kind: "ack";
+      action: string;
+      note?: string | null;
+      quote?: string | null;
+    }
+  | {
+      kind: "approve";
+      action: string;
+      figure_id?: string;
+      quote?: string | null;
+      reviewed?: string | null;
+      candidate?: string | null;
+    }
+  | { kind: "preview" };
+
+export const NOTE_REQUIRED_MESSAGE = "A note is required.";
+
+type ChoiceOrigin = ChoiceRulingSpec & {
+  positive?: string;
+  negative?: string;
+  options?: string[];
+  labels?: Record<string, string>;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function trimText(value: string | null | undefined): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function tagsAnswer(fine: boolean | undefined, tags: Record<string, string>): { tags: Record<string, string> } {
+  return fine ? { tags: {} } : { tags: { ...tags } };
+}
+
+function asBinary(spec: ChoiceOrigin): BinaryAnswerSpec | null {
+  if (typeof spec.positive !== "string" || typeof spec.negative !== "string") return null;
+  return {
+    kind: "binary",
+    positive: spec.positive,
+    negative: spec.negative,
+    ...(spec.labels ? { labels: spec.labels } : {}),
+  };
+}
+
+function asClassify(spec: ChoiceOrigin): ClassifyAnswerSpec | null {
+  if (!Array.isArray(spec.options)) return null;
+  return {
+    kind: "classify",
+    options: spec.options,
+    ...(spec.labels ? { labels: spec.labels } : {}),
+  };
+}
+
+function asAck(spec: AckRulingSpec): AckAnswerSpec {
+  const { kind: _kind, note: _note, ...rest } = spec;
+  return { kind: "ack", ...rest };
+}
+
+function asApprove(spec: ApproveRulingSpec): ApproveAnswerSpec {
+  const { kind: _kind, note: _note, ...rest } = spec;
+  return { kind: "approve", ...rest };
+}
+
+function choicePayload(spec: ChoiceRulingSpec, value: string): Record<string, unknown> {
+  const origin = spec as ChoiceOrigin;
+  const classify = asClassify(origin);
+  if (classify) {
+    const choice = choicesFor(classify).find((entry) => entry.value === value);
+    return choice ? { ...choice.payload } : { classification: value };
+  }
+  const binary = asBinary(origin);
+  if (binary) {
+    const choice = choicesFor(binary).find((entry) => entry.value === value);
+    return choice ? { ...choice.payload } : { value };
+  }
+  return { value };
+}
+
+/**
+ * Turns a surface's input into the saved answer value.
+ * The note is never folded into this value; rewrite stays a separate field.
+ */
+export function answerValue(spec: RulingSpecV2, input: AnswerInput): unknown {
+  switch (spec.kind) {
+    case "choice":
+      return input.kind === "choice" ? choicePayload(spec, input.value) : null;
+    case "tags":
+      return input.kind === "tags" ? tagsAnswer(input.fine, input.tags) : null;
+    case "conflict":
+      return input.kind === "conflict" ? tagsAnswer(input.fine, input.tags) : null;
+    case "ack": {
+      if (input.kind !== "ack") return null;
+      const choice = choicesFor(asAck(spec)).find((entry) => entry.value === input.action);
+      const payload = choice ? { ...choice.payload } : { action: input.action };
+      const quote = trimText(input.quote);
+      return quote ? { ...payload, quote } : payload;
+    }
+    case "approve": {
+      if (input.kind !== "approve") return null;
+      const choice = choicesFor(asApprove(spec)).find((entry) => entry.value === input.action);
+      const payload: Record<string, unknown> = choice ? { ...choice.payload } : { action: input.action };
+      if (typeof input.figure_id === "string" && input.figure_id !== "") {
+        payload.figure_id = input.figure_id;
+      }
+      const quote = trimText(input.quote);
+      const reviewed = trimText(input.reviewed);
+      const candidate = trimText(input.candidate);
+      if (quote) payload.quote = quote;
+      if (reviewed) payload.reviewed = reviewed;
+      if (candidate) payload.candidate = candidate;
+      return payload;
+    }
+    case "preview":
+      return null;
+  }
+}
+
+/** The rewrite v1 stores beside the answer, or null when the path saves none. */
+export function answerRewrite(spec: RulingSpecV2, input: AnswerInput): string | null {
+  if (spec.kind !== "tags" && spec.kind !== "conflict") return null;
+  if (input.kind !== spec.kind) return null;
+  const rewrite = "rewrite" in input ? input.rewrite : null;
+  if (typeof rewrite !== "string") return null;
+  return rewrite.trim() || null;
+}
+
+/** Note field visibility and requiredness for a ruling spec. */
+export function noteRequirementOf(spec: RulingSpecV2): NoteRequirement {
+  if (spec.note === "none" || spec.note === "optional" || spec.note === "required") {
+    return spec.note;
+  }
+  if (spec.kind === "ack" && spec.require_note === true) return "required";
+  if (spec.kind === "ack") return "optional";
+  return "none";
+}
+
+export function noteBlocksDispatch(spec: RulingSpecV2, note: string): boolean {
+  return noteRequirementOf(spec) === "required" && note.trim() === "";
+}
+
+export function dispatchNote(note: string): string | null {
+  const trimmed = note.trim();
+  return trimmed === "" ? null : trimmed;
+}
+
+export function asChoiceList(spec: RulingSpecV2): Array<{
+  value: string;
+  label: string;
+  payload: Record<string, unknown>;
+  key?: string;
+  swipe?: "left" | "right";
+}> {
+  if (spec.kind === "choice") {
+    return spec.choices.map((choice) => ({
+      value: choice.value,
+      label: choice.label,
+      payload: choicePayload(spec, choice.value),
+      ...(choice.key !== undefined ? { key: choice.key } : {}),
+      ...(choice.swipe !== undefined ? { swipe: choice.swipe } : {}),
+    }));
+  }
+  if (spec.kind === "ack") {
+    return choicesFor(asAck(spec)).map((choice) => ({
+      value: choice.value,
+      label: choice.label,
+      payload: { ...choice.payload },
+    }));
+  }
+  if (spec.kind === "approve") {
+    return choicesFor(asApprove(spec)).map((choice) => ({
+      value: choice.value,
+      label: choice.label,
+      payload: { ...choice.payload },
+    }));
+  }
+  return [];
+}
+
+export function primaryChoice(spec: RulingSpecV2): string | null {
+  if (spec.kind === "choice") {
+    const right =
+      spec.swipe?.right ?? spec.choices.find((choice) => choice.swipe === "right")?.value;
+    if (typeof right !== "string") return null;
+    if (!spec.choices.some((choice) => choice.value === right)) return null;
+    if (spec.irreversible?.includes(right)) return null;
+    return right;
+  }
+  if (spec.kind === "ack" || spec.kind === "approve") {
+    const swipe = spec.swipe?.right;
+    if (typeof swipe !== "string") return null;
+    if (!asChoiceList(spec).some((choice) => choice.value === swipe)) return null;
+    if (spec.irreversible?.includes(swipe)) return null;
+    return swipe;
+  }
+  return null;
+}
+
+export function isRecordValue(value: unknown): value is Record<string, unknown> {
+  return isRecord(value);
+}
