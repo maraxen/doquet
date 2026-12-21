@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { plugin } from "bun";
 import { compile, compileModule } from "svelte/compiler";
 import { render } from "svelte/server";
-import { renderPacketHtml } from "./helpers/v2-ssr";
+import { loadOrThrow, renderPacketHtml, renderV2List } from "./helpers/v2-ssr";
 import {
   assertBlindSafePacket,
   BlindIsolationError,
@@ -473,8 +473,8 @@ test("A2: blind v2 shows the chosen binary label and moves aria-pressed", async 
     client_id: "blind_binary_a2",
     answer: { kind: "binary", positive: "present", negative: "absent" },
   });
-  const html = await renderBlindPacket(
-    {
+  const html = await renderV2List(
+    loadOrThrow({
       packet_id: "pkt-blind-a2",
       created_at: "2026-12-18T00:00:00Z",
       epistemic_mode: "blind",
@@ -482,8 +482,7 @@ test("A2: blind v2 shows the chosen binary label and moves aria-pressed", async 
       items: [item],
       answers: { blind_binary_a2: { answer: { value: "present" }, rev: 2 } },
       revs: { blind_binary_a2: 2 },
-    },
-    true,
+    }),
   );
   expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>\s*Yes, defect present(?: \[y\])?\s*<\/button>/);
   expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*>\s*No, absent(?: \[n\])?\s*<\/button>/);

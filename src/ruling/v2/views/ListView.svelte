@@ -1,12 +1,13 @@
 <script lang="ts">
   import FeedCard from "../../components/FeedCard.svelte";
   import { rangeIds } from "../../queue-groups";
-  import { batchEligible } from "../item-adapt";
+  import { batchEligible, metaOf } from "../item-adapt";
   import type { ItemSurface } from "../surface";
   import type { ItemV2, RulingState } from "../types";
   import A2uiCard from "../components/A2uiCard.svelte";
   import { asChoiceList } from "../answer";
   import { groupItems, itemTitle, sortItems } from "./view-model";
+  import { handleListBoardKey } from "./view-keys";
 
   interface Props {
     items: ItemV2[];
@@ -18,10 +19,11 @@
     onRule: (itemId: string, ruling: { value: unknown; note: string | undefined }) => void;
     onSkip: (itemId: string) => void;
     onUndo: () => void;
-    onBatch?: (itemIds: string[], value: unknown) => void;
-    onPromoteRelayed?: (itemIds: string[]) => void;
+    onBatch?: (itemIds: string[], value: unknown) => void | boolean | Promise<boolean | void>;
+    onPromoteRelayed?: (itemIds: string[]) => void | boolean | Promise<boolean | void>;
     onOpenEditor?: (itemId: string) => void;
     showEditor?: boolean;
+    onCurrentItem?: (item: ItemV2 | null) => void;
   }
 
   let {
@@ -31,11 +33,14 @@
     groupBy,
     sortBy,
     blind = false,
+    onRule,
+    onSkip,
     onUndo,
     onBatch,
     onPromoteRelayed,
     onOpenEditor,
     showEditor = false,
+    onCurrentItem,
   }: Props = $props();
 
   const grouped = $derived(groupItems(sortItems(items, sortBy), states, groupBy ?? "ruling"));
@@ -43,7 +48,14 @@
   let selectedId = $state<string | null>(null);
   let batchSelected = $state<Set<string>>(new Set());
   let lastCheckedId = $state<string | null>(null);
+  let listEl = $state<HTMLElement | null>(null);
 
+  const currentId = $derived(
+    selectedId !== null && displayOrder.some((item) => item.item_id === selectedId)
+      ? selectedId
+      : (displayOrder[0]?.item_id ?? null),
+  );
+  const current = $derived(displayOrder.find((item) => item.item_id === currentId) ?? null);
   const selectedItems = $derived(displayOrder.filter((item) => batchSelected.has(item.item_id)));
   const sharedChoices = $derived.by(() => {
     if (selectedItems.length === 0) return [];
@@ -59,11 +71,7 @@
   const allPromoteRelayed = $derived(
     selectedItems.length > 0 &&
       selectedItems.every((item) => {
-        const agent = item.data.agent;
-        const meta =
-          agent !== null && typeof agent === "object" && !Array.isArray(agent)
-            ? (agent as { triage_meta?: { batch_kind?: string; workflow_status?: string } }).triage_meta
-            : undefined;
+        const meta = metaOf(item);
         return meta?.batch_kind === "promote_relayed" && meta?.workflow_status === "relayed";
       }),
   );
@@ -87,46 +95,82 @@
     batchSelected = next;
   }
 
-  function applyBatch(value: unknown): void {
+  async function applyBatch(value: unknown): Promise<void> {
     const ids = selectedItems.map((item) => item.item_id);
     if (ids.length === 0) return;
-    onBatch?.(ids, value);
-    batchSelected = new Set();
+    const ok = await onBatch?.(ids, value);
+    if (ok !== false) batchSelected = new Set();
   }
 
-  function applyPromoteRelayed(): void {
+  async function applyPromoteRelayed(): Promise<void> {
     const ids = selectedItems.map((item) => item.item_id);
     if (ids.length === 0) return;
-    onPromoteRelayed?.(ids);
-    batchSelected = new Set();
+    const ok = await onPromoteRelayed?.(ids);
+    if (ok !== false) batchSelected = new Set();
   }
+
+  function moveSelection(delta: number): void {
+    if (displayOrder.length === 0) return;
+    const cur = displayOrder.findIndex((item) => item.item_id === currentId);
+    const nextIdx = cur < 0 ? 0 : Math.max(0, Math.min(displayOrder.length - 1, cur + delta));
+    selectedId = displayOrder[nextIdx]!.item_id;
+  }
+
+  function onKeydown(ev: KeyboardEvent): void {
+    handleListBoardKey(ev, {
+      current,
+      surface: current ? surfaces.get(current.item_id) : undefined,
+      root: listEl,
+      onRule,
+      onSkip,
+      onUndo,
+      onMove: moveSelection,
+      onOpen: () => {
+        if (currentId) selectedId = currentId;
+      },
+    });
+  }
+
+  $effect(() => {
+    window.addEventListener("keydown", onKeydown);
+    return () => window.removeEventListener("keydown", onKeydown);
+  });
+
+  $effect(() => {
+    onCurrentItem?.(current);
+  });
 </script>
 
-<div class="v2-list">
+<div class="v2-list" bind:this={listEl}>
   <div class="v2-list-toolbar">
     <button type="button" class="wb-btn" onclick={() => onUndo()}>Undo</button>
+    {#if current}
+      <button type="button" class="wb-btn" onclick={() => onSkip(current.item_id)}>
+        Decide later
+      </button>
+    {/if}
   </div>
   {#if batchSelected.size > 0}
     <section class="wb-batch-bar" aria-label="Safe batch actions">
       <strong>{batchSelected.size} selected</strong>
       {#if allPromoteRelayed}
-        <button type="button" class="wb-btn-sm primary" onclick={() => applyPromoteRelayed()}>
+        <button type="button" class="wb-btn-sm primary" onclick={() => void applyPromoteRelayed()}>
           Promote relayed ({batchSelected.size})
         </button>
       {/if}
       {#if allAck}
-        <button type="button" class="wb-btn-sm primary" onclick={() => applyBatch("ack")}>
+        <button type="button" class="wb-btn-sm primary" onclick={() => void applyBatch("ack")}>
           Acknowledge selected ({batchSelected.size})
         </button>
       {:else if allClassify}
         {#each sharedChoices as choice (choice.value)}
-          <button type="button" class="wb-btn-sm primary" onclick={() => applyBatch(choice.value)}>
+          <button type="button" class="wb-btn-sm primary" onclick={() => void applyBatch(choice.value)}>
             Classify selected ({choice.label})
           </button>
         {/each}
       {:else}
         {#each sharedChoices as choice (choice.value)}
-          <button type="button" class="wb-btn-sm primary" onclick={() => applyBatch(choice.value)}>
+          <button type="button" class="wb-btn-sm primary" onclick={() => void applyBatch(choice.value)}>
             Apply {choice.label} ({batchSelected.size})
           </button>
         {/each}
@@ -144,7 +188,7 @@
       <div class="rl-list wb-queue-groups">
         {#each group.items as item, i (item.item_id)}
           {@const surface = surfaces.get(item.item_id)}
-          {@const current = selectedId === item.item_id}
+          {@const currentRow = currentId === item.item_id}
           {@const eligible = !blind && batchEligible(item, states)}
           {#snippet body()}
             <div class="wb-queue-snippet">{itemTitle(item)}</div>
@@ -173,8 +217,8 @@
             {/if}
           {/snippet}
           <FeedCard
-            {item}
-            {current}
+            item={item}
+            current={currentRow}
             {blind}
             identity={null}
             index={i}
@@ -200,6 +244,7 @@
   .v2-list-toolbar {
     display: flex;
     justify-content: flex-end;
+    gap: var(--space-3);
   }
 
   .v2-list-group-title {

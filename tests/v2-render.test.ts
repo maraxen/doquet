@@ -706,3 +706,40 @@ test("Copy rejection shows Couldn't copy and dispatches nothing", async () => {
   unmount(instance);
   target.remove();
 });
+
+test("M-3: Image restores zoom in/out and target width from v1 ImageViewer", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const item = loadItem(
+    packetWithCard(
+      [
+        { id: "root", component: "Card", children: ["img"] },
+        {
+          id: "img",
+          component: "Image",
+          src: "https://ok.example/pic.png",
+          alt: "Zoom figure",
+          targetWidthPx: 320,
+        },
+      ],
+      { item: {}, agent: {} },
+    ),
+  );
+  const surface = createItemSurface(item, { mode: "triage", onAction: () => {} });
+  const { target, instance, unmount, flushSync } = await mountCard(surface);
+  expect(target.textContent).toContain("Target 320px");
+  expect(target.textContent).toContain("100%");
+  const zoomIn = target.querySelector('button[aria-label="Zoom in"]') as HTMLButtonElement | null;
+  const zoomOut = target.querySelector('button[aria-label="Zoom out"]') as HTMLButtonElement | null;
+  expect(zoomIn).not.toBeNull();
+  expect(zoomOut).not.toBeNull();
+  zoomIn?.click();
+  flushSync();
+  expect(target.textContent).toContain("125%");
+  const img = target.querySelector("img") as HTMLImageElement | null;
+  expect(img?.getAttribute("style") ?? "").toContain("400px");
+  zoomOut?.click();
+  flushSync();
+  expect(target.textContent).toContain("100%");
+  unmount(instance);
+  target.remove();
+});

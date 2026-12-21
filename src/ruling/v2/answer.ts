@@ -200,7 +200,12 @@ export function asChoiceList(spec: RulingSpecV2): Array<{
 
 export function primaryChoice(spec: RulingSpecV2): string | null {
   if (spec.kind === "choice") {
-    return spec.choices.find((choice) => choice.swipe === "right")?.value ?? null;
+    const right =
+      spec.swipe?.right ?? spec.choices.find((choice) => choice.swipe === "right")?.value;
+    if (typeof right !== "string") return null;
+    if (!spec.choices.some((choice) => choice.value === right)) return null;
+    if (spec.irreversible?.includes(right)) return null;
+    return right;
   }
   if (spec.kind === "ack" || spec.kind === "approve") {
     const swipe = spec.swipe?.right;

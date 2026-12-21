@@ -75,10 +75,9 @@ export async function renderPacketHtml(
   html: string;
 }> {
   const packet = loadOrThrow(raw);
-  const shown = opts.stack === false ? packet : withStackView(packet);
+  const shown = opts.stack === true ? withStackView(packet) : packet;
   const shell = await renderV2Shell(shown, opts.touch === true);
-  const cards = await renderV2Cards(packet, opts.ruledCards === true);
-  return { packet, html: `${shell}\n${cards}` };
+  return { packet, html: shell };
 }
 
 export function rulingState(status: RulingState["status"], value: unknown = null): RulingState {

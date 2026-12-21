@@ -898,6 +898,15 @@ test("default_view naming no view is refused", () => {
   expect(result.errors.some((error) => error.path.includes("default_view"))).toBe(true);
 });
 
+test("M-8: board is a valid implicit default_view", () => {
+  const omitted = { ...validChoicePacket(), default_view: "board" };
+  const omittedResult = loadPacket(omitted);
+  expect(omittedResult.ok).toBe(true);
+  const emptyViews = { ...validChoicePacket(), views: [], default_view: "board" };
+  const emptyResult = loadPacket(emptyViews);
+  expect(emptyResult.ok).toBe(true);
+});
+
 test("loadPacket maps a deep native v2 chain to nesting_too_deep", () => {
   let nested: Record<string, unknown> = { title: "A card" };
   for (let i = 0; i < 20000; i++) nested = { n: nested };

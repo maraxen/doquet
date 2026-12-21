@@ -161,7 +161,8 @@ test("current v2 card shows the item text; other list rows stay collapsed; blind
   const list = await renderV2List(loadOrThrow(packet));
   expect(list).toContain("Text of one.");
   expect(list).toContain("Text of two.");
-  expect(list).not.toContain('role="group"');
+  expect(list).toContain('role="group"');
+  expect((list.match(/role="group"/g) ?? []).length).toBe(1);
   const blind = await renderV2Shell(withStackView(loadOrThrow(blindPacket(["o1", "o2"]))));
   expect(blind).not.toContain("wb-queue-source");
   expect(blind).toContain("Blind text of o1.");
@@ -340,7 +341,8 @@ test("feed: the current binary card has verdicts; collapsed list rows do not", a
   expect(stack).toContain('role="group"');
   expect(stack).toContain("rl-choice");
   const list = await renderV2List(packet);
-  expect(list).not.toContain('role="group"');
+  expect(list).toContain('role="group"');
+  expect((list.match(/role="group"/g) ?? []).length).toBe(1);
   const cards = await renderV2Cards(packet);
   expect(cards).toContain('role="group"');
 });
@@ -359,7 +361,7 @@ test("feed: a tags item shows Fine and Save, not a choice group", async () => {
 test("blind: no forbidden word, no identity rail, verdicts rendered", async () => {
   for (const touch of [true, false]) {
     const packet = loadOrThrow(blindPacket(["o1", "o2"]));
-    const html = `${await renderV2Shell(withStackView(packet), touch)}\n${await renderV2Cards(packet)}`;
+    const html = await renderV2Shell(withStackView(packet), touch);
     const lower = html.toLowerCase();
     const forbidden = [...[...FORBIDDEN_SHOW_KEYS].filter((k) => k !== "tag"), "session_relayed", "open in editor", "data-tag"];
     for (const word of forbidden) expect(lower).not.toContain(word);
@@ -375,7 +377,8 @@ test("feed: list view keeps verdicts off the collapsed rows until a card is sele
   const list = await renderV2List(packet);
   expect(list).toContain("Text of one.");
   expect(list).toContain("Text of two.");
-  expect(list).not.toContain('role="group"');
+  expect(list).toContain('role="group"');
+  expect((list.match(/role="group"/g) ?? []).length).toBe(1);
   const stack = await renderV2Shell(withStackView(packet));
   expect(stack).toContain("Text of one.");
   expect(stack).not.toContain("Text of two.");

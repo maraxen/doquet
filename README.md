@@ -152,13 +152,28 @@ Run each file once; do not run a whole suite at once.
     bun test tests/ruling-triage-ui.test.ts
     bun test tests/ruling-blind-isolation.test.ts
     bun test tests/ruling-review-fixes.test.ts
+    bun test tests/ruling-verdicts.test.ts
+    bun test tests/ruling-layout.test.ts
+    bun test tests/ruling-enter-focus.test.ts
     bun test tests/shell-build.test.ts
+    bun test tests/v2-load.test.ts
+    bun test tests/v2-blind.test.ts
+    bun test tests/v2-catalog.test.ts
+    bun test tests/v2-render.test.ts
+    bun test tests/v2-shell.test.ts
+    bun test tests/v2-views.test.ts
+    bun test tests/v2-answers.test.ts
+    bun test tests/v2-translate.test.ts
+    bun test tests/v2-reveal-after.test.ts
+    bun test tests/v2-readme-packet.test.ts
+    bun test tests/v2-size-gate.test.ts
 
 `tests/shell-build.test.ts` rebuilds the shells and compares them with the committed ones, so it needs write access to `node_modules/.vite-temp` (outside a sandbox). After changing `src/`, run `bun run build:shell` to refresh `python/doquet/shell/`.
 
 Python:
 
-    cd python && .venv/bin/python -m pytest tests/test_shell.py -q -p no:cacheprovider
+    uv run --directory python pytest tests/test_shell.py
+    uv run --directory python pytest tests/test_packet_v2.py
 
 ## Changes
 
@@ -170,7 +185,7 @@ Python:
 - The triage and blind workbenches are retired. Carried over: the sheet list, batch rulings, filters and search, the editor link, the key legend, paging, and the offline `labels.json` download.
 - `inject_packet` and `standalone_page` accept v1 and v2. A blind packet that would show agent data is refused with `PacketError` before any page is built.
 - Payload and wire: the v2 schema is new; saved answers for v1 packets are unchanged from 0.1.2.
-- The artifact JS bundle is 196,277 B (0.1.2: 165,647 B).
+- The artifact JS bundle is 204,658 B (0.1.2: 165,647 B).
 
 ### 0.1.2
 

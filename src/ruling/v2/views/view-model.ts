@@ -49,7 +49,7 @@ export function resolveViews(packet: PacketV2, env: { touch: boolean }): ViewSpe
   if (packet.views !== undefined && packet.views.length > 0) {
     return packet.views;
   }
-  return env.touch
+  const defaults: ViewSpec[] = env.touch
     ? [
         { id: "stack", type: "stack" },
         { id: "list", type: "list" },
@@ -58,6 +58,10 @@ export function resolveViews(packet: PacketV2, env: { touch: boolean }): ViewSpe
         { id: "list", type: "list" },
         { id: "stack", type: "stack" },
       ];
+  if (packet.default_view === "board") {
+    return [{ id: "board", type: "board" }, ...defaults];
+  }
+  return defaults;
 }
 
 /** The view `default_view` names, or the first resolved view. */

@@ -35,12 +35,13 @@ function textField(data: Record<string, unknown>, key: string): string | undefin
   return typeof value === "string" && value !== "" ? value : undefined;
 }
 
-function metaOf(item: ItemV2): TriageMeta | undefined {
+export function metaOf(item: ItemV2): TriageMeta | undefined {
   const agent = agentData(item);
   const raw = agent.triage_meta;
   const meta: TriageMeta = isRecord(raw) ? ({ ...raw } as TriageMeta) : {};
-  if (item.ruling.kind === "ack" && item.ruling.batch_kind && meta.batch_kind === undefined) {
-    meta.batch_kind = item.ruling.batch_kind;
+  const rulingBatch = (item.ruling as { batch_kind?: TriageMeta["batch_kind"] }).batch_kind;
+  if (rulingBatch && meta.batch_kind === undefined) {
+    meta.batch_kind = rulingBatch;
   }
   return Object.keys(meta).length > 0 ? meta : undefined;
 }

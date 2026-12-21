@@ -24,6 +24,7 @@
     onOpenEditor?: (itemId: string) => void;
     showEditor?: boolean;
     onCurrentItem?: (item: ItemV2 | null) => void;
+    onViewType?: (type: "stack" | "list" | "board") => void;
   }
 
   let {
@@ -39,6 +40,7 @@
     onOpenEditor,
     showEditor = false,
     onCurrentItem,
+    onViewType,
   }: Props = $props();
 
   const views = $derived(resolveViews(packet, { touch }));
@@ -96,6 +98,10 @@
     if (!views.some((view) => view.id === activeId)) {
       activeId = initialViewId(packet, views);
     }
+  });
+
+  $effect(() => {
+    if (active?.type) onViewType?.(active.type);
   });
 
   function toggleTools(): void {
@@ -160,6 +166,7 @@
         {onUndo}
         {onOpenEditor}
         {showEditor}
+        {onCurrentItem}
       />
     {:else if active}
       <ListView
@@ -176,6 +183,7 @@
         {onPromoteRelayed}
         {onOpenEditor}
         {showEditor}
+        {onCurrentItem}
       />
     {/if}
   </div>

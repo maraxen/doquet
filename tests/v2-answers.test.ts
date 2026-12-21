@@ -984,6 +984,29 @@ test("two surfaces with the same item_id do not share a note", async () => {
   mountedSecond.target.remove();
 });
 
+test("M-1: an irreversible right swipe is not the primary choice", async () => {
+  const { primaryChoice } = await loadAnswerApi();
+  expect(
+    primaryChoice({
+      kind: "choice",
+      choices: [
+        { value: "keep", label: "Keep", swipe: "right" },
+        { value: "drop", label: "Drop", swipe: "left" },
+      ],
+      irreversible: ["keep"],
+    }),
+  ).toBeNull();
+  expect(
+    primaryChoice({
+      kind: "choice",
+      choices: [
+        { value: "keep", label: "Keep", swipe: "right" },
+        { value: "drop", label: "Drop", swipe: "left" },
+      ],
+    }),
+  ).toBe("keep");
+});
+
 test("answerRewrite matches v1 when allow_rewrite is false with a default_rewrite", async () => {
   const { createItemSurface } = await loadSurfaceApi();
   const { answerRewrite } = await loadAnswerApi();

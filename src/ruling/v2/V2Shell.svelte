@@ -2,13 +2,21 @@
   import { onMount, untrack } from "svelte";
   import { createRulingChannelForRuntime } from "../channel-factory";
   import { isFirstSavedAnswerReport } from "../draft-state";
+  import { restoreDraftFromSaved } from "./answer-draft.svelte";
   import { canDownloadLabels } from "../labels-download";
   import {
     browserMatchMedia,
     initialNarrow,
     watchNarrow,
   } from "../layout";
-  import type { RuleResult, RulingChannel, RulingPacket, SavedAnswerEntry, WorkbenchSnapshot } from "../types";
+  import type {
+    BatchSubmission,
+    RuleResult,
+    RulingChannel,
+    RulingPacket,
+    SavedAnswerEntry,
+    WorkbenchSnapshot,
+  } from "../types";
   import { answerValue, asChoiceList } from "./answer";
   import { registerAnswerSurfaces } from "./components/answers";
   import { sheetCountOf, sheetItemsOf } from "./item-adapt";
@@ -44,7 +52,11 @@
     previous: RulingState;
     previousEntry: SavedAnswerEntry | undefined;
   };
-  type QueueItem = { kind: "save"; job: SaveJob } | { kind: "undo" } | { kind: "batch"; jobs: SaveJob[] };
+  type QueueItem =
+    | { kind: "save"; job: SaveJob }
+    | { kind: "undo" }
+    | { kind: "batch"; jobs: SaveJob[]; batch?: BatchSubmission }
+    | { kind: "promote"; itemIds: string[] };
 
   let { packet: packetProp, channelFactory, touch: touchProp }: Props = $props();
 
@@ -68,9 +80,15 @@
   let totalOpenCount = $state(0);
   let stillOpenCount = $state<number | undefined>(undefined);
   let shownCount = $derived(packet.items.length);
+  let lastError = $state<string | null>(null);
+  let conflictCount = $state(0);
+  let activeViewType = $state<"stack" | "list" | "board">("list");
+  let busy = $state(false);
+  let queueLen = $state(0);
 
-  let busy = false;
   let savedAnswersLoaded = false;
+  let lastAnswersKey = "";
+  let lastAnswerEntries: Record<string, SavedAnswerEntry> = {};
   const undoStack: UndoEntry[][] = [];
   const queue: QueueItem[] = [];
   const sheetItems = $derived(sheetItemsOf(packet));
@@ -79,7 +97,11 @@
     `${sheetCount} ${sheetCount === 1 ? "item needs" : "items need"} the offline sheet`,
   );
   const packetTitle = $derived(
-    typeof packet.title === "string" && packet.title.trim() !== "" ? packet.title : null,
+    typeof packet.title === "string" && packet.title.trim() !== ""
+      ? packet.title
+      : packet.epistemic_mode === "blind"
+        ? "Calibration Workbench"
+        : "Triage & Audit Workbench",
   );
   const showEditor = $derived(
     packet.epistemic_mode === "triage" &&
@@ -87,7 +109,9 @@
   );
   const showDownload = $derived(canDownloadLabels(channelStatus as never, channel));
   const showPaging = $derived(remainingCount > 0);
-  const canLoadNext = $derived(remainingCount > 0 && typeof channel?.nextPage === "function");
+  const canLoadNext = $derived(
+    remainingCount > 0 && typeof channel?.nextPage === "function" && !busy && queueLen === 0,
+  );
 
   function currentState(itemId: string): RulingState {
     return states.get(itemId) ?? { status: "unruled", value: null };
@@ -101,10 +125,31 @@
   }
 
   function seedFromAnswers(answers: Record<string, SavedAnswerEntry>): void {
-    for (const [itemId, entry] of Object.entries(answers)) {
-      if (!entry?.answer) continue;
-      applyState(itemId, rulingStateFromEntry(entry));
+    for (const item of packet.items) {
+      const entry = answers[item.item_id];
+      if (entry?.answer) applyState(item.item_id, rulingStateFromEntry(entry));
+      const surface = surfaces.get(item.item_id);
+      if (surface) {
+        restoreDraftFromSaved(surface.draft, item.ruling, entry, item.data.item, item.data.agent);
+      }
     }
+  }
+
+  function applyChannelAnswers(answers: Record<string, SavedAnswerEntry>): void {
+    const key = JSON.stringify(answers);
+    if (key === lastAnswersKey) return;
+    lastAnswersKey = key;
+    for (const item of packet.items) {
+      const entry = answers[item.item_id];
+      const previous = lastAnswerEntries[item.item_id];
+      if (entry?.answer) applyState(item.item_id, rulingStateFromEntry(entry));
+      if (JSON.stringify(entry ?? null) === JSON.stringify(previous ?? null)) continue;
+      const surface = surfaces.get(item.item_id);
+      if (surface) {
+        restoreDraftFromSaved(surface.draft, item.ruling, entry, item.data.item, item.data.agent);
+      }
+    }
+    lastAnswerEntries = { ...answers };
   }
 
   function channelErrorText(ch: RulingChannel, res?: RuleResult, thrown?: unknown): string {
@@ -124,6 +169,7 @@
       if (item?.kind === "save" && item.job.itemId === job.itemId) queue.splice(i, 1);
     }
     queue.push({ kind: "save", job });
+    queueLen = queue.length;
   }
 
   function onSurfaceAction(itemId: string, action: SurfaceAction): void {
@@ -150,6 +196,8 @@
       );
       applyState(item.item_id, { status: "unruled", value: null });
     }
+    lastAnswersKey = "";
+    lastAnswerEntries = {};
     seedFromAnswers(savedAnswersOf(next));
   }
 
@@ -199,6 +247,9 @@
       return;
     }
     packet = loaded.packet;
+    undoStack.length = 0;
+    queue.length = 0;
+    queueLen = 0;
     mountItems(packet);
     applySnapshotCounts(snap);
   }
@@ -206,9 +257,11 @@
   async function pump(): Promise<void> {
     if (busy) return;
     const next = queue.shift();
+    queueLen = queue.length;
     if (!next) return;
     if (next.kind === "save") await executeSave(next.job);
-    else if (next.kind === "batch") await executeBatch(next.jobs);
+    else if (next.kind === "batch") await executeBatch(next.jobs, next.batch);
+    else if (next.kind === "promote") await executePromoteRelayed(next.itemIds);
     else await executeUndo();
   }
 
@@ -298,17 +351,60 @@
     return { itemId, answer, rewrite: null, note: undefined };
   }
 
-  async function executeBatch(jobs: SaveJob[]): Promise<void> {
+  async function executeBatch(jobs: SaveJob[], batch?: BatchSubmission): Promise<boolean> {
+    const ch = channel;
+    if (batch && ch && typeof ch.submitBatch === "function") {
+      if (!ch.canRule || !ch.snapshot) {
+        saveError = channelErrorText(ch);
+        await pump();
+        return false;
+      }
+      const frame: UndoEntry[] = [];
+      for (const job of jobs) {
+        frame.push({
+          itemId: job.itemId,
+          previous: currentState(job.itemId),
+          previousEntry: ch.snapshot.answers[job.itemId],
+        });
+      }
+      busy = true;
+      try {
+        const res = await ch.submitBatch(batch);
+        if (!res.ok) {
+          saveError = typeof res.error === "string" && res.error !== "" ? res.error : channelErrorText(ch);
+          return false;
+        }
+        for (const job of jobs) {
+          const saved = ch.snapshot?.answers[job.itemId];
+          if (saved?.answer) applyState(job.itemId, rulingStateFromEntry(saved));
+          else {
+            applyState(job.itemId, {
+              status: "ruled",
+              value: rulingValueOf(job.answer),
+            });
+          }
+        }
+        if (frame.length > 0) undoStack.push(frame);
+        saveError = null;
+        undoNotice = null;
+        return true;
+      } catch (err) {
+        saveError = channelErrorText(ch, undefined, err);
+        return false;
+      } finally {
+        busy = false;
+        await pump();
+      }
+    }
     const frame: UndoEntry[] = [];
     for (const job of jobs) {
       const item = itemById(packet, job.itemId);
-      const ch = channel;
       if (!item || !ch || !ch.canRule || !ch.snapshot) {
         saveError = ch ? channelErrorText(ch) : "Save failed";
         busy = false;
         if (frame.length > 0) undoStack.push(frame);
         await pump();
-        return;
+        return false;
       }
       const previous = currentState(job.itemId);
       const previousEntry = ch.snapshot.answers[job.itemId];
@@ -327,7 +423,7 @@
           busy = false;
           if (frame.length > 0) undoStack.push(frame);
           await pump();
-          return;
+          return false;
         }
         const saved = ch.snapshot?.answers[job.itemId];
         applyState(job.itemId, saved?.answer
@@ -344,22 +440,53 @@
         busy = false;
         if (frame.length > 0) undoStack.push(frame);
         await pump();
-        return;
+        return false;
       }
       busy = false;
     }
     if (frame.length > 0) undoStack.push(frame);
     await pump();
+    return frame.length === jobs.length;
   }
 
-  function onBatch(itemIds: string[], value: unknown): void {
-    const jobs = itemIds.map((id) => jobForChoice(id, value)).filter((job): job is SaveJob => job !== null);
-    if (jobs.length === 0) return;
-    if (busy) {
-      queue.push({ kind: "batch", jobs });
-      return;
+  function batchSubmissionOf(itemIds: string[], value: unknown): BatchSubmission | undefined {
+    const ch = channel;
+    if (!ch?.snapshot) return undefined;
+    const items = itemIds.map((id) => itemById(packet, id)).filter((item): item is ItemV2 => item !== undefined);
+    if (items.length === 0) return undefined;
+    const allAck = items.every((item) => item.ruling.kind === "ack");
+    const allClassify = items.every(
+      (item) =>
+        item.ruling.kind === "choice" && Array.isArray((item.ruling as { options?: string[] }).options),
+    );
+    if (allAck) {
+      return {
+        action: "ack_feedback",
+        client_ids: itemIds,
+        packet_id: ch.snapshot.packet_id,
+      };
     }
-    void executeBatch(jobs);
+    if (allClassify && typeof value === "string") {
+      return {
+        action: "classify_reader_text",
+        client_ids: itemIds,
+        packet_id: ch.snapshot.packet_id,
+        classification: value,
+      };
+    }
+    return undefined;
+  }
+
+  async function onBatch(itemIds: string[], value: unknown): Promise<boolean> {
+    const jobs = itemIds.map((id) => jobForChoice(id, value)).filter((job): job is SaveJob => job !== null);
+    if (jobs.length === 0) return false;
+    const batch = batchSubmissionOf(itemIds, value);
+    if (busy) {
+      queue.push({ kind: "batch", jobs, batch });
+      queueLen = queue.length;
+      return false;
+    }
+    return executeBatch(jobs, batch);
   }
 
   function relayedCandidateOf(item: ItemV2): {
@@ -383,12 +510,12 @@
     };
   }
 
-  async function executePromoteRelayed(itemIds: string[]): Promise<void> {
+  async function executePromoteRelayed(itemIds: string[]): Promise<boolean> {
     const ch = channel;
     if (!ch || !ch.canRule || !ch.snapshot) {
       saveError = ch ? channelErrorText(ch) : "Save failed";
       await pump();
-      return;
+      return false;
     }
     if (typeof ch.submitBatch === "function") {
       busy = true;
@@ -400,20 +527,21 @@
         });
         if (!res.ok) {
           saveError = typeof res.error === "string" && res.error !== "" ? res.error : channelErrorText(ch);
-          return;
+          return false;
         }
         for (const itemId of itemIds) {
           const saved = ch.snapshot?.answers[itemId];
           if (saved?.answer) applyState(itemId, rulingStateFromEntry(saved));
         }
         saveError = null;
+        return true;
       } catch (err) {
         saveError = channelErrorText(ch, undefined, err);
+        return false;
       } finally {
         busy = false;
         await pump();
       }
-      return;
     }
     const jobs: SaveJob[] = [];
     for (const itemId of itemIds) {
@@ -431,18 +559,24 @@
         note: undefined,
       });
     }
-    if (jobs.length === 0) return;
-    await executeBatch(jobs);
+    if (jobs.length === 0) return false;
+    return executeBatch(jobs);
   }
 
-  function onPromoteRelayed(itemIds: string[]): void {
-    if (itemIds.length === 0) return;
-    void executePromoteRelayed(itemIds);
+  async function onPromoteRelayed(itemIds: string[]): Promise<boolean> {
+    if (itemIds.length === 0) return false;
+    if (busy) {
+      queue.push({ kind: "promote", itemIds });
+      queueLen = queue.length;
+      return false;
+    }
+    return executePromoteRelayed(itemIds);
   }
 
   async function onLoadNext(): Promise<void> {
     const ch = channel;
     if (!ch?.nextPage) return;
+    if (busy || queue.length > 0) return;
     const ok = await ch.nextPage();
     if (!ok || !ch.snapshot) {
       saveError = channelErrorText(ch);
@@ -527,6 +661,7 @@
   async function onUndo(): Promise<void> {
     if (busy) {
       queue.push({ kind: "undo" });
+      queueLen = queue.length;
       return;
     }
     await executeUndo();
@@ -542,17 +677,21 @@
     channel = ch;
     channelStatus = ch.status;
     accessNote = ch.accessNote;
+    lastError = ch.lastError;
+    conflictCount = ch.conflicts?.size ?? 0;
     applySnapshotCounts(ch.snapshot);
 
     const syncFromChannel = () => {
       channelStatus = ch.status;
       accessNote = ch.accessNote;
+      lastError = ch.lastError;
+      conflictCount = ch.conflicts?.size ?? 0;
       applySnapshotCounts(ch.snapshot);
       if (!ch.snapshot) return;
       if (isFirstSavedAnswerReport(savedAnswersLoaded, ch.status, true)) {
         savedAnswersLoaded = true;
-        seedFromAnswers(ch.snapshot.answers);
       }
+      applyChannelAnswers(ch.snapshot.answers);
     };
 
     syncFromChannel();
@@ -598,7 +737,10 @@
     }
     rows.push({ keys: "s", label: "Decide later" });
     rows.push({ keys: "u / z", label: "Undo" });
-    rows.push({ keys: "j / k", label: "Next / previous item" });
+    if (activeViewType === "list" || activeViewType === "board") {
+      rows.push({ keys: "j / k", label: "Next / previous item" });
+      rows.push({ keys: "Enter", label: "Open item" });
+    }
     rows.push({ keys: "?", label: "Toggle this shortcuts dialog" });
     return rows;
   });
@@ -606,15 +748,18 @@
 
 <svelte:window onkeydown={onShellKeydown} />
 
-{#if packetTitle}
-  <header class="v2-shell-head">
-    <h1 class="rl-headline">{packetTitle}</h1>
-  </header>
-{/if}
+<header class="v2-shell-head">
+  <h1 class="rl-headline">{packetTitle}</h1>
+</header>
 {#if accessNote}
   <div class={`wb-banner ${channelStatus === "error" ? "bad" : ""}`.trim()} role="status">
     {accessNote}
   </div>
+{/if}
+{#if conflictCount > 0 && lastError?.startsWith("Another tab")}
+  <div class="wb-banner" role="status">{lastError}</div>
+{:else if lastError && lastError !== accessNote}
+  <div class="wb-banner bad" role="alert">{lastError}</div>
 {/if}
 {#if saveError}
   <div class="wb-banner bad" role="alert">{saveError}</div>
@@ -631,8 +776,8 @@
       Showing {shownCount} of {totalOpenCount} items{typeof stillOpenCount === "number" ? ` · ${stillOpenCount} open` : ""}
     </span>
   {/if}
-  {#if canLoadNext}
-    <button type="button" class="wb-btn-sm" onclick={() => void onLoadNext()}>
+  {#if remainingCount > 0 && typeof channel?.nextPage === "function"}
+    <button type="button" class="wb-btn-sm" disabled={!canLoadNext} onclick={() => void onLoadNext()}>
       Load next ({remainingCount} remaining)
     </button>
   {/if}
@@ -653,11 +798,12 @@
   {onRule}
   {onSkip}
   onUndo={() => void onUndo()}
-  {onBatch}
-  {onPromoteRelayed}
+  onBatch={(ids, value) => onBatch(ids, value)}
+  onPromoteRelayed={(ids) => onPromoteRelayed(ids)}
   onOpenEditor={(itemId) => void onOpenEditor(itemId)}
   {showEditor}
   onCurrentItem={(item) => (currentItem = item)}
+  onViewType={(type) => (activeViewType = type)}
 />
 {#if sheetCount > 0}
   <section class="wb-sheet-only" aria-label="Items on the offline sheet">

@@ -140,7 +140,9 @@
       {chosen}
       size="large"
       disabled={false}
-      irreversible={spec.kind === "choice" ? [] : (spec.irreversible ?? [])}
+      irreversible={spec.kind === "choice" || spec.kind === "ack" || spec.kind === "approve"
+        ? (spec.irreversible ?? [])
+        : []}
       {disabledValues}
       {hints}
       onChoose={ruleChoice}

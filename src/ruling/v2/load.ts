@@ -770,7 +770,7 @@ function validateV2(
         const pool =
           declared.length > 0
             ? declared.map((view) => (view as { id: string }).id)
-            : ["stack", "list"];
+            : ["stack", "list", "board"];
         if (!pool.includes(raw.default_view)) {
           errors.push(
             error(
@@ -783,7 +783,7 @@ function validateV2(
       }
     }
   } else if (typeof raw.default_view === "string" && raw.default_view !== "") {
-    if (raw.default_view !== "stack" && raw.default_view !== "list") {
+    if (raw.default_view !== "stack" && raw.default_view !== "list" && raw.default_view !== "board") {
       errors.push(
         error(
           "bad_default_view",

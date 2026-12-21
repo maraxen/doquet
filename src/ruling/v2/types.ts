@@ -23,6 +23,8 @@ export type ChoiceRulingSpec = {
   kind: "choice";
   choices: ChoiceSpec[];
   note?: NoteRequirement;
+  swipe?: { left?: string; right?: string };
+  irreversible?: string[];
 };
 
 export type TagsRulingSpec = Omit<TagsAnswerSpec, "kind"> & {

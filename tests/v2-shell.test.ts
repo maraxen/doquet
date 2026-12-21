@@ -196,8 +196,8 @@ function v2Packet(items: ItemV2[], extra: Record<string, unknown> = {}): PacketV
     packet_id: "pkt-v2-shell",
     created_at: "2026-12-18T00:00:00Z",
     origin: origin(),
-    views: [{ id: "board", type: "board" as const }],
-    default_view: "board",
+    views: [{ id: "list", type: "list" as const }],
+    default_view: "list",
     items,
     ...extra,
   };
@@ -288,6 +288,8 @@ async function liveLocalChannel(
   opts: { readOnly?: boolean } = {},
 ): Promise<RulingChannel> {
   const readOnly = opts.readOnly === true;
+  const answers: Record<string, SavedAnswerEntry> = { ...(packet.answers ?? {}) };
+  const revs: Record<string, number> = { ...(packet.revs ?? {}) };
   const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.endsWith("/session")) {
@@ -302,8 +304,8 @@ async function liveLocalChannel(
         total_open_count: packet.items.length,
         remaining_count: 0,
         items: packet.items,
-        revs: packet.revs ?? {},
-        answers: packet.answers ?? {},
+        revs,
+        answers,
       });
     }
     if (url.endsWith("/rule")) {
@@ -311,14 +313,50 @@ async function liveLocalChannel(
         return json({ ok: false, reason: "owner_confirmation_required", error: "read-only" }, 403);
       }
       const submission = JSON.parse(String(init?.body ?? "{}")) as {
+        client_id?: string;
         expected_rev?: number;
+        answer?: Record<string, unknown>;
+        rewrite?: string | null;
       };
+      const id = submission.client_id ?? "";
+      const newRev = (submission.expected_rev ?? 0) + 1;
+      if (id !== "") {
+        answers[id] = {
+          answer: submission.answer ?? {},
+          rewrite: submission.rewrite ?? null,
+          rev: newRev,
+        };
+        revs[id] = newRev;
+      }
       return json({
         ok: true,
         ruling_id: "r-shell",
-        new_rev: (submission.expected_rev ?? 0) + 1,
+        new_rev: newRev,
         still_open_count: 0,
       });
+    }
+    if (url.endsWith("/batch")) {
+      if (readOnly) {
+        return json({ ok: false, reason: "owner_confirmation_required", error: "read-only" }, 403);
+      }
+      const submission = JSON.parse(String(init?.body ?? "{}")) as {
+        action?: string;
+        client_ids?: string[];
+        classification?: string;
+      };
+      const ids = submission.client_ids ?? [];
+      for (const id of ids) {
+        const newRev = (revs[id] ?? 0) + 1;
+        const answer =
+          submission.action === "classify_reader_text"
+            ? { classification: submission.classification }
+            : submission.action === "promote_relayed"
+              ? { tags: {}, promoted_from_ruling_id: `r-${id}` }
+              : { action: "ack", note: null };
+        answers[id] = { answer, rewrite: null, rev: newRev };
+        revs[id] = newRev;
+      }
+      return json({ ok: true, applied: ids, skipped: [], refused: {} });
     }
     return json({}, 404);
   }) as typeof fetch;
@@ -422,9 +460,15 @@ async function mountClient(
 }
 
 function clickButton(target: HTMLElement, label: string): void {
-  const button = [...target.querySelectorAll("button")].find((entry) =>
-    entry.textContent?.includes(label),
-  );
+  const buttons = [...target.querySelectorAll("button")];
+  const textOf = (entry: Element) => (entry.textContent ?? "").replace(/\s+/g, " ").trim();
+  const button =
+    buttons.find((entry) => textOf(entry) === label) ??
+    buttons.find((entry) => {
+      const text = textOf(entry);
+      return text.startsWith(`${label} `) || text.startsWith(`${label}[`);
+    }) ??
+    buttons.find((entry) => textOf(entry).includes(label));
   expect(button).toBeDefined();
   button?.click();
 }
@@ -729,11 +773,23 @@ test("saved answers in the packet seed /ruling at load", async () => {
     channelFactory: () => channel,
   });
   await settle();
+  const idea1 = [...mounted.target.querySelectorAll("button.wb-queue-item-btn")].find((entry) =>
+    (entry.textContent ?? "").includes("idea-1"),
+  );
+  expect(idea1).toBeDefined();
+  idea1?.click();
+  mounted.flushSync();
   expect(mounted.target.textContent).toContain("RULED_PROMOTE");
   const undo = [...mounted.target.querySelectorAll("button")].find((entry) =>
     entry.textContent?.includes("Undo"),
   );
   expect(undo).toBeDefined();
+  const idea2 = [...mounted.target.querySelectorAll("button.wb-queue-item-btn")].find((entry) =>
+    (entry.textContent ?? "").includes("idea-2"),
+  );
+  expect(idea2).toBeDefined();
+  idea2?.click();
+  mounted.flushSync();
   clickButton(mounted.target, "Write a spec");
   await waitFor(() => channel.snapshot?.answers["idea-2"] !== undefined);
   expect(channel.snapshot?.answers["idea-2"]?.answer).toEqual({ value: "promote_to_spec" });
@@ -1170,8 +1226,8 @@ test("Open in Editor opens a returned url and shows the editorHint fallback othe
 
 test("keyboard legend lists the current item choice keys plus undo, skip and next", async () => {
   const packet = v2Packet([choiceItem("idea-1")], {
-    views: [{ id: "stack", type: "stack" }],
-    default_view: "stack",
+    views: [{ id: "list", type: "list" }],
+    default_view: "list",
   });
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", { packet });
   await settle();
@@ -1862,6 +1918,560 @@ test("L5: Open in Editor refuses an unsafe url and shows the editorHint fallback
   mounted.target.remove();
   live.destroy();
   window.open = originalOpen;
+});
+
+test("I-1: a second-tab snapshot change updates the shown ruling and the conflict banner", async () => {
+  const packet = v2Packet([choiceItem("idea-1", { reveal: true })]);
+  const listeners = new Set<() => void>();
+  const channel: RulingChannel & { snapshot: NonNullable<RulingChannel["snapshot"]> } = {
+    status: "live",
+    epistemicMode: "triage",
+    readOnly: false,
+    canRule: true,
+    accessNote: "",
+    lastError: null,
+    conflicts: new Set<string>(),
+    snapshot: {
+      packet_v: 2,
+      packet_id: "pkt-v2-shell",
+      epistemic_mode: "triage",
+      read_only: false,
+      total_open_count: 1,
+      remaining_count: 0,
+      items: channelPacketFromV2(packet).items,
+      revs: { "idea-1": 1 },
+      answers: { "idea-1": { answer: { value: "promote_to_spec" }, rev: 1 } },
+      packet: { ...packet, items: packet.items } as unknown as RulingPacket,
+    },
+    async submitRule() {
+      return { ok: true, new_rev: 2 };
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    destroy() {},
+  };
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  mounted.flushSync();
+  expect(mounted.target.textContent).toContain("RULED_PROMOTE");
+  channel.snapshot = {
+    ...channel.snapshot,
+    revs: { "idea-1": 2 },
+    answers: { "idea-1": { answer: { value: "defer" }, rev: 2 } },
+  };
+  channel.lastError = "Another tab changed 1 item(s); showing the latest.";
+  channel.conflicts = new Set(["idea-1"]);
+  for (const listener of listeners) listener();
+  await settle();
+  mounted.flushSync();
+  expect(mounted.target.textContent).toContain("RULED_DEFER");
+  expect(mounted.target.textContent).not.toContain("RULED_PROMOTE");
+  expect(mounted.target.textContent).toContain("Another tab changed 1 item(s); showing the latest.");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+});
+
+test("I-2/I-7: default list view shows ruling controls on first paint", async () => {
+  const packet = v2Packet([choiceItem("idea-1"), choiceItem("idea-2")]);
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", { packet, touch: false });
+  await settle();
+  mounted.flushSync();
+  expect(mounted.target.textContent).toContain("Write a spec");
+  expect(mounted.target.textContent).toContain("Decide later");
+  expect(mounted.target.querySelector('[aria-current="true"]')).not.toBeNull();
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+});
+
+test("I-2: list keys rule, skip, undo and move; board does the same", async () => {
+  const packet = v2Packet([choiceItem("idea-1", { reveal: true }), choiceItem("idea-2", { reveal: true })]);
+  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "y", bubbles: true }));
+  await waitFor(() => channel.snapshot?.answers["idea-1"]?.answer !== undefined);
+  expect(channel.snapshot?.answers["idea-1"]?.answer).toEqual({ value: "promote_to_spec" });
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "j", bubbles: true }));
+  mounted.flushSync();
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "k", bubbles: true }));
+  mounted.flushSync();
+  const idea2 = [...mounted.target.querySelectorAll("button.wb-queue-item-btn")].find((entry) =>
+    (entry.textContent ?? "").includes("idea-2"),
+  );
+  idea2?.click();
+  mounted.flushSync();
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "s", bubbles: true }));
+  await waitFor(() => skipShaped(channel.snapshot?.answers["idea-2"]));
+  const idea1 = [...mounted.target.querySelectorAll("button.wb-queue-item-btn")].find((entry) =>
+    (entry.textContent ?? "").includes("idea-1"),
+  );
+  idea1?.click();
+  mounted.flushSync();
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "h", bubbles: true }));
+  await waitFor(() => channel.snapshot?.answers["idea-1"]?.answer?.value === "defer");
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "u", bubbles: true }));
+  await waitFor(() => channel.snapshot?.answers["idea-1"]?.answer?.value === "promote_to_spec");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+
+  const boardPacket = v2Packet([choiceItem("idea-b", { reveal: true })], {
+    views: [{ id: "board", type: "board" }],
+    default_view: "board",
+  });
+  const boardChannel = await liveLocalChannel(channelPacketFromV2(boardPacket));
+  const board = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet: boardPacket,
+    channelFactory: () => boardChannel,
+  });
+  await settle();
+  expect(board.target.textContent).toContain("Decide later");
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "y", bubbles: true }));
+  await waitFor(() => boardChannel.snapshot?.answers["idea-b"]?.answer !== undefined);
+  board.unmount(board.instance);
+  board.target.remove();
+  boardChannel.destroy();
+});
+
+function approveFigureItem(itemId: string, figures: string[]): ItemV2 {
+  return {
+    item_id: itemId,
+    inputs_sha256: "f".repeat(64),
+    ruling: {
+      kind: "approve",
+      actions: ["approve", "dismiss"],
+      candidates: figures.map((figure_id) => ({ figure_id })),
+    },
+    data: { item: { title: "Figure card", body: "Pick a figure." }, agent: {} },
+    card: [
+      {
+        id: "root",
+        component: "Card",
+        title: { "@path": "/item/title" },
+        children: ["candidates", "answer"],
+      },
+      { id: "candidates", component: "Candidates" },
+      { id: "answer", component: "Choices" },
+    ],
+  };
+}
+
+test("I-3: re-ruling restores saved figure and tags, and a missing figure stays unavailable", async () => {
+  const packet = v2Packet([approveFigureItem("fig-1", ["fig_a", "fig_b"]), tagsItem("tags-1")], {
+    answers: {
+      "fig-1": { answer: { action: "approve", figure_id: "fig_b" }, rev: 1 },
+      "tags-1": { answer: { tags: { claim_scope: "mild" } }, rewrite: "Saved rewrite.", rev: 1 },
+    },
+  });
+  const channel = createOfflineSheetChannel(channelPacketFromV2(packet), "triage");
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  mounted.flushSync();
+  const picker = mounted.target.querySelector("select") as HTMLSelectElement | null;
+  expect(picker).not.toBeNull();
+  expect(picker?.value).toBe("fig_b");
+  clickButton(mounted.target, "Approve");
+  await waitFor(() => channel.snapshot?.answers["fig-1"]?.answer !== undefined);
+  expect(channel.snapshot?.answers["fig-1"]?.answer).toEqual({ action: "approve", figure_id: "fig_b" });
+
+  const tagsRow = [...mounted.target.querySelectorAll("button.wb-queue-item-btn")].find((entry) =>
+    (entry.textContent ?? "").includes("Tags card"),
+  );
+  tagsRow?.click();
+  mounted.flushSync();
+  const mild = [...mounted.target.querySelectorAll("button")].find(
+    (entry) => entry.getAttribute("aria-pressed") === "true" && (entry.textContent ?? "").includes("mild"),
+  );
+  expect(mild).toBeDefined();
+  clickButton(mounted.target, "Save");
+  await waitFor(() => (channel.snapshot?.answers["tags-1"]?.rev ?? 0) >= 1);
+  expect(channel.snapshot?.answers["tags-1"]?.answer).toEqual({ tags: { claim_scope: "mild" } });
+  expect(channel.snapshot?.answers["tags-1"]?.rewrite).toBe("Saved rewrite.");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+
+  const missing = v2Packet([approveFigureItem("fig-2", ["fig_a"])], {
+    answers: { "fig-2": { answer: { action: "approve", figure_id: "fig_gone" }, rev: 1 } },
+  });
+  const missingChannel = createOfflineSheetChannel(channelPacketFromV2(missing), "triage");
+  const missingMounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet: missing,
+    channelFactory: () => missingChannel,
+  });
+  await settle();
+  missingMounted.flushSync();
+  expect(missingMounted.target.textContent).toContain("fig_gone (no longer available)");
+  const missingPicker = missingMounted.target.querySelector("select") as HTMLSelectElement | null;
+  expect(missingPicker?.value).not.toBe("fig_a");
+  missingMounted.unmount(missingMounted.instance);
+  missingMounted.target.remove();
+  missingChannel.destroy();
+});
+
+test("I-4: batch ack and classify call submitBatch with v1 payloads", async () => {
+  const ackPacket = v2Packet([ackBatchItem("ack-1"), ackBatchItem("ack-2")]);
+  const ackInner = await liveLocalChannel(channelPacketFromV2(ackPacket));
+  const ackBatches: unknown[] = [];
+  const ackChannel: RulingChannel = {
+    ...ackInner,
+    get status() {
+      return ackInner.status;
+    },
+    get epistemicMode() {
+      return ackInner.epistemicMode;
+    },
+    get readOnly() {
+      return ackInner.readOnly;
+    },
+    get canRule() {
+      return ackInner.canRule;
+    },
+    get accessNote() {
+      return ackInner.accessNote;
+    },
+    get lastError() {
+      return ackInner.lastError;
+    },
+    get snapshot() {
+      return ackInner.snapshot;
+    },
+    submitRule: (submission) => ackInner.submitRule(submission),
+    subscribe: (listener) => ackInner.subscribe(listener),
+    destroy: () => ackInner.destroy(),
+    async submitBatch(submission) {
+      ackBatches.push(submission);
+      return { ok: true, applied: submission.client_ids };
+    },
+  };
+  const ackMounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet: ackPacket,
+    channelFactory: () => ackChannel,
+  });
+  await settle();
+  checkboxFor(ackMounted.target, "ack-1")?.click();
+  ackMounted.flushSync();
+  checkboxFor(ackMounted.target, "ack-2")?.click();
+  ackMounted.flushSync();
+  clickButton(ackMounted.target, "Acknowledge selected");
+  await waitFor(() => ackBatches.length === 1);
+  expect(ackBatches[0]).toEqual({
+    action: "ack_feedback",
+    client_ids: ["ack-1", "ack-2"],
+    packet_id: "pkt-v2-shell",
+  });
+  ackMounted.unmount(ackMounted.instance);
+  ackMounted.target.remove();
+  ackInner.destroy();
+
+  const classifyItem = (itemId: string): ItemV2 => ({
+    item_id: itemId,
+    inputs_sha256: "a".repeat(64),
+    ruling: {
+      kind: "choice",
+      choices: [
+        { value: "keep", label: "Keep" },
+        { value: "drop", label: "Drop" },
+      ],
+      options: ["keep", "drop"],
+    } as ItemV2["ruling"],
+    data: {
+      item: { title: itemId, text: itemId },
+      agent: { triage_meta: { batch_kind: "classify" } },
+    },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["answer"] },
+      { id: "answer", component: "Choices" },
+    ],
+  });
+  const classifyPacket = v2Packet([classifyItem("cl-1"), classifyItem("cl-2")]);
+  const classifyInner = await liveLocalChannel(channelPacketFromV2(classifyPacket));
+  const classifyBatches: unknown[] = [];
+  const classifyChannel: RulingChannel = {
+    ...classifyInner,
+    get status() {
+      return classifyInner.status;
+    },
+    get epistemicMode() {
+      return classifyInner.epistemicMode;
+    },
+    get readOnly() {
+      return classifyInner.readOnly;
+    },
+    get canRule() {
+      return classifyInner.canRule;
+    },
+    get accessNote() {
+      return classifyInner.accessNote;
+    },
+    get lastError() {
+      return classifyInner.lastError;
+    },
+    get snapshot() {
+      return classifyInner.snapshot;
+    },
+    submitRule: (submission) => classifyInner.submitRule(submission),
+    subscribe: (listener) => classifyInner.subscribe(listener),
+    destroy: () => classifyInner.destroy(),
+    async submitBatch(submission) {
+      classifyBatches.push(submission);
+      return { ok: true, applied: submission.client_ids };
+    },
+  };
+  const classifyMounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet: classifyPacket,
+    channelFactory: () => classifyChannel,
+  });
+  await settle();
+  checkboxFor(classifyMounted.target, "cl-1")?.click();
+  classifyMounted.flushSync();
+  checkboxFor(classifyMounted.target, "cl-2")?.click();
+  classifyMounted.flushSync();
+  clickButton(classifyMounted.target, "Classify selected (Keep)");
+  await waitFor(() => classifyBatches.length === 1);
+  expect(classifyBatches[0]).toEqual({
+    action: "classify_reader_text",
+    client_ids: ["cl-1", "cl-2"],
+    packet_id: "pkt-v2-shell",
+    classification: "keep",
+  });
+  classifyMounted.unmount(classifyMounted.instance);
+  classifyMounted.target.remove();
+  classifyInner.destroy();
+});
+
+test("I-5: untitled packets use the v1 default headings", async () => {
+  const triage = v2Packet([choiceItem("idea-1")]);
+  const triageMounted = await mountClient("src/ruling/v2/V2Shell.svelte", { packet: triage });
+  await settle();
+  expect(triageMounted.target.querySelector("h1")?.textContent).toBe("Triage & Audit Workbench");
+  triageMounted.unmount(triageMounted.instance);
+  triageMounted.target.remove();
+
+  const blind = v2Packet(
+    [{ ...choiceItem("idea-1"), facets: { deck: "alpha" }, data: { item: { title: "idea-1", body: "idea-1 body" } } }],
+    { epistemic_mode: "blind" },
+  );
+  const blindMounted = await mountClient("src/ruling/v2/V2Shell.svelte", { packet: blind });
+  await settle();
+  expect(blindMounted.target.querySelector("h1")?.textContent).toBe("Calibration Workbench");
+  blindMounted.unmount(blindMounted.instance);
+  blindMounted.target.remove();
+});
+
+test("I-6: Promote relayed uses ruling.batch_kind via adapted meta", async () => {
+  const item: ItemV2 = {
+    item_id: "rel-native",
+    inputs_sha256: "e".repeat(64),
+    ruling: { kind: "tags", tags: ["claim_scope"], severities: ["clear", "mild"], batch_kind: "promote_relayed" } as ItemV2["ruling"],
+    data: {
+      item: { title: "Native relay", text: "Native relay" },
+      agent: {
+        triage_meta: {
+          workflow_status: "relayed",
+          relayed_candidates: [{ ruling_id: "r-native", verdicts: { claim_scope: "clear" } }],
+        },
+      },
+    },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["tags"] },
+      { id: "tags", component: "TagVerdicts" },
+    ],
+  };
+  const packet = v2Packet([item]);
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", { packet, touch: false });
+  await settle();
+  checkboxFor(mounted.target, "rel-native")?.click();
+  mounted.flushSync();
+  expect(mounted.target.textContent).toContain("Promote relayed");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+});
+
+test("M-2: stack legend omits j/k", async () => {
+  const packet = v2Packet([choiceItem("idea-1")], {
+    views: [{ id: "stack", type: "stack" }],
+    default_view: "stack",
+  });
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", { packet });
+  await settle();
+  clickButton(mounted.target, "? Shortcuts");
+  mounted.flushSync();
+  const text = mounted.target.querySelector('[aria-labelledby="wb-shortcuts-title"]')?.textContent ?? "";
+  expect(text).toContain("Decide later");
+  expect(text.toLowerCase()).not.toMatch(/next \/ previous/);
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+});
+
+test("M-4: batch selection stays until the batch save succeeds", async () => {
+  const packet = v2Packet([ackBatchItem("ack-1"), ackBatchItem("ack-2")]);
+  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  let allow = false;
+  const channel: RulingChannel = {
+    get status() {
+      return inner.status;
+    },
+    get epistemicMode() {
+      return inner.epistemicMode;
+    },
+    get readOnly() {
+      return inner.readOnly;
+    },
+    get canRule() {
+      return inner.canRule;
+    },
+    get accessNote() {
+      return inner.accessNote;
+    },
+    get lastError() {
+      return inner.lastError;
+    },
+    get snapshot() {
+      return inner.snapshot;
+    },
+    submitRule: (submission) => inner.submitRule(submission),
+    subscribe: (listener) => inner.subscribe(listener),
+    destroy: () => inner.destroy(),
+    async submitBatch(submission) {
+      if (!allow) return { ok: false, error: "batch refused" };
+      return inner.submitBatch!(submission);
+    },
+  };
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  checkboxFor(mounted.target, "ack-1")?.click();
+  mounted.flushSync();
+  checkboxFor(mounted.target, "ack-2")?.click();
+  mounted.flushSync();
+  clickButton(mounted.target, "Acknowledge selected");
+  await waitFor(() => alertText(mounted.target).includes("batch refused"));
+  mounted.flushSync();
+  expect(checkboxFor(mounted.target, "ack-1")?.checked).toBe(true);
+  expect(checkboxFor(mounted.target, "ack-2")?.checked).toBe(true);
+  allow = true;
+  clickButton(mounted.target, "Acknowledge selected");
+  await waitFor(() => inner.snapshot?.answers["ack-1"]?.answer !== undefined);
+  mounted.flushSync();
+  expect(checkboxFor(mounted.target, "ack-1")?.checked ?? false).toBe(false);
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  inner.destroy();
+});
+
+test("M-5: Load next is disabled while busy, and paging clears undo and the queue", async () => {
+  const page1 = v2Packet([choiceItem("page-1", { title: "First page item", reveal: true })], {
+    views: [{ id: "list", type: "list" }],
+    default_view: "list",
+  });
+  const page2Item = choiceItem("page-2", { title: "Second page item", reveal: true });
+  let snapshotPacket = channelPacketFromV2(page1);
+  const listeners = new Set<() => void>();
+  let releaseSave: (() => void) | undefined;
+  const channel: RulingChannel = {
+    status: "live",
+    epistemicMode: "triage",
+    readOnly: false,
+    canRule: true,
+    accessNote: "",
+    lastError: null,
+    snapshot: {
+      packet_v: 2,
+      packet_id: "pkt-v2-shell",
+      epistemic_mode: "triage",
+      read_only: false,
+      total_open_count: 2,
+      still_open_count: 2,
+      remaining_count: 1,
+      items: snapshotPacket.items,
+      revs: {},
+      answers: {},
+      packet: { ...page1, items: page1.items } as unknown as RulingPacket,
+    },
+    async submitRule(submission) {
+      await new Promise<void>((resolve) => {
+        releaseSave = resolve;
+      });
+      const snap = channel.snapshot!;
+      channel.snapshot = {
+        ...snap,
+        answers: {
+          ...snap.answers,
+          [submission.client_id]: { answer: submission.answer, rev: 1 },
+        },
+        revs: { ...snap.revs, [submission.client_id]: 1 },
+      };
+      for (const listener of listeners) listener();
+      return { ok: true, new_rev: 1 };
+    },
+    async nextPage() {
+      const nextPacket = v2Packet([page2Item], {
+        views: [{ id: "list", type: "list" }],
+        default_view: "list",
+      });
+      snapshotPacket = channelPacketFromV2(nextPacket);
+      channel.snapshot = {
+        packet_v: 2,
+        packet_id: "pkt-v2-shell",
+        epistemic_mode: "triage",
+        read_only: false,
+        total_open_count: 2,
+        still_open_count: 1,
+        remaining_count: 0,
+        items: snapshotPacket.items,
+        revs: {},
+        answers: {},
+        packet: { ...nextPacket, items: nextPacket.items } as unknown as RulingPacket,
+      };
+      for (const listener of listeners) listener();
+      return true;
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    destroy() {},
+  };
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet: page1,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "Write a spec");
+  await waitFor(() => releaseSave !== undefined);
+  mounted.flushSync();
+  const loadBtn = [...mounted.target.querySelectorAll("button")].find((entry) =>
+    (entry.textContent ?? "").includes("Load next"),
+  ) as HTMLButtonElement | undefined;
+  expect(loadBtn).toBeDefined();
+  expect(loadBtn?.disabled).toBe(true);
+  releaseSave?.();
+  await waitFor(() => (mounted.target.textContent ?? "").includes("RULED_PROMOTE"));
+  mounted.flushSync();
+  clickButton(mounted.target, "Load next");
+  await waitFor(() => (mounted.target.textContent ?? "").includes("Second page item"));
+  mounted.flushSync();
+  clickButton(mounted.target, "Undo");
+  await settle();
+  mounted.flushSync();
+  expect(channel.snapshot?.answers["page-2"]).toBeUndefined();
+  expect(mounted.target.textContent).toContain("Second page item");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
 });
 
 test("RulingShell boots from onMount and routes every packet through loadPacket", async () => {

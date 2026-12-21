@@ -291,6 +291,7 @@ function buildCard(
       component: "Image",
       src,
       alt: "Visual subject under review",
+      ...(typeof show.target_width_px === "number" ? { targetWidthPx: show.target_width_px } : {}),
     });
   }
   if (typeof show.target_width_px === "number") {

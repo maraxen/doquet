@@ -654,10 +654,13 @@ function a2Item(answer: Record<string, unknown>): TriageRulingItem {
 
 async function renderA2(item: TriageRulingItem, entry?: { answer: Record<string, unknown>; rev: number }) {
   const id = item.client_id!;
-  return renderTriage(
-    [item],
-    entry ? { answers: { [id]: entry }, revs: { [id]: entry.rev } } : {},
-    Boolean(entry),
+  return renderV2List(
+    loadOrThrow(
+      triagePacket(
+        [item],
+        entry ? { answers: { [id]: entry }, revs: { [id]: entry.rev } } : {},
+      ),
+    ),
   );
 }
 
@@ -787,8 +790,10 @@ test("A3: list groups sit under headings for To rule, Decide later and Done", as
   expect(html).toContain("To rule");
   expect(html).toContain("Decide later");
   expect(html).toContain("Done");
-  expect(html.indexOf("To rule")).toBeLessThan(html.indexOf("Decide later"));
-  expect(html.indexOf("Decide later")).toBeLessThan(html.lastIndexOf("Done"));
+  const headings = [...html.matchAll(/class="v2-list-group-title[^"]*">([^<]+)</g)].map((match) => match[1]);
+  expect(headings).toEqual(["To rule", "Decide later", "Done"]);
+  expect(html.indexOf('aria-label="To rule"')).toBeLessThan(html.indexOf('aria-label="Decide later"'));
+  expect(html.indexOf('aria-label="Decide later"')).toBeLessThan(html.indexOf('aria-label="Done"'));
 });
 
 test("A3: search and filters are a button, closed until pressed, with the filters out of the page", async () => {

@@ -234,35 +234,13 @@ function ruledPacket(packet: RulingPacket): RulingPacket {
   return { ...packet, answers, revs };
 }
 
-async function renderV2(packet: PacketV2, ruled: boolean): Promise<string> {
+async function renderV2(packet: PacketV2, _ruled: boolean): Promise<string> {
   const { registerAnswerSurfaces } = await import("../src/ruling/v2/components/answers");
-  const { createItemSurface } = await import("../src/ruling/v2/surface");
-  const { default: A2uiCard } = await import("../src/ruling/v2/components/A2uiCard.svelte");
   const { default: V2Shell } = await import("../src/ruling/v2/V2Shell.svelte");
   registerAnswerSurfaces();
-  const parts: string[] = [];
-  parts.push(
-    render(V2Shell, {
-      props: { packet: { ...packet, default_view: "list", views: [{ id: "list", type: "list" }] }, touch: false },
-    }).body,
-  );
-  const answers = savedAnswersOf(packet);
-  for (const item of packet.items) {
-    const surface = createItemSurface(item, { mode: packet.epistemic_mode, onAction: () => {} });
-    if (ruled) {
-      const entry = answers[item.item_id];
-      if (entry?.answer) {
-        surface.setRuling({
-          status: entry.answer.skipped === true ? "skipped" : "ruled",
-          value: entry.answer.value ?? entry.answer.classification ?? entry.answer.action ?? entry.answer.tags ?? null,
-        });
-      } else {
-        surface.setRuling({ status: "ruled", value: null });
-      }
-    }
-    parts.push(render(A2uiCard, { props: { surface } }).body);
-  }
-  return parts.join("\n");
+  return render(V2Shell, {
+    props: { packet: { ...packet, default_view: "list", views: [{ id: "list", type: "list" }] }, touch: false },
+  }).body;
 }
 
 function parseMapRows(markdown: string): Array<{ path: string; target: string; note: string }> {

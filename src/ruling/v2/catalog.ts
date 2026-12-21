@@ -151,6 +151,7 @@ const components: Record<string, { props: Record<string, PropSpec> }> = {
     props: {
       src: { kind: "dynamicString", required: true },
       alt: { kind: "dynamicString", required: true },
+      targetWidthPx: { kind: "number" },
     },
   },
   Metric: {

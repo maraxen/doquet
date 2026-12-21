@@ -123,10 +123,6 @@
       skipCurrent();
       return;
     }
-    if (ev.key === "j" || ev.key === "ArrowDown" || ev.key === "k" || ev.key === "ArrowUp") {
-      ev.preventDefault();
-      return;
-    }
     const value = matchChoiceKey(keyMap(current), ev.key);
     if (value === undefined) return;
     ev.preventDefault();

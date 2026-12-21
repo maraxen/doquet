@@ -301,7 +301,7 @@ test("no .svelte file under src uses a class name containing -tag-", () => {
 
 // --- 7. current card ---------------------------------------------------------------------
 
-test("stack view marks the current card; list rows stay unselected on first paint", async () => {
+test("stack view marks the current card; list selects the first row on first paint", async () => {
   const stack = await renderV2Shell({
     ...loadOrThrow(triagePacket()),
     views: [{ id: "stack", type: "stack" }],
@@ -309,7 +309,8 @@ test("stack view marks the current card; list rows stay unselected on first pain
   });
   expect(stack).toContain("data-stack-card");
   const list = await renderV2List(loadOrThrow(triagePacket()));
-  expect(list).not.toContain('aria-current="true"');
+  expect(list).toContain('aria-current="true"');
+  expect((list.match(/aria-current="true"/g) ?? []).length).toBe(1);
 });
 
 // --- fix round 1 -------------------------------------------------------------------------
