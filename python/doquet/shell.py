@@ -131,6 +131,10 @@ def _find_forbidden_in_saved_answer(entry: Any, *, prefix: str) -> list[str]:
                 aks = str(ak)
                 answer_path = f"{path}.{aks}"
                 if fold_blind_key(aks) in _REVIEWER_ANSWER_KEYS:
+                    if av is None or isinstance(av, str):
+                        continue
+                    hits.append(answer_path)
+                    hits.extend(find_forbidden_keys(av, prefix=answer_path))
                     continue
                 if fold_blind_key(aks) in FORBIDDEN_SHOW_KEYS:
                     hits.append(answer_path)
@@ -215,6 +219,11 @@ def assert_blind_safe(packet: dict[str, Any]) -> None:
         raise PacketError(
             f"epistemic_mode_mismatch: epistemic_mode must be 'blind' or 'triage' (got {mode!r})"
         )
+    items = packet.get("items")
+    if isinstance(items, list) and len(items) > MAX_PACKET_ITEMS:
+        raise PacketError(
+            f"too_many_items: packet has {len(items)} items; at most {MAX_PACKET_ITEMS} are allowed"
+        )
     if mode != "blind":
         return
     for forbidden_top in ("client_id_map", "packet_salt", "seed"):
@@ -292,6 +301,17 @@ def assert_blind_safe(packet: dict[str, Any]) -> None:
         leaked.extend(find_forbidden_keys(saved_for_scan, prefix="$.saved_answers"))
     if leaked:
         raise PacketError(f"forbidden_key: blind packet leaks forbidden keys at {sorted(set(leaked))}")
+    for key, value in packet.items():
+        if key == "items":
+            continue
+        name = str(key)
+        if fold_blind_key(name) in _BLIND_IDENTITY_KEYS:
+            raise PacketError(f"forbidden_key: blind packet exposes identity key {name!r}")
+        identity = _find_keys(value, _BLIND_IDENTITY_KEYS, prefix=f"$.{name}")
+        if identity:
+            raise PacketError(
+                f"forbidden_key: blind packet exposes identity keys at {sorted(set(identity))}"
+            )
 
 
 def inject_packet(html: str, packet: dict[str, Any]) -> str:

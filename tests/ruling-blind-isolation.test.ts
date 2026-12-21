@@ -647,3 +647,40 @@ test("M3: v1 blind gate refuses show.suggested", () => {
     ),
   ).toThrow(BlindIsolationError);
 });
+
+test("A2-1: v1 blind gate refuses a non-text quote or note inside a saved answer", () => {
+  expect(() =>
+    assertBlindSafePacket(
+      blindPacket({
+        answers: { c1: { answer: { action: "ack", quote: { judge_quote: "LEAK" } }, rev: 1 } },
+      }),
+    ),
+  ).toThrow(BlindIsolationError);
+  expect(() =>
+    assertBlindSafePacket(
+      blindPacket({
+        answers: { c1: { answer: { action: "ack", note: { verdict: "LEAK" } }, rev: 1 } },
+      }),
+    ),
+  ).toThrow(BlindIsolationError);
+  expect(() =>
+    assertBlindSafePacket(
+      blindPacket({
+        saved_answers: [{ item_id: "c1", answer: { action: "ack", quote: { suggested: "x" } }, rev: 1 }],
+      }),
+    ),
+  ).toThrow(BlindIsolationError);
+  expect(() =>
+    assertBlindSafePacket(
+      blindPacket({
+        answers: { c1: { answer: { action: "ack", quote: "verbatim", note: "ok" }, rev: 1 } },
+      }),
+    ),
+  ).not.toThrow();
+});
+
+test("A2-4: v1 blind gate refuses identity keys at any depth of every top-level key except items", () => {
+  expect(() =>
+    assertBlindSafePacket(blindPacket({ meta: { subject_key: "SECRET-SUBJECT" } })),
+  ).toThrow(BlindIsolationError);
+});

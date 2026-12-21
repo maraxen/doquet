@@ -389,3 +389,38 @@ def test_m6_packet_too_large_is_refused():
     }
     with pytest.raises(PacketError, match="packet_too_large"):
         inject_packet(_artifact_html(), packet)
+
+
+def test_a2_1_v1_non_text_quote_or_note_inside_saved_answer_is_refused():
+    with pytest.raises(PacketError):
+        assert_blind_safe(
+            _blind(answers={"c1": {"answer": {"action": "ack", "quote": {"judge_quote": "LEAK"}}, "rev": 1}})
+        )
+    with pytest.raises(PacketError):
+        assert_blind_safe(
+            _blind(answers={"c1": {"answer": {"action": "ack", "note": {"verdict": "LEAK"}}, "rev": 1}})
+        )
+    with pytest.raises(PacketError):
+        assert_blind_safe(
+            _blind(
+                saved_answers=[{"item_id": "c1", "answer": {"action": "ack", "quote": {"suggested": "x"}}, "rev": 1}]
+            )
+        )
+    assert_blind_safe(_blind(answers={"c1": {"answer": {"action": "ack", "quote": "verbatim", "note": "ok"}, "rev": 1}}))
+
+
+def test_a2_2_v1_too_many_items_are_refused():
+    items = [{"client_id": f"c{i}", "show": {"text": "hi"}} for i in range(10_001)]
+    packet = {"epistemic_mode": "blind", "items": items}
+    with pytest.raises(PacketError, match="too_many_items"):
+        assert_blind_safe(packet)
+    with pytest.raises(PacketError, match="too_many_items"):
+        inject_packet(_artifact_html(), packet)
+    triage = {"epistemic_mode": "triage", "items": items}
+    with pytest.raises(PacketError, match="too_many_items"):
+        inject_packet(_artifact_html(), triage)
+
+
+def test_a2_4_v1_identity_keys_refused_at_any_depth_of_top_level_keys_except_items():
+    with pytest.raises(PacketError):
+        assert_blind_safe(_blind(meta={"subject_key": "SECRET-SUBJECT"}))

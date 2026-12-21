@@ -163,7 +163,12 @@ function findForbiddenKeyInSavedAnswer(entry: unknown, path: string): string | n
       for (const [ak, av] of Object.entries(v as Record<string, unknown>)) {
         const answerPath = `${childPath}.${ak}`;
         const folded = foldBlindKey(ak);
-        if (REVIEWER_ANSWER_KEYS.has(folded)) continue;
+        if (REVIEWER_ANSWER_KEYS.has(folded)) {
+          if (av === null || typeof av === "string") continue;
+          const nested = findForbiddenKeyRecursive(av, answerPath);
+          if (nested) return nested;
+          return answerPath;
+        }
         if (FORBIDDEN_SHOW_KEYS.has(folded)) return answerPath;
         const nested = findForbiddenKeyRecursive(av, answerPath);
         if (nested) return nested;
@@ -375,6 +380,12 @@ export function assertBlindSafePacket(packet: unknown): RulingPacket {
       const hit = findForbiddenKeyRecursive(rec.saved_answers, "saved_answers");
       if (hit) throw forbiddenKey(hit);
     }
+  }
+  for (const [k, v] of Object.entries(rec)) {
+    if (k === "items") continue;
+    if (BLIND_IDENTITY_KEYS.has(foldBlindKey(k))) throw forbiddenKey(k);
+    const identity = findKeyRecursive(v, k, BLIND_IDENTITY_KEYS);
+    if (identity) throw forbiddenKey(identity);
   }
   for (const [k, v] of Object.entries(rec)) {
     if (k === "items" || k === "sheet_items" || k === "answers" || k === "saved_answers") continue;

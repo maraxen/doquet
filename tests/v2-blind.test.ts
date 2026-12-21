@@ -503,3 +503,45 @@ test("M3: data.item.suggested is refused on a blind packet", () => {
   });
   expectBlindRefusal(raw, "$.items[0].data.item.suggested", "suggested");
 });
+
+test("A2-1: non-text quote or note inside a saved answer is refused", () => {
+  const quoteObject = {
+    ...cleanBlindPacket(),
+    answers: { "item-1": { answer: { action: "ack", quote: { judge_quote: "LEAK" } }, rev: 1 } },
+  };
+  expect(findBlindLeaks(quoteObject as PacketV2).length).toBeGreaterThan(0);
+  expect(loadPacket(quoteObject).ok).toBe(false);
+
+  const noteObject = {
+    ...cleanBlindPacket(),
+    answers: { "item-1": { answer: { action: "ack", note: { verdict: "LEAK" } }, rev: 1 } },
+  };
+  expect(findBlindLeaks(noteObject as PacketV2).length).toBeGreaterThan(0);
+  expect(loadPacket(noteObject).ok).toBe(false);
+
+  const savedQuoteObject = {
+    ...cleanBlindPacket(),
+    saved_answers: [{ item_id: "item-1", answer: { action: "ack", quote: { suggested: "x" } }, rev: 1 }],
+  };
+  expect(findBlindLeaks(savedQuoteObject as PacketV2).length).toBeGreaterThan(0);
+  expect(loadPacket(savedQuoteObject).ok).toBe(false);
+
+  const textStillOk = {
+    ...cleanBlindPacket(),
+    answers: { "item-1": { answer: { action: "ack", quote: "verbatim", note: "ok" }, rev: 1 } },
+  };
+  expect(findBlindLeaks(textStillOk as PacketV2)).toEqual([]);
+  expect(loadPacket(textStillOk).ok).toBe(true);
+
+  const nullStillOk = {
+    ...cleanBlindPacket(),
+    answers: { "item-1": { answer: { action: "ack", quote: null, note: null }, rev: 1 } },
+  };
+  expect(findBlindLeaks(nullStillOk as PacketV2)).toEqual([]);
+  expect(loadPacket(nullStillOk).ok).toBe(true);
+});
+
+test("A2-4: identity keys are refused at any depth of every top-level key except items", () => {
+  const raw = { ...cleanBlindPacket(), meta: { subject_key: "SECRET-SUBJECT" } };
+  expectBlindRefusal(raw, "$.meta.subject_key", "subject_key");
+});

@@ -614,3 +614,35 @@ def test_m6_too_many_items_and_nodes_are_refused():
     fat = _clean_item(card=[{"id": "root", "component": "Card", "children": ["n0"]}, *nodes])
     errors = check_tree(fat)
     assert any("too_many_nodes" in err for err in errors)
+
+
+def test_a2_1_non_text_quote_or_note_inside_saved_answer_is_refused():
+    quote_object = _packet(
+        answers={"item-1": {"answer": {"action": "ack", "quote": {"judge_quote": "LEAK"}}, "rev": 1}}
+    )
+    assert find_blind_leaks(quote_object)
+    with pytest.raises(PacketError):
+        assert_blind_safe(quote_object)
+
+    note_object = _packet(
+        answers={"item-1": {"answer": {"action": "ack", "note": {"verdict": "LEAK"}}, "rev": 1}}
+    )
+    assert find_blind_leaks(note_object)
+    with pytest.raises(PacketError):
+        assert_blind_safe(note_object)
+
+    saved_quote_object = _packet(
+        saved_answers=[{"item_id": "item-1", "answer": {"action": "ack", "quote": {"suggested": "x"}}, "rev": 1}]
+    )
+    assert find_blind_leaks(saved_quote_object)
+    with pytest.raises(PacketError):
+        assert_blind_safe(saved_quote_object)
+
+    text_ok = _packet(answers={"item-1": {"answer": {"action": "ack", "quote": "verbatim", "note": "ok"}, "rev": 1}})
+    assert find_blind_leaks(text_ok) == []
+    assert_blind_safe(text_ok)
+
+
+def test_a2_4_identity_keys_refused_at_any_depth_of_top_level_keys_except_items():
+    packet = _packet(meta={"subject_key": "SECRET-SUBJECT"})
+    _assert_leak(packet, "$.meta.subject_key", "subject_key")

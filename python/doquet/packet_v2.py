@@ -326,6 +326,10 @@ def _scan_saved_answer_forbidden(
                 answer_path = f"{child_path}.{answer_name}"
                 folded = _fold_key(answer_name)
                 if folded in _REVIEWER_ANSWER_KEYS:
+                    if answer_val is None or isinstance(answer_val, str):
+                        continue
+                    errors.append(f'blind_leak: {answer_path} refuses non-text reviewer key "{answer_name}"')
+                    _scan_keys(answer_val, answer_path, forbidden, "forbidden", errors)
                     continue
                 if folded in forbidden:
                     errors.append(f'blind_leak: {answer_path} refuses forbidden key "{answer_name}"')
@@ -372,6 +376,13 @@ def _check_top_level(
         errors,
     )
     _check_sheet_items(packet.get("sheet_items"), identity, forbidden, errors)
+    for key, value in packet.items():
+        name = str(key)
+        if name == "items":
+            continue
+        if _fold_key(name) in identity:
+            errors.append(f'blind_leak: $.{name} refuses identity key "{name}"')
+        _scan_keys(value, f"$.{name}", identity, "identity", errors)
     for key, value in packet.items():
         name = str(key)
         if name in ("items", "answers", "saved_answers", "sheet_items"):

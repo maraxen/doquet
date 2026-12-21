@@ -47,7 +47,7 @@ These change only what the reader sees. None of them changes what is submitted.
 - `title` (packet): the page heading. Without it the page uses its default heading ("Calibration Workbench" on blind pages, "Triage & Audit Workbench" on triage pages). Blind pages show `title` and `labels` as written, so neither may give away a prior judgement.
 - `labels` (on an answer): raw value to button text. The submitted value is always the raw one. Without a label, the button shows the raw id with underscores as spaces and a capital first letter. A binary answer of exactly `present` and `absent` keeps its built-in wording ("Yes, defect present", "No, absent"). `labels` has no effect on tags and conflict_choice answers.
 - `sheet_items` and `sheet_only` (on the packet): listed under the queue as text, never ruled on the page.
-- `swipe` and `irreversible` (on an answer) are reserved. The schema accepts them, but they have no effect yet.
+- `swipe` picks the swipe direction's choice. `irreversible` keeps a choice from being styled as the primary one.
 
 An ack answer with one label and one unlabelled action:
 
@@ -185,7 +185,7 @@ Python:
 - The triage and blind workbenches are retired. Carried over: the sheet list, batch rulings, filters and search, the editor link, the key legend, paging, and the offline `labels.json` download.
 - `inject_packet` and `standalone_page` accept v1 and v2. A blind packet that would show agent data is refused with `PacketError` before any page is built.
 - Payload and wire: the v2 schema is new; saved answers for v1 packets are unchanged from 0.1.2.
-- The artifact JS bundle is 204,658 B (0.1.2: 165,647 B).
+- The artifact JS bundle is 205,935 B (0.1.2: 165,647 B).
 
 ### 0.1.2
 

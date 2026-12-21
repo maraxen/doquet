@@ -69,6 +69,29 @@ export function stripTokenFromUrl(
   return token;
 }
 
+function snapshotItemId(item: unknown): string {
+  if (!item || typeof item !== "object") return "";
+  const rec = item as { client_id?: unknown; item_id?: unknown };
+  if (typeof rec.client_id === "string" && rec.client_id !== "") return rec.client_id;
+  if (typeof rec.item_id === "string" && rec.item_id !== "") return rec.item_id;
+  return "";
+}
+
+function selectV2Slice<T>(loadedItems: readonly T[], slice: readonly unknown[]): T[] {
+  const byId = new Map<string, T>();
+  for (const item of loadedItems) {
+    const id = snapshotItemId(item);
+    if (id !== "") byId.set(id, item);
+  }
+  const selected: T[] = [];
+  for (const entry of slice) {
+    const id = snapshotItemId(entry);
+    const found = id !== "" ? byId.get(id) : undefined;
+    if (found !== undefined) selected.push(found);
+  }
+  return selected;
+}
+
 function sanitizeSnapshotForMode(
   snap: WorkbenchSnapshot,
   expectedMode?: EpistemicMode,
@@ -96,10 +119,14 @@ function sanitizeSnapshotForMode(
           first?.path,
         );
       }
+      const currentItems = Array.isArray(snap.items)
+        ? selectV2Slice(loaded.packet.items, snap.items)
+        : loaded.packet.items;
+      const packet = { ...loaded.packet, items: currentItems };
       return {
         ...snap,
-        items: loaded.packet.items as unknown as RulingPacket["items"],
-        packet: loaded.packet as unknown as RulingPacket,
+        items: currentItems as unknown as RulingPacket["items"],
+        packet: packet as unknown as RulingPacket,
         waivers: undefined,
       };
     }

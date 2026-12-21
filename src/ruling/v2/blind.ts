@@ -70,7 +70,14 @@ function scanSavedAnswerForbidden(entry: unknown, path: string, errors: LoadErro
       for (const [answerKey, answerVal] of Object.entries(nested)) {
         const answerPath = `${childPath}.${answerKey}`;
         const folded = foldBlindKey(answerKey);
-        if (REVIEWER_ANSWER_KEYS.has(folded)) continue;
+        if (REVIEWER_ANSWER_KEYS.has(folded)) {
+          if (answerVal === null || typeof answerVal === "string") continue;
+          errors.push(
+            leak(answerPath, `Blind packet refuses non-text reviewer key "${answerKey}" at ${answerPath}`),
+          );
+          scanKeys(answerVal, answerPath, FORBIDDEN_SHOW_KEYS, "forbidden", errors);
+          continue;
+        }
         if (FORBIDDEN_SHOW_KEYS.has(folded)) {
           errors.push(leak(answerPath, `Blind packet refuses forbidden key "${answerKey}" at ${answerPath}`));
         }
@@ -285,6 +292,13 @@ function checkTopLevel(packet: Record<string, unknown>, errors: LoadError[]): vo
   checkAnswerEntries(packet.answers, "answers", BLIND_ANSWER_ENTRY_KEYS, errors);
   checkAnswerEntries(packet.saved_answers, "saved_answers", BLIND_SAVED_ANSWER_ENTRY_KEYS, errors);
   checkSheetItems(packet.sheet_items, errors);
+  for (const [key, value] of Object.entries(packet)) {
+    if (key === "items") continue;
+    if (BLIND_IDENTITY_KEYS.has(foldBlindKey(key))) {
+      errors.push(leak(`$.${key}`, `Blind packet refuses identity key "${key}" at $.${key}`));
+    }
+    scanKeys(value, `$.${key}`, BLIND_IDENTITY_KEYS, "identity", errors);
+  }
   for (const [key, value] of Object.entries(packet)) {
     if (key === "items" || key === "answers" || key === "saved_answers" || key === "sheet_items") continue;
     if (FORBIDDEN_SHOW_KEYS.has(foldBlindKey(key))) {

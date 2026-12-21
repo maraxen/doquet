@@ -121,11 +121,25 @@ function getSessionStorage(): StorageLike | null {
   }
 }
 
+function itemClientId(item: unknown): string {
+  if (!item || typeof item !== "object") return "";
+  const rec = item as { client_id?: string; item_id?: string };
+  if (typeof rec.client_id === "string" && rec.client_id !== "") return rec.client_id;
+  if (typeof rec.item_id === "string") return rec.item_id;
+  return "";
+}
+
 function persistOffline(snapshot: WorkbenchSnapshot, key: string): void {
   try {
+    const inputs_sha256: Record<string, string> = {};
+    for (const item of snapshot.items) {
+      const id = itemClientId(item);
+      const hash = (item as { inputs_sha256?: string }).inputs_sha256;
+      if (id !== "" && typeof hash === "string") inputs_sha256[id] = hash;
+    }
     getSessionStorage()?.setItem(
       key,
-      JSON.stringify({ answers: snapshot.answers, revs: snapshot.revs }),
+      JSON.stringify({ answers: snapshot.answers, revs: snapshot.revs, inputs_sha256 }),
     );
   } catch {
     // Persistence is best-effort; failure is non-fatal.
@@ -142,21 +156,24 @@ function restoreOffline(snapshot: WorkbenchSnapshot, key: string): WorkbenchSnap
     return snapshot;
   }
   if (!parsed || typeof parsed !== "object") return snapshot;
-  const { answers, revs } = parsed as { answers?: unknown; revs?: unknown };
+  const { answers, revs, inputs_sha256: storedHashes } = parsed as {
+    answers?: unknown;
+    revs?: unknown;
+    inputs_sha256?: unknown;
+  };
   if (!answers || typeof answers !== "object" || !revs || typeof revs !== "object") {
     return snapshot;
   }
+  const hashMap =
+    storedHashes && typeof storedHashes === "object" && !Array.isArray(storedHashes)
+      ? (storedHashes as Record<string, unknown>)
+      : null;
   const nextAnswers = { ...snapshot.answers };
   const nextRevs = { ...snapshot.revs };
   const itemsById = new Map<string, { inputs_sha256?: string }>();
   for (const item of snapshot.items) {
     const rec = item as { client_id?: string; item_id?: string; inputs_sha256?: string };
-    const id =
-      typeof rec.client_id === "string" && rec.client_id !== ""
-        ? rec.client_id
-        : typeof rec.item_id === "string"
-          ? rec.item_id
-          : "";
+    const id = itemClientId(item);
     if (id !== "") itemsById.set(id, rec);
   }
   for (const [cid, entry] of Object.entries(answers as Record<string, unknown>)) {
@@ -172,6 +189,16 @@ function restoreOffline(snapshot: WorkbenchSnapshot, key: string): WorkbenchSnap
     if (e.rev !== rev) continue;
     if (e.epistemic_mode !== snapshot.epistemic_mode) continue;
     if (rev < (nextRevs[cid] ?? 0)) continue;
+    if (hashMap) {
+      const stored = hashMap[cid];
+      if (
+        typeof stored === "string" &&
+        typeof item.inputs_sha256 === "string" &&
+        stored !== item.inputs_sha256
+      ) {
+        continue;
+      }
+    }
     if (
       typeof e.inputs_sha256 === "string" &&
       typeof item.inputs_sha256 === "string" &&
