@@ -1,13 +1,15 @@
-"""Envelope, tree, limits and URL checks for doquet/2 packets."""
+"""Envelope, tree, limits, props, functions, actions, choices and URL checks for doquet/2 packets."""
 
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 from doquet.catalog import CATALOG_PATH
 from doquet.packet_v2 import check_tree
 from doquet.shell import MAX_PACKET_ITEMS
+from doquet.v2.catalog import component_names, function_args, function_names, validate_props
 from doquet.v2.problems import Problem
 from doquet.v2.urls import is_safe_url
 
@@ -15,6 +17,14 @@ _CATALOG_ID: str = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))["id"]
 _VIEW_TYPES = frozenset({"stack", "list", "board"})
 _EPISTEMIC_MODES = frozenset({"blind", "triage"})
 _NESTING_PREFIX = "nesting too deep"
+_ALLOWED_ACTIONS = frozenset({"rule", "open", "copy"})
+_RESERVED_NODE_PROPS = ("surface", "ancestors", "actionsLocked")
+_RULING_KINDS = frozenset({"choice", "tags", "conflict", "ack", "approve", "preview"})
+_NOTE_VALUES = frozenset({"none", "optional", "required"})
+_FEEDBACK_KINDS = frozenset({"general", "algedonic"})
+_BATCH_KINDS = frozenset({"promote_relayed", "ack", "classify"})
+_COMPONENT_NAMES = component_names()
+_FUNCTION_NAMES = function_names()
 
 
 def validate(packet: object) -> list[Problem]:
@@ -193,7 +203,15 @@ def _check_item(item: object, index: int, errors: list[Problem]) -> None:
             )
         else:
             for key, value in facets.items():
-                if not _is_facet_value(value):
+                if _is_nonfinite_number(value):
+                    errors.append(
+                        Problem(
+                            "bad_props",
+                            f"{path}.facets.{key}",
+                            f'Facet "{key}" value must be a finite number',
+                        )
+                    )
+                elif not _is_facet_value(value):
                     errors.append(
                         Problem(
                             "unsupported_schema",
@@ -201,6 +219,10 @@ def _check_item(item: object, index: int, errors: list[Problem]) -> None:
                             f'Facet "{key}" value must be string, number or boolean',
                         )
                     )
+
+    item_id_for_ruling = item["item_id"] if isinstance(item.get("item_id"), str) and item.get("item_id") != "" else str(item.get("item_id"))
+    _check_ruling_shape(item.get("ruling"), f"{path}.ruling", item_id_for_ruling, errors)
+    _check_choice_collisions(item.get("ruling"), path, item_id_for_ruling, errors)
 
     data = item.get("data")
     if not _is_record(data):
@@ -225,7 +247,9 @@ def _check_item(item: object, index: int, errors: list[Problem]) -> None:
         )
         return
     errors.extend(_tree_problems(item, path))
-    _check_urls(card, path, errors)
+    _check_reserved_props(card, path, errors)
+    _check_actions_and_urls(card, path, errors)
+    _check_catalog(card, path, errors)
 
 
 def _tree_problems(item: dict[str, Any], item_path: str) -> list[Problem]:
@@ -253,13 +277,53 @@ def _tree_path(item_path: str, raw: str) -> str:
     return f"{item_path}.{rest[: end + 1]}"
 
 
-def _check_urls(card: list[Any], item_path: str, errors: list[Problem]) -> None:
+def _check_reserved_props(card: list[Any], item_path: str, errors: list[Problem]) -> None:
     for index, entry in enumerate(card):
         if not _is_record(entry):
             continue
-        if entry.get("component") != "OpenLink":
+        for name in _RESERVED_NODE_PROPS:
+            if name not in entry:
+                continue
+            errors.append(
+                Problem(
+                    "reserved_prop",
+                    f"{item_path}.card[{index}].{name}",
+                    f'Card node "{entry.get("id", index)}" carries reserved prop "{name}"',
+                )
+            )
+
+
+def _action_event_name(action: object) -> str | None:
+    if isinstance(action, str):
+        return action
+    if not _is_record(action):
+        return None
+    event = action.get("event")
+    if _is_record(event) and isinstance(event.get("name"), str):
+        return event["name"]
+    if isinstance(action.get("name"), str):
+        return action["name"]
+    return None
+
+
+def _check_actions_and_urls(card: list[Any], item_path: str, errors: list[Problem]) -> None:
+    for index, entry in enumerate(card):
+        if not _is_record(entry):
             continue
         path = f"{item_path}.card[{index}]"
+        if "action" in entry:
+            name = _action_event_name(entry.get("action"))
+            if name is None or name not in _ALLOWED_ACTIONS:
+                shown = name if name is not None else str(entry.get("action"))
+                errors.append(
+                    Problem(
+                        "unknown_action",
+                        f"{path}.action",
+                        f'Unknown action "{shown}" on component "{entry.get("id", index)}"',
+                    )
+                )
+        if entry.get("component") != "OpenLink":
+            continue
         node_id = str(entry.get("id", index))
         if "url" not in entry or entry.get("url") is None:
             errors.append(Problem("bad_url", f"{path}.url", f"OpenLink {node_id} has no url"))
@@ -283,8 +347,316 @@ def _check_urls(card: list[Any], item_path: str, errors: list[Problem]) -> None:
             )
 
 
+def _check_choice_collisions(
+    ruling: object, item_path: str, item_id: str, errors: list[Problem]
+) -> None:
+    if not _is_record(ruling) or ruling.get("kind") != "choice" or not isinstance(ruling.get("choices"), list):
+        return
+    keys: dict[str, int] = {}
+    swipes: dict[str, int] = {}
+    for index, choice in enumerate(ruling["choices"]):
+        if not _is_record(choice):
+            continue
+        key = choice.get("key")
+        if isinstance(key, str) and key != "":
+            if key in keys:
+                errors.append(
+                    Problem(
+                        "key_collision",
+                        f"{item_path}.ruling.choices[{index}].key",
+                        f'Item "{item_id}" choice key "{key}" is used more than once',
+                    )
+                )
+            else:
+                keys[key] = index
+        swipe = choice.get("swipe")
+        if swipe == "left" or swipe == "right":
+            if swipe in swipes:
+                errors.append(
+                    Problem(
+                        "swipe_collision",
+                        f"{item_path}.ruling.choices[{index}].swipe",
+                        f'Item "{item_id}" swipe direction "{swipe}" is used more than once',
+                    )
+                )
+            else:
+                swipes[swipe] = index
+
+
+def _ruling_error(path: str, item_id: str, field: str, detail: str) -> Problem:
+    return Problem("bad_ruling", path, f'Item "{item_id}" ruling {field} {detail}')
+
+
+def _is_string_array(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(entry, str) for entry in value)
+
+
+def _check_optional_string_array(
+    ruling: dict[str, Any], field: str, path: str, item_id: str, errors: list[Problem]
+) -> None:
+    if ruling.get(field) is None and field not in ruling:
+        return
+    if field not in ruling:
+        return
+    if ruling[field] is None:
+        # TypeScript treats undefined as absent; JSON null is present and refused.
+        errors.append(_ruling_error(f"{path}.{field}", item_id, field, "must be a string array"))
+        return
+    if not _is_string_array(ruling[field]):
+        errors.append(_ruling_error(f"{path}.{field}", item_id, field, "must be a string array"))
+
+
+def _check_optional_boolean(
+    ruling: dict[str, Any], field: str, path: str, item_id: str, errors: list[Problem]
+) -> None:
+    if field not in ruling:
+        return
+    if ruling[field] is None:
+        errors.append(_ruling_error(f"{path}.{field}", item_id, field, "must be a boolean"))
+        return
+    if not isinstance(ruling[field], bool):
+        errors.append(_ruling_error(f"{path}.{field}", item_id, field, "must be a boolean"))
+
+
+def _check_ruling_shape(ruling: object, path: str, item_id: str, errors: list[Problem]) -> None:
+    if not _is_record(ruling) or not isinstance(ruling.get("kind"), str) or ruling.get("kind") not in _RULING_KINDS:
+        kind = str(ruling.get("kind")) if _is_record(ruling) else type(ruling).__name__
+        errors.append(_ruling_error(path, item_id, "kind", f'"{kind}" is not a v2 ruling kind'))
+        return
+    if "note" in ruling and ruling["note"] is not None:
+        note = ruling["note"]
+        if not isinstance(note, str) or note not in _NOTE_VALUES:
+            errors.append(
+                _ruling_error(f"{path}.note", item_id, "note", f'"{note}" is not none, optional or required')
+            )
+    elif "note" in ruling and ruling["note"] is None:
+        errors.append(
+            _ruling_error(f"{path}.note", item_id, "note", '"None" is not none, optional or required')
+        )
+
+    kind = ruling["kind"]
+    if kind == "choice":
+        choices = ruling.get("choices")
+        if not isinstance(choices, list) or len(choices) == 0:
+            errors.append(_ruling_error(f"{path}.choices", item_id, "choices", "must be a non-empty array"))
+            return
+        values: dict[str, int] = {}
+        for index, choice in enumerate(choices):
+            choice_path = f"{path}.choices[{index}]"
+            if (
+                not _is_record(choice)
+                or not isinstance(choice.get("value"), str)
+                or not isinstance(choice.get("label"), str)
+            ):
+                errors.append(
+                    _ruling_error(
+                        choice_path,
+                        item_id,
+                        "choices",
+                        f"choice at {choice_path} must have string value and label",
+                    )
+                )
+                continue
+            if "key" in choice and choice["key"] is not None:
+                if not isinstance(choice["key"], str) or choice["key"] == "":
+                    errors.append(_ruling_error(f"{choice_path}.key", item_id, "key", "must be a non-empty string"))
+            if "swipe" in choice and choice["swipe"] is not None:
+                if choice["swipe"] != "left" and choice["swipe"] != "right":
+                    errors.append(
+                        _ruling_error(f"{choice_path}.swipe", item_id, "swipe", 'must be "left" or "right"')
+                    )
+            previous = values.get(choice["value"])
+            if previous is not None:
+                errors.append(
+                    _ruling_error(
+                        f"{choice_path}.value",
+                        item_id,
+                        "value",
+                        f'"{choice["value"]}" is used more than once',
+                    )
+                )
+            else:
+                values[choice["value"]] = index
+        return
+    if kind == "tags":
+        if not _is_string_array(ruling.get("tags")) or len(ruling.get("tags") or []) == 0:
+            errors.append(_ruling_error(f"{path}.tags", item_id, "tags", "must be a non-empty string array"))
+        if not _is_string_array(ruling.get("severities")) or len(ruling.get("severities") or []) == 0:
+            errors.append(
+                _ruling_error(f"{path}.severities", item_id, "severities", "must be a non-empty string array")
+            )
+        return
+    if kind == "conflict":
+        _check_optional_string_array(ruling, "tags", path, item_id, errors)
+        _check_optional_string_array(ruling, "severities", path, item_id, errors)
+        return
+    if kind == "ack":
+        _check_optional_string_array(ruling, "actions", path, item_id, errors)
+        if "feedback_kind" in ruling and ruling["feedback_kind"] is not None:
+            feedback = ruling["feedback_kind"]
+            if not isinstance(feedback, str) or feedback not in _FEEDBACK_KINDS:
+                errors.append(
+                    _ruling_error(
+                        f"{path}.feedback_kind",
+                        item_id,
+                        "feedback_kind",
+                        f'"{feedback}" is not general or algedonic',
+                    )
+                )
+        elif "feedback_kind" in ruling:
+            errors.append(
+                _ruling_error(
+                    f"{path}.feedback_kind",
+                    item_id,
+                    "feedback_kind",
+                    f'"{ruling["feedback_kind"]}" is not general or algedonic',
+                )
+            )
+        if "batch_kind" in ruling and ruling["batch_kind"] is not None:
+            batch = ruling["batch_kind"]
+            if not isinstance(batch, str) or batch not in _BATCH_KINDS:
+                errors.append(
+                    _ruling_error(
+                        f"{path}.batch_kind",
+                        item_id,
+                        "batch_kind",
+                        f'"{batch}" is not promote_relayed, ack or classify',
+                    )
+                )
+        elif "batch_kind" in ruling:
+            errors.append(
+                _ruling_error(
+                    f"{path}.batch_kind",
+                    item_id,
+                    "batch_kind",
+                    f'"{ruling["batch_kind"]}" is not promote_relayed, ack or classify',
+                )
+            )
+        _check_optional_boolean(ruling, "needs_quote", path, item_id, errors)
+        _check_optional_boolean(ruling, "flow_lock", path, item_id, errors)
+        _check_optional_boolean(ruling, "require_note", path, item_id, errors)
+        return
+    if kind == "approve":
+        _check_optional_string_array(ruling, "actions", path, item_id, errors)
+        if "candidates" in ruling and ruling["candidates"] is not None:
+            candidates = ruling["candidates"]
+            if not isinstance(candidates, list):
+                errors.append(
+                    _ruling_error(
+                        f"{path}.candidates",
+                        item_id,
+                        "candidates",
+                        "must be an array of objects with string figure_id",
+                    )
+                )
+            else:
+                for index, candidate in enumerate(candidates):
+                    if not _is_record(candidate) or not isinstance(candidate.get("figure_id"), str):
+                        errors.append(
+                            _ruling_error(
+                                f"{path}.candidates[{index}]",
+                                item_id,
+                                "figure_id",
+                                f"candidate at {path}.candidates[{index}] must have string figure_id",
+                            )
+                        )
+        elif "candidates" in ruling:
+            errors.append(
+                _ruling_error(
+                    f"{path}.candidates",
+                    item_id,
+                    "candidates",
+                    "must be an array of objects with string figure_id",
+                )
+            )
+        _check_optional_boolean(ruling, "allow_dismiss", path, item_id, errors)
+        return
+    if kind == "preview":
+        if "command" in ruling and ruling["command"] is not None and not isinstance(ruling["command"], str):
+            errors.append(_ruling_error(f"{path}.command", item_id, "command", "must be a string"))
+        elif "command" in ruling and ruling["command"] is None:
+            errors.append(_ruling_error(f"{path}.command", item_id, "command", "must be a string"))
+
+
+def _is_call(value: object) -> bool:
+    return _is_record(value) and isinstance(value.get("@call"), str)
+
+
+def _is_binding_or_call_value(value: object) -> bool:
+    return _is_record(value) and ("@path" in value or "@call" in value)
+
+
+def _check_call_shape(name: str, args: object, path: str, errors: list[Problem]) -> None:
+    raw_args = args if _is_record(args) else {}
+    if name == "and" or name == "or":
+        values = raw_args.get("values")
+        if not _is_binding_or_call_value(values) and (not isinstance(values, list) or len(values) < 2):
+            errors.append(Problem("bad_props", path, f"{name} requires values: array of at least 2"))
+        return
+    if name == "not":
+        if "value" not in raw_args:
+            errors.append(Problem("bad_props", path, "not requires value"))
+        return
+    specs = function_args(name)
+    for arg, spec in specs.items():
+        if spec.get("required") is True and arg not in raw_args:
+            errors.append(Problem("bad_props", path, f'{name} requires arg "{arg}"'))
+
+
+def _walk_unknown_functions(value: object, path: str, errors: list[Problem]) -> None:
+    if _is_call(value):
+        name = value["@call"]
+        if name not in _FUNCTION_NAMES:
+            errors.append(Problem("unknown_function", path, f'Unknown function "{name}"'))
+        else:
+            _check_call_shape(name, value.get("args"), path, errors)
+        if "args" in value and value.get("args") is not None:
+            _walk_unknown_functions(value.get("args"), f"{path}.args", errors)
+        return
+    if isinstance(value, list):
+        for index, nested in enumerate(value):
+            _walk_unknown_functions(nested, f"{path}[{index}]", errors)
+        return
+    if _is_record(value):
+        for key, nested in value.items():
+            _walk_unknown_functions(nested, f"{path}.{key}", errors)
+
+
+def _check_catalog(card: list[Any], item_path: str, errors: list[Problem]) -> None:
+    for index, entry in enumerate(card):
+        if not _is_record(entry) or not isinstance(entry.get("id"), str) or not isinstance(entry.get("component"), str):
+            continue
+        path = f"{item_path}.card[{index}]"
+        if entry["component"] not in _COMPONENT_NAMES:
+            errors.append(
+                Problem(
+                    "unknown_component",
+                    f"{path}.component",
+                    f'Unknown component "{entry["component"]}"',
+                )
+            )
+        else:
+            for prop_error in validate_props(entry):
+                suffix = prop_error.path
+                errors.append(
+                    Problem(
+                        prop_error.code,
+                        path if suffix == "" else f"{path}.{suffix}",
+                        prop_error.message,
+                    )
+                )
+        for key, value in entry.items():
+            if key == "id" or key == "component":
+                continue
+            _walk_unknown_functions(value, f"{path}.{key}", errors)
+
+
 def _is_binding_or_call(value: object) -> bool:
     return _is_record(value) and ("@path" in value or "@call" in value)
+
+
+def _is_nonfinite_number(value: object) -> bool:
+    return isinstance(value, float) and not math.isfinite(value)
 
 
 def _is_facet_value(value: object) -> bool:
@@ -295,7 +667,7 @@ def _is_facet_value(value: object) -> bool:
     if isinstance(value, int):
         return True
     if isinstance(value, float):
-        return True
+        return math.isfinite(value)
     return False
 
 

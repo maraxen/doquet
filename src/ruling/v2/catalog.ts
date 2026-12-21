@@ -15,12 +15,15 @@ export type PropKind =
   | "dynamicString"
   | "dynamicBoolean"
   | "dynamicValue"
+  | "dynamicBooleanList"
   | "componentId"
   | "childList"
   | "action"
   | "stringList";
 
 type PropSpec = { kind: PropKind; required?: boolean };
+
+export type FunctionArgSpec = { kind: PropKind; required?: boolean };
 
 const RESERVED_KEYS = new Set(["id", "component", "action"]);
 
@@ -140,6 +143,13 @@ function isStringList(value: unknown): boolean {
   return Array.isArray(value) && value.every((entry) => typeof entry === "string");
 }
 
+function isDynamicBooleanList(value: unknown): boolean {
+  if (!Array.isArray(value)) return false;
+  return value.every(
+    (entry) => typeof entry === "boolean" || isWellFormedBinding(entry) || isWellFormedCall(entry),
+  );
+}
+
 function isAction(value: unknown): boolean {
   if (typeof value === "string") return true;
   if (!isRecord(value)) return false;
@@ -190,6 +200,14 @@ function checkKind(
     return badProps(
       prop,
       `Component "${componentId}" prop "${prop}" must be a boolean, binding or call`,
+    );
+  }
+
+  if (kind === "dynamicBooleanList") {
+    if (isDynamicBooleanList(value)) return undefined;
+    return badProps(
+      prop,
+      `Component "${componentId}" prop "${prop}" must be a boolean list, binding or call list`,
     );
   }
 

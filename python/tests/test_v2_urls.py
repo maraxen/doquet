@@ -124,7 +124,7 @@ def test_python_equals_ts_on_realistic_corpus_subset() -> None:
         ts = by_url[url]
         assert is_safe_url(url) is ts, f"realistic URL disagreed: {url!r} py={is_safe_url(url)} ts={ts}"
         checked += 1
-    # Review Focus strings that the probe generator does not emit stay covered
+    # Review Focus strings that scripts/gen-url-corpus.ts does not emit stay covered
     # by the dedicated tests above; every realistic URL that is in the corpus
     # must match TypeScript exactly.
     assert checked > 0
@@ -150,5 +150,5 @@ def test_python_equals_ts_on_realistic_corpus_subset() -> None:
     ]
     absent = [url for url in present_required if url not in by_url]
     assert absent == [], f"realistic corpus URLs missing: {absent}"
-    # Review Focus "HTTPS://X" is not emitted by the probe generator; the
+    # Review Focus "HTTPS://X" is not emitted by scripts/gen-url-corpus.ts; the
     # dedicated test above records the TypeScript verdict.

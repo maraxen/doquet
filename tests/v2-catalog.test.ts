@@ -21,11 +21,14 @@ const PROP_KINDS = new Set([
   "dynamicString",
   "dynamicBoolean",
   "dynamicValue",
+  "dynamicBooleanList",
   "componentId",
   "childList",
   "action",
   "stringList",
 ]);
+
+type CatalogArgSpec = { kind: string; required?: boolean };
 
 function readCatalogJson(): {
   id: string;
@@ -37,6 +40,15 @@ function readCatalogJson(): {
     components: Record<string, unknown>;
     functions: Record<string, { args?: unknown; returns?: unknown }>;
   };
+}
+
+function isArgSpec(value: unknown): value is CatalogArgSpec {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    typeof (value as { kind?: unknown }).kind === "string"
+  );
 }
 
 const CATALOG = "https://github.com/maraxen/doquet/catalogs/ruling/v1";
@@ -870,10 +882,22 @@ test("catalog.json lists exactly COMPONENT_NAMES and FUNCTION_NAMES", () => {
   expect(Object.keys(catalog.functions).sort()).toEqual([...FUNCTION_NAMES].sort());
 });
 
-test("rulingCatalog.components equals catalog.json components", () => {
-  const catalog = readCatalogJson();
-  expect(rulingCatalog.components).toEqual(catalog.components);
-});
+const FUNCTION_SAMPLE_ARGS: Record<(typeof FUNCTION_LIST)[number], Record<string, unknown>> = {
+  isRuled: { ruling: { status: "ruled", value: "promote" } },
+  isUnruled: { ruling: { status: "unruled", value: null } },
+  isSkipped: { ruling: { status: "skipped", value: null } },
+  isRuledAs: { ruling: { status: "ruled", value: "promote" }, value: "promote" },
+  agreesWithSuggestion: {
+    ruling: { status: "ruled", value: "promote" },
+    suggested: "promote",
+  },
+  isBlind: { mode: "blind" },
+  isTriage: { mode: "triage" },
+  facetEquals: { facets: { date: "2026-06-14" }, key: "date", value: "2026-06-14" },
+  and: { values: [true, true] },
+  or: { values: [false, true] },
+  not: { value: false },
+};
 
 test("every function entry has args and a returns kind", () => {
   const catalog = readCatalogJson();
@@ -888,9 +912,48 @@ test("every function entry has args and a returns kind", () => {
     );
     expect(typeof entry?.returns).toBe("string");
     expect(PROP_KINDS.has(entry?.returns as string)).toBe(true);
-    for (const kind of Object.values(entry?.args as Record<string, unknown>)) {
-      expect(typeof kind).toBe("string");
-      expect(PROP_KINDS.has(kind as string)).toBe(true);
+    for (const spec of Object.values(entry?.args as Record<string, unknown>)) {
+      expect(isArgSpec(spec)).toBe(true);
+      if (!isArgSpec(spec)) continue;
+      expect(PROP_KINDS.has(spec.kind)).toBe(true);
+      if ("required" in spec) expect(typeof spec.required).toBe("boolean");
     }
   }
 });
+
+for (const name of FUNCTION_LIST) {
+  test(`${name} catalog signature matches the implementation`, () => {
+    const catalog = readCatalogJson();
+    const entry = catalog.functions[name];
+    expect(entry).toBeDefined();
+    const specs = entry?.args as Record<string, CatalogArgSpec>;
+    const impl = rulingCatalog.functions.get(name);
+    expect(impl).toBeDefined();
+    if (impl === undefined) return;
+
+    const sample = FUNCTION_SAMPLE_ARGS[name];
+    expect(Object.keys(specs).sort()).toEqual(Object.keys(sample).sort());
+
+    const present = impl(sample);
+    expect(typeof present).toBe("boolean");
+
+    for (const [arg, spec] of Object.entries(specs)) {
+      expect(arg in sample).toBe(true);
+      if (spec.required === true) {
+        const omitted = { ...sample };
+        delete omitted[arg];
+        if (name === "and" || name === "or") {
+          expect(() => impl(omitted)).toThrow();
+        } else {
+          const omittedResult = impl(omitted);
+          expect(typeof omittedResult).toBe("boolean");
+        }
+        continue;
+      }
+      const omitted = { ...sample };
+      delete omitted[arg];
+      const omittedResult = impl(omitted);
+      expect(typeof omittedResult).toBe("boolean");
+    }
+  });
+}

@@ -46,7 +46,7 @@ def is_safe_url(url: str) -> bool:
         or cleaned.startswith("\\/")
     ):
         return False
-    parsed = _parse_url(cleaned, SAFE_URL_BASE)
+    parsed = _parse_url(cleaned)
     if parsed is None:
         return False
     protocol, origin = parsed
@@ -58,11 +58,11 @@ def is_safe_url(url: str) -> bool:
     return origin == SAFE_URL_ORIGIN
 
 
-def _parse_url(cleaned: str, base: str) -> tuple[str, str] | None:
+def _parse_url(cleaned: str) -> tuple[str, str] | None:
     """Return ``(protocol, origin)`` or ``None`` when the URL would be refused."""
     match = _SCHEME.match(cleaned)
     if match is None:
-        return _parse_relative(cleaned, base)
+        return _parse_relative()
     scheme = match.group(1).lower()
     rest = match.group(2)
     if scheme in ("http", "https") and rest.startswith("//"):
@@ -70,13 +70,10 @@ def _parse_url(cleaned: str, base: str) -> tuple[str, str] | None:
     # Non-http schemes, and http(s) without ``://``, cannot pass is_safe_url.
     # Relative http(s) forms resolve against the dummy https base in TypeScript;
     # the hasScheme check still rejects them, so a dummy origin is enough.
-    if scheme in ("http", "https", "ws", "wss", "ftp", "file"):
-        return (f"{scheme}:", "null")
     return (f"{scheme}:", "null")
 
 
-def _parse_relative(cleaned: str, base: str) -> tuple[str, str] | None:
-    del cleaned, base
+def _parse_relative() -> tuple[str, str]:
     # Non-scheme strings resolve against the dummy https base.
     return ("https:", SAFE_URL_ORIGIN)
 

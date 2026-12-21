@@ -18,7 +18,7 @@ ALLOWED_EXTRA_CODES: dict[str, frozenset[str]] = {
     "props-reserved-prop.json": frozenset({"bad_props"}),
 }
 
-_PREFIXES = ("env-", "tree-", "limits-", "url-")
+_PREFIXES = ("env-", "tree-", "limits-", "url-", "props-", "fn-", "choice-")
 
 
 def _fixture_files() -> list[Path]:

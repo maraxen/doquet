@@ -114,50 +114,56 @@
   },
   "functions": {
     "and": {
-      "args": { "values": "dynamicValue" },
+      "args": { "values": { "kind": "dynamicBooleanList", "required": true } },
       "returns": "boolean"
     },
     "or": {
-      "args": { "values": "dynamicValue" },
+      "args": { "values": { "kind": "dynamicBooleanList", "required": true } },
       "returns": "boolean"
     },
     "not": {
-      "args": { "value": "dynamicBoolean" },
+      "args": { "value": { "kind": "dynamicBoolean", "required": true } },
       "returns": "boolean"
     },
     "isRuled": {
-      "args": { "ruling": "dynamicValue" },
+      "args": { "ruling": { "kind": "dynamicValue" } },
       "returns": "boolean"
     },
     "isUnruled": {
-      "args": { "ruling": "dynamicValue" },
+      "args": { "ruling": { "kind": "dynamicValue" } },
       "returns": "boolean"
     },
     "isSkipped": {
-      "args": { "ruling": "dynamicValue" },
+      "args": { "ruling": { "kind": "dynamicValue" } },
       "returns": "boolean"
     },
     "isRuledAs": {
-      "args": { "ruling": "dynamicValue", "value": "dynamicValue" },
+      "args": {
+        "ruling": { "kind": "dynamicValue" },
+        "value": { "kind": "dynamicValue", "required": true }
+      },
       "returns": "boolean"
     },
     "agreesWithSuggestion": {
-      "args": { "ruling": "dynamicValue", "suggested": "dynamicValue" },
+      "args": {
+        "ruling": { "kind": "dynamicValue" },
+        "suggested": { "kind": "dynamicValue" }
+      },
       "returns": "boolean"
     },
     "isBlind": {
-      "args": { "mode": "dynamicString" },
+      "args": { "mode": { "kind": "dynamicString" } },
       "returns": "boolean"
     },
     "isTriage": {
-      "args": { "mode": "dynamicString" },
+      "args": { "mode": { "kind": "dynamicString" } },
       "returns": "boolean"
     },
     "facetEquals": {
       "args": {
-        "facets": "dynamicValue",
-        "key": "dynamicString",
-        "value": "dynamicValue"
+        "facets": { "kind": "dynamicValue" },
+        "key": { "kind": "dynamicString", "required": true },
+        "value": { "kind": "dynamicValue", "required": true }
       },
       "returns": "boolean"
     }
