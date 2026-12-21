@@ -130,16 +130,29 @@ def test_optional_none_is_omitted() -> None:
     assert "label" not in with_views["views"][0]
 
 
+def test_item_without_data_validates() -> None:
+    built_item = item(
+        item_id="a",
+        inputs_sha256=SHA,
+        ruling={"kind": "ack"},
+        card=card(Text(text="Hello")),
+    )
+    built = packet(mode="triage", items=[built_item])
+    assert validate(built) == []
+    assert built["items"][0]["data"] == {}
+
+
 def test_packet_error_uses_shell_format() -> None:
     with pytest.raises(PacketError, match=r"unsupported_schema: .+ \(1 problem\)"):
         packet(
             mode="triage",
             items=[
                 item(
-                    item_id="item-1",
+                    item_id="",
                     inputs_sha256=SHA,
                     ruling={"kind": "ack"},
                     card=card(Text(text="Hello")),
+                    data={},
                 )
             ],
         )

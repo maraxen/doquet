@@ -92,15 +92,18 @@ def item(
     data: dict[str, Any] | None = None,
     facets: dict[str, str | int | float | bool] | None = None,
 ) -> dict[str, Any]:
-    """Return one packet item. Optional ``None`` fields are omitted."""
+    """Return one packet item. Optional ``None`` fields are omitted.
+
+    ``data`` is the exception: the packet contract requires it to be an object,
+    so ``data=None`` emits ``"data": {}`` rather than omitting the key.
+    """
     out: dict[str, Any] = {
         "item_id": item_id,
         "inputs_sha256": inputs_sha256,
         "ruling": ruling,
         "card": card,
+        "data": {} if data is None else data,
     }
-    if data is not None:
-        out["data"] = data
     if facets is not None:
         out["facets"] = facets
     return out
