@@ -232,13 +232,16 @@ test("TabBar still exposes the search button; the v2 host leaves the sheet close
   const src = readFileSync(root + "/src/ui/components/TabBar.svelte", "utf8");
   expect(src).toContain('aria-label={searchLabel}');
   expect(src).toContain("Search and filters");
+  // The frame gives the tabs a search button only when the page passes its tools, and the v2 host does.
+  const frame = readFileSync(root + "/src/ui/components/FeedHost.svelte", "utf8");
+  expect(frame).not.toContain("onSearch={() => {}}");
+  expect(frame).toMatch(/onSearch=\{tools \? toggleTools : undefined\}/);
   const host = readFileSync(root + "/src/ruling/v2/views/ViewHost.svelte", "utf8");
-  expect(host).not.toContain("onSearch={() => {}}");
-  expect(host).toMatch(/onSearch=/);
+  expect(host).toMatch(/\{#snippet tools\(\)\}\s*<FilterPanel/);
 });
 
 test("the sheet is a labelled modal dialog with a close button, and it closes on Escape", () => {
-  const src = readFileSync(root + "/src/ruling/v2/views/ViewHost.svelte", "utf8");
+  const src = readFileSync(root + "/src/ui/components/FeedHost.svelte", "utf8");
   expect(src).toContain('role="dialog"');
   expect(src).toContain('aria-modal="true"');
   expect(src).toContain('aria-label="Search and filters"');

@@ -115,6 +115,8 @@ const CLIENT_SVELTE_FILES = [
   "src/ruling/components/WaiversPreview.svelte",
   "src/ui/components/TabBar.svelte",
   "src/ui/components/FeedCard.svelte",
+  "src/ui/components/StackCard.svelte",
+  "src/ui/components/FeedHost.svelte",
   "src/ruling/v2/views/StackView.svelte",
   "src/ruling/v2/views/ListView.svelte",
   "src/ruling/v2/views/BoardView.svelte",

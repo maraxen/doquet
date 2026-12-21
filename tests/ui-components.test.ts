@@ -1,0 +1,120 @@
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { plugin } from "bun";
+import { compile } from "svelte/compiler";
+import { createRawSnippet } from "svelte";
+import { render } from "svelte/server";
+import { SWIPE_PX, keysBlockedByTarget, swipeDirection } from "../src/ui/layout";
+
+plugin({
+  name: "svelte-server-compile",
+  setup(build) {
+    build.onLoad({ filter: /\.svelte$/ }, ({ path }) => {
+      const source = readFileSync(path, "utf8");
+      const { js } = compile(source, { filename: path, generate: "server" });
+      return { contents: js.code, loader: "js" };
+    });
+  },
+});
+
+const root = join(import.meta.dir, "..");
+const snip = (text: string) => createRawSnippet(() => ({ render: () => `<span>${text}</span>` }));
+
+async function renderHost(props: Record<string, unknown>): Promise<string> {
+  const { default: FeedHost } = await import("../src/ui/components/FeedHost.svelte");
+  return render(FeedHost as never, {
+    props: {
+      tabs: [
+        { key: "now", label: "Now" },
+        { key: "done", label: "Done" },
+      ],
+      activeTab: "now",
+      onTab: () => {},
+      narrow: true,
+      children: snip("CONTENT"),
+      ...props,
+    },
+  }).body;
+}
+
+for (const narrow of [true, false]) {
+  const name = narrow ? "narrow" : "wide";
+
+  test(`${name}: tabs without counts show no count, and no tools means no search button`, async () => {
+    const html = await renderHost({ narrow });
+    expect(html).toContain("CONTENT");
+    expect(html).toContain('<span class="rl-tab-label">Now</span>');
+    expect(html).not.toContain("rl-tab-count");
+    expect(html).not.toContain("rl-search-btn");
+    expect(html).toContain('aria-label="Sections"');
+    expect(html).toContain(narrow ? 'class="rl-toolbar"' : 'class="rl-host-tabs"');
+  });
+
+  test(`${name}: tools give a search button, and the tools stay out of the page until opened`, async () => {
+    const closed = await renderHost({ narrow, tools: snip("TOOLS") });
+    expect(closed).toContain('aria-label="Search and filters"');
+    expect(closed).not.toContain("TOOLS");
+    expect(closed).not.toContain('role="dialog"');
+    const open = await renderHost({ narrow, tools: snip("TOOLS"), toolsOpen: true });
+    expect(open).toContain("TOOLS");
+    expect(open).toContain('role="dialog"');
+    expect(open).toContain(narrow ? 'class="rl-sheet"' : 'class="rl-host-panel"');
+  });
+}
+
+test("a tab given a count shows it, and the frame takes extra classes", async () => {
+  const html = await renderHost({ tabs: [{ key: "now", label: "Now", count: 3 }], class: "my-page" });
+  expect(html).toMatch(/<span class="rl-tab-count">3<\/span>/);
+  expect(html).toMatch(/class="my-page rl-host rl-root rl-narrow"/);
+});
+
+test("the stack card wraps its content and marks itself", async () => {
+  const { default: StackCard } = await import("../src/ui/components/StackCard.svelte");
+  const html = render(StackCard as never, { props: { class: "extra", children: snip("CARD") } }).body;
+  expect(html).toContain('class="rl-stack-card extra"');
+  expect(html).toContain("data-stack-card");
+  expect(html).toContain("CARD");
+});
+
+test("a swipe needs SWIPE_PX of sideways travel", () => {
+  expect(SWIPE_PX).toBe(48);
+  expect(swipeDirection(48)).toBe("right");
+  expect(swipeDirection(-48)).toBe("left");
+  expect(swipeDirection(47)).toBeNull();
+  expect(swipeDirection(-47)).toBeNull();
+});
+
+test("keys and swipes do nothing in a text field", () => {
+  expect(keysBlockedByTarget(null)).toBe(false);
+  expect(keysBlockedByTarget({ tagName: "TEXTAREA" } as unknown as EventTarget)).toBe(true);
+  expect(keysBlockedByTarget({ tagName: "DIV", closest: () => null } as unknown as EventTarget)).toBe(false);
+  expect(keysBlockedByTarget({ tagName: "SPAN", closest: () => ({}) } as unknown as EventTarget)).toBe(true);
+});
+
+test("the ui module imports nothing from ruling", () => {
+  for (const f of [
+    "index.ts",
+    "layout.ts",
+    "types.ts",
+    "components/FeedHost.svelte",
+    "components/FeedCard.svelte",
+    "components/StackCard.svelte",
+    "components/TabBar.svelte",
+  ]) {
+    const src = readFileSync(join(root, "src/ui", f), "utf8");
+    expect(src).not.toMatch(/from\s+["'][^"']*ruling/);
+  }
+});
+
+test("ui.css holds the frame, tabs, sheet and cards; ruling.css holds none of them", () => {
+  const ui = readFileSync(join(root, "src/styles/ui.css"), "utf8");
+  const ruling = readFileSync(join(root, "src/styles/ruling.css"), "utf8");
+  for (const sel of [".rl-host", ".rl-host-main", ".rl-toolbar", ".rl-sheet", ".rl-card", ".rl-card-btn", ".rl-tab", ".rl-stack-card"]) {
+    expect(ui).toContain(`\n${sel} {`);
+    expect(ruling).not.toContain(`\n${sel} {`);
+  }
+  expect(ui).not.toContain("rl-choice");
+  expect(ui).not.toContain("rl-progress");
+  expect(ui).not.toContain(".rl-rail");
+});

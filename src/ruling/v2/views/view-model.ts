@@ -1,4 +1,5 @@
 import { groupQueue, nextOpenId } from "../../queue-groups";
+export { keysBlockedByTarget } from "../../../ui/layout";
 import type { AnswerStatus } from "../../types";
 import type { FacetValue, ItemV2, PacketV2, RulingState, ViewSpec } from "../types";
 
@@ -229,21 +230,6 @@ export function swipeMap(item: ItemV2): { left?: string; right?: string } {
 }
 
 /** Whether a key event should be ignored because focus is in a text field. */
-export function keysBlockedByTarget(target: EventTarget | null): boolean {
-  if (target === null || typeof target !== "object") return false;
-  const node = target as {
-    tagName?: string;
-    isContentEditable?: boolean;
-    closest?: (selector: string) => unknown;
-  };
-  const tag = node.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
-  if (node.isContentEditable === true) return true;
-  if (typeof node.closest === "function") {
-    return node.closest("input, textarea, select, [contenteditable='true'], [contenteditable='']") !== null;
-  }
-  return false;
-}
 
 /** After ruling or skipping `fromId`, the next unruled item; null keeps the current item. */
 export function nextUnruledAfter(

@@ -1,45 +1,41 @@
-/* The card and feed layout (doquet/ui: FeedLayout, FeedCard, TabBar).
- * Phone: a feed under floating bottom tabs. Desktop: a rail, a feed and the open item.
- * Every colour, radius, size and duration is a token from tokens.css. */
+/* The card layout (doquet/ui: FeedHost, FeedCard, StackCard, TabBar).
+ * Phone: the content under floating bottom tabs, with search as a bottom sheet. Wider: the tabs
+ * under the content, with search as a panel. Every colour, radius, size and duration is a token. */
 
-.rl-root {
-  min-width: 0;
+/* The frame */
+
+.rl-host {
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--fg);
   font-family: var(--body);
 }
 
-.rl-wide {
-  display: grid;
-  grid-template-columns: 220px 380px minmax(0, 1fr);
-  gap: var(--space-5);
-  align-items: start;
-}
-
-.rl-narrow {
+.rl-host-wide {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
 }
 
-.rl-feed {
+.rl-host-main {
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
+  padding: var(--space-5);
+  padding-bottom: calc(var(--space-7) + 56px);
 }
 
-.rl-narrow .rl-feed,
-.rl-narrow .rl-open {
-  /* Room for the floating toolbar, so it never covers the last card. */
-  padding-bottom: calc(var(--space-7) * 4 + env(safe-area-inset-bottom));
+.rl-host-tabs {
+  padding: var(--space-4) var(--space-5);
 }
 
-/* Headline and progress */
-
-.rl-head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+.rl-host-panel {
+  margin: 0 var(--space-5) var(--space-5);
+  padding: var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-m);
 }
+
+/* The page heading, in the display face */
 
 .rl-headline {
   margin: 0;
@@ -51,50 +47,29 @@
   color: var(--fg);
 }
 
-/* The rail (desktop) */
+/* One card at a time */
 
-.rl-rail {
-  position: sticky;
-  top: var(--space-5);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  background: var(--glass);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
+.rl-stack-card {
+  background: var(--surface);
   border: 1px solid var(--rule);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-float);
+  border-radius: var(--radius-l);
+  padding: var(--space-5);
+  box-shadow: var(--shadow-card);
+  touch-action: pan-y;
 }
 
-.rl-rail-title {
-  margin: 0;
-  font-size: var(--text-l);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.rl-rail-tools .wb-filters-body {
-  flex-direction: column;
-  align-items: stretch;
-  padding: 0;
-}
-
-.rl-rail-tools .wb-input.search {
-  flex: none;
+.rl-root {
   min-width: 0;
+  font-family: var(--body);
 }
 
-.rl-rail-chrome,
-.rl-sheet-chrome {
+.rl-narrow {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
+  gap: var(--space-4);
 }
 
-/* Tabs, shared by the rail and the toolbar */
+/* Tabs: "rail" stacks them on a wider screen, "toolbar" floats them on a phone */
 
 .rl-tabbar {
   display: flex;
@@ -243,7 +218,6 @@
 .rl-search-btn:focus-visible,
 .rl-tab:focus-visible,
 .rl-card-btn:focus-visible,
-.rl-back:focus-visible,
 .rl-sheet-close:focus-visible {
   outline: var(--space-0) solid var(--accent);
   outline-offset: calc(var(--space-0) * -1);
@@ -313,8 +287,7 @@
   gap: var(--space-4);
 }
 
-.rl-sheet-close,
-.rl-back {
+.rl-sheet-close {
   min-width: 44px;
   min-height: 44px;
   display: inline-flex;
@@ -421,32 +394,3 @@
   font-size: var(--text-m);
 }
 
-/* The open item */
-
-.rl-open {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.rl-open-top {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.rl-open-pos {
-  font-size: var(--text-s);
-  color: var(--muted);
-}
-
-.rl-detail {
-  min-width: 0;
-  background: var(--surface);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-xl);
-}
-
-.rl-wide .rl-detail {
-  border-radius: var(--radius-2xl) var(--radius-2xl) var(--radius-2xl) var(--radius-s);
-}

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { noteRequirementOf } from "../answer";
+  import StackCard from "../../../ui/components/StackCard.svelte";
   import A2uiCard from "../components/A2uiCard.svelte";
   import type { ItemSurface } from "../surface";
   import type { ItemV2, RulingState } from "../types";
@@ -38,10 +39,7 @@
   const surface = $derived(current ? surfaces.get(current.item_id) : undefined);
   const noteReq = $derived(current ? noteRequirementOf(current.ruling) : "none");
 
-  let pointerStartX = $state<number | null>(null);
   let cardEl = $state<HTMLElement | null>(null);
-
-  const SWIPE_PX = 48;
 
   function draftNote(): string | undefined {
     const trimmed = surface?.draft.note.trim() ?? "";
@@ -133,28 +131,6 @@
     ruleCurrent(value);
   }
 
-  function onPointerDown(ev: PointerEvent): void {
-    if (keysBlockedByTarget(ev.target)) {
-      pointerStartX = null;
-      return;
-    }
-    pointerStartX = ev.clientX;
-  }
-
-  function onPointerCancel(): void {
-    pointerStartX = null;
-  }
-
-  function onPointerUp(ev: PointerEvent): void {
-    if (pointerStartX === null) return;
-    const startX = pointerStartX;
-    pointerStartX = null;
-    if (!current) return;
-    if (keysBlockedByTarget(ev.target)) return;
-    const dx = ev.clientX - startX;
-    if (dx >= SWIPE_PX) handleSwipe("right");
-    else if (dx <= -SWIPE_PX) handleSwipe("left");
-  }
 
   $effect(() => {
     window.addEventListener("keydown", onKeydown);
@@ -176,16 +152,9 @@
     {/if}
   </div>
   {#if current && surface}
-    <div
-      class="v2-stack-card"
-      data-stack-card
-      bind:this={cardEl}
-      onpointerdown={onPointerDown}
-      onpointerup={onPointerUp}
-      onpointercancel={onPointerCancel}
-    >
+    <StackCard class="v2-stack-card" bind:element={cardEl} onSwipe={handleSwipe}>
       <A2uiCard {surface} {actionsLocked} />
-    </div>
+    </StackCard>
   {:else}
     <div class="rl-empty">
       <p>All ruled</p>
@@ -210,12 +179,4 @@
     justify-content: flex-end;
   }
 
-  .v2-stack-card {
-    background: var(--surface);
-    border: 1px solid var(--rule);
-    border-radius: var(--radius-l);
-    padding: var(--space-5);
-    box-shadow: var(--shadow-card);
-    touch-action: pan-y;
-  }
 </style>

@@ -1,4 +1,4 @@
-// Pure helpers for the card and feed layout. Imports nothing, so any page can use them.
+// Pure helpers for the card layout (FeedHost, FeedCard, StackCard, TabBar). Imports nothing, so any page can use them.
 
 /** The media query under which the layout is a phone feed with floating tabs. */
 export const NARROW_QUERY = "(max-width: 1023px)";
@@ -58,4 +58,31 @@ export function identityIndex(label: string): number {
     h = ((h << 5) + h + label.charCodeAt(i)) >>> 0;
   }
   return (h % 8) + 1;
+}
+
+/** Whether a key or pointer event's target is a text field, where page keys and swipes do nothing. */
+export function keysBlockedByTarget(target: EventTarget | null): boolean {
+  if (target === null || typeof target !== "object") return false;
+  const node = target as {
+    tagName?: string;
+    isContentEditable?: boolean;
+    closest?: (selector: string) => unknown;
+  };
+  const tag = node.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (node.isContentEditable === true) return true;
+  if (typeof node.closest === "function") {
+    return node.closest("input, textarea, select, [contenteditable='true'], [contenteditable='']") !== null;
+  }
+  return false;
+}
+
+/** How far a pointer must travel sideways, in CSS pixels, to count as a swipe. */
+export const SWIPE_PX = 48;
+
+/** The swipe a pointer moved `dx` pixels made, or null for none. */
+export function swipeDirection(dx: number): "left" | "right" | null {
+  if (dx >= SWIPE_PX) return "right";
+  if (dx <= -SWIPE_PX) return "left";
+  return null;
 }

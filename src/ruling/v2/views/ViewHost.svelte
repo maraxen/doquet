@@ -1,6 +1,5 @@
 <script lang="ts">
-  import TabBar from "../../../ui/components/TabBar.svelte";
-  import { cycleIndex } from "../../layout";
+  import FeedHost from "../../../ui/components/FeedHost.svelte";
   import { facetOptionsOf, filterPacketItems, type FilterQuery } from "../item-adapt";
   import type { ItemSurface } from "../surface";
   import type { ItemV2, PacketV2, RulingState } from "../types";
@@ -67,7 +66,6 @@
   let sourceFilter = $state("");
   let clusterFilter = $state("");
   let probeFilter = $state<"" | "probe" | "finding">("");
-  let sheetEl = $state<HTMLElement | null>(null);
 
   const query = $derived<FilterQuery>({
     search: searchQuery,
@@ -113,195 +111,87 @@
     if (active?.type) onViewType?.(active.type);
   });
 
-  function toggleTools(): void {
-    toolsOpen = !toolsOpen;
-  }
-  function closeTools(): void {
-    toolsOpen = false;
-  }
-
-  const FOCUSABLE =
-    'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], summary, [tabindex]:not([tabindex="-1"])';
-
-  function onWindowKeydown(ev: KeyboardEvent): void {
-    if (!toolsOpen) return;
-    if (document.querySelector('[aria-labelledby="wb-shortcuts-title"]')) return;
-    if (ev.key === "Escape") {
-      ev.preventDefault();
-      closeTools();
-    } else if (touch && ev.key === "Tab" && sheetEl) {
-      const stops = [...sheetEl.querySelectorAll<HTMLElement>(FOCUSABLE)];
-      if (stops.length === 0) {
-        ev.preventDefault();
-        sheetEl.focus();
-        return;
-      }
-      const at = stops.indexOf(document.activeElement as HTMLElement);
-      ev.preventDefault();
-      stops[cycleIndex(stops.length, at, ev.shiftKey)]!.focus();
-    }
-  }
 </script>
 
-<svelte:window onkeydown={onWindowKeydown} />
-
-<div class={`v2-host rl-root ${touch ? "rl-narrow" : "v2-host-wide"}`}>
-  <div class="v2-host-main">
-    {#if filteredItems.length === 0 && packet.items.length > 0}
-      <p class="wb-muted">No items match the current filters.</p>
-    {/if}
-    {#if active?.type === "stack"}
-      <StackView
-        items={filteredItems}
-        {surfaces}
-        {states}
-        sortBy={active.sort_by}
-        {actionsLocked}
-        {onRule}
-        {onSkip}
-        {onUndo}
-        {onOpenEditor}
-        {showEditor}
-        {onCurrentItem}
-      />
-    {:else if active?.type === "board"}
-      <BoardView
-        items={filteredItems}
-        {surfaces}
-        {states}
-        groupBy={active.group_by}
-        sortBy={active.sort_by}
-        {actionsLocked}
-        {onRule}
-        {onSkip}
-        {onUndo}
-        {onOpenEditor}
-        {showEditor}
-        {onCurrentItem}
-      />
-    {:else if active}
-      <ListView
-        items={filteredItems}
-        {surfaces}
-        {states}
-        groupBy={active.group_by}
-        sortBy={active.sort_by}
-        {blind}
-        {translated}
-        {pageEpoch}
-        {actionsLocked}
-        {onRule}
-        {onSkip}
-        {onUndo}
-        onBatch={(ids, value, note) => onBatch?.(ids, value, note)}
-        onPromoteRelayed={(ids) => onPromoteRelayed?.(ids)}
-        {onOpenEditor}
-        {showEditor}
-        {onCurrentItem}
-      />
-    {/if}
-  </div>
-  <div class={touch ? "rl-toolbar" : "v2-host-tabs"}>
-    <TabBar
-      {tabs}
-      active={activeId}
-      onTab={(key) => (activeId = key)}
-      onSearch={toggleTools}
-      variant={touch ? "toolbar" : "rail"}
-      label="Ruling sections"
-      {activeFilterCount}
-      {toolsOpen}
-    />
-  </div>
-
-  {#if toolsOpen && touch}
-    <button type="button" class="rl-backdrop" aria-label="Close search and filters" tabindex="-1" onclick={closeTools}></button>
-    <div
-      class="rl-sheet"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Search and filters"
-      tabindex="-1"
-      bind:this={sheetEl}
-    >
-      <div class="rl-sheet-top">
-        <h2 class="rl-sheet-title">Search and filters</h2>
-        <button type="button" class="rl-sheet-close" aria-label="Close" onclick={closeTools}>
-          <span aria-hidden="true">&times;</span>
-        </button>
-      </div>
-      <div class="rl-sheet-body">
-        <FilterPanel
-          {blind}
-          {facetOpts}
-          {activeFilterCount}
-          bind:searchQuery
-          bind:deckFilter
-          bind:surfaceFilter
-          bind:adapterFilter
-          bind:statusFilter
-          bind:severityFilter
-          bind:sourceFilter
-          bind:clusterFilter
-          bind:probeFilter
-        />
-      </div>
-    </div>
-  {:else if toolsOpen}
-    <button type="button" class="rl-backdrop" aria-label="Close search and filters" tabindex="-1" onclick={closeTools}></button>
-    <div
-      class="v2-filter-panel"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Search and filters"
-    >
-      <FilterPanel
-        {blind}
-        {facetOpts}
-        {activeFilterCount}
-        bind:searchQuery
-        bind:deckFilter
-        bind:surfaceFilter
-        bind:adapterFilter
-        bind:statusFilter
-        bind:severityFilter
-        bind:sourceFilter
-        bind:clusterFilter
-        bind:probeFilter
-      />
-    </div>
+<FeedHost
+  class="v2-host"
+  {tabs}
+  activeTab={activeId}
+  onTab={(key) => (activeId = key)}
+  narrow={touch}
+  tabsLabel="Ruling sections"
+  bind:toolsOpen
+  {activeFilterCount}
+  keysPaused={() => document.querySelector('[aria-labelledby="wb-shortcuts-title"]') !== null}
+>
+  {#if filteredItems.length === 0 && packet.items.length > 0}
+    <p class="wb-muted">No items match the current filters.</p>
   {/if}
-</div>
+  {#if active?.type === "stack"}
+    <StackView
+      items={filteredItems}
+      {surfaces}
+      {states}
+      sortBy={active.sort_by}
+      {actionsLocked}
+      {onRule}
+      {onSkip}
+      {onUndo}
+      {onOpenEditor}
+      {showEditor}
+      {onCurrentItem}
+    />
+  {:else if active?.type === "board"}
+    <BoardView
+      items={filteredItems}
+      {surfaces}
+      {states}
+      groupBy={active.group_by}
+      sortBy={active.sort_by}
+      {actionsLocked}
+      {onRule}
+      {onSkip}
+      {onUndo}
+      {onOpenEditor}
+      {showEditor}
+      {onCurrentItem}
+    />
+  {:else if active}
+    <ListView
+      items={filteredItems}
+      {surfaces}
+      {states}
+      groupBy={active.group_by}
+      sortBy={active.sort_by}
+      {blind}
+      {translated}
+      {pageEpoch}
+      {actionsLocked}
+      {onRule}
+      {onSkip}
+      {onUndo}
+      onBatch={(ids, value, note) => onBatch?.(ids, value, note)}
+      onPromoteRelayed={(ids) => onPromoteRelayed?.(ids)}
+      {onOpenEditor}
+      {showEditor}
+      {onCurrentItem}
+    />
+  {/if}
+  {#snippet tools()}
+    <FilterPanel
+      {blind}
+      {facetOpts}
+      {activeFilterCount}
+      bind:searchQuery
+      bind:deckFilter
+      bind:surfaceFilter
+      bind:adapterFilter
+      bind:statusFilter
+      bind:severityFilter
+      bind:sourceFilter
+      bind:clusterFilter
+      bind:probeFilter
+    />
+  {/snippet}
+</FeedHost>
 
-<style>
-  .v2-host {
-    min-height: 100%;
-    background: var(--bg);
-    color: var(--fg);
-    font-family: var(--body);
-  }
-
-  .v2-host-wide {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-  }
-
-  .v2-host-main {
-    min-width: 0;
-    padding: var(--space-5);
-    padding-bottom: calc(var(--space-7) + 56px);
-  }
-
-  .v2-host-tabs {
-    padding: var(--space-4) var(--space-5);
-  }
-
-  .v2-filter-panel {
-    margin: 0 var(--space-5) var(--space-5);
-    padding: var(--space-4);
-    background: var(--surface);
-    border: 1px solid var(--rule);
-    border-radius: var(--radius-m);
-  }
-</style>
