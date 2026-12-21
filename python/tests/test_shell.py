@@ -303,6 +303,7 @@ def _v2_packet(*, mode="triage", item=None, **over):
         "epistemic_mode": mode,
         "catalog": CATALOG_V2,
         "a2ui_version": "1.0",
+        "packet_id": "pkt-shell-v2",
         "items": [item if item is not None else _v2_item()],
     }
     packet.update(over)
@@ -424,3 +425,26 @@ def test_a2_2_v1_too_many_items_are_refused():
 def test_a2_4_v1_identity_keys_refused_at_any_depth_of_top_level_keys_except_items():
     with pytest.raises(PacketError):
         assert_blind_safe(_blind(meta={"subject_key": "SECRET-SUBJECT"}))
+
+
+def test_inject_refuses_v2_missing_packet_id():
+    packet = _v2_packet()
+    packet.pop("packet_id", None)
+    with pytest.raises(PacketError) as raised:
+        inject_packet(_artifact_html(), packet)
+    message = str(raised.value)
+    assert message.startswith("missing_packet_id: ")
+    assert "problem" in message
+    with pytest.raises(PacketError) as raised_page:
+        standalone_page(packet)
+    page_message = str(raised_page.value)
+    assert page_message.startswith("missing_packet_id: ")
+    assert "problem" in page_message
+
+
+def test_ruling_v2_schema_path_exists():
+    import doquet
+
+    assert doquet.RULING_V2_SCHEMA_PATH.is_file()
+    assert doquet.RULING_V2_SCHEMA_PATH.name == "ruling.v2.json"
+    assert "RULING_V2_SCHEMA_PATH" in doquet.__all__

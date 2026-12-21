@@ -18,7 +18,7 @@ ALLOWED_EXTRA_CODES: dict[str, frozenset[str]] = {
     "props-reserved-prop.json": frozenset({"bad_props"}),
 }
 
-_PREFIXES = ("env-", "tree-", "limits-", "url-", "props-", "fn-", "choice-")
+_PREFIXES = ("env-", "tree-", "limits-", "url-", "props-", "fn-", "choice-", "blind-")
 
 
 def _fixture_files() -> list[Path]:
@@ -93,3 +93,13 @@ def test_nesting_too_deep_returns_problem() -> None:
     assert len(problems) == 1
     assert problems[0].code == "nesting_too_deep"
     assert isinstance(problems[0], Problem)
+
+
+def test_blind_fold_nfkc_key() -> None:
+    packet = _valid_packet(data_item={"title": "A card", "ｓｕｂｊｅｃｔ_ｋｅｙ": "hidden"})
+    packet["epistemic_mode"] = "blind"
+    packet["packet_id"] = "pkt-nfkc"
+    problems = validate(packet)
+    assert any(problem.code == "blind_leak" for problem in problems)
+    joined = "\n".join(problem.message for problem in problems)
+    assert "ｓｕｂｊｅｃｔ_ｋｅｙ" in joined

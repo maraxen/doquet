@@ -1,4 +1,4 @@
-"""Envelope, tree, limits, props, functions, actions, choices and URL checks for doquet/2 packets."""
+"""Envelope, tree, limits, props, functions, actions, choices, URL and blind checks for doquet/2 packets."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import math
 from typing import Any
 
 from doquet.catalog import CATALOG_PATH
-from doquet.packet_v2 import check_tree
+from doquet.packet_v2 import check_tree, find_blind_leaks
 from doquet.shell import MAX_PACKET_ITEMS
 from doquet.v2.catalog import component_names, function_args, function_names, validate_props
 from doquet.v2.problems import Problem
@@ -120,7 +120,18 @@ def _validate_v2(raw: dict[str, Any]) -> list[Problem]:
                 seen_items[item_id] = index
 
     _check_nonfinite(raw, "$", errors)
+    if raw.get("epistemic_mode") == "blind":
+        errors.extend(_blind_problems(raw))
     return errors
+
+
+def _blind_problems(packet: dict[str, Any]) -> list[Problem]:
+    problems: list[Problem] = []
+    for raw in find_blind_leaks(packet):
+        body = raw[len("blind_leak: ") :] if raw.startswith("blind_leak: ") else raw
+        path = body.split(" refuses", 1)[0] if " refuses" in body else "$"
+        problems.append(Problem("blind_leak", path, body))
+    return problems
 
 
 def _check_views(raw: dict[str, Any], errors: list[Problem]) -> None:
