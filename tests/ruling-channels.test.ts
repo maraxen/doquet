@@ -779,3 +779,214 @@ test("A4: the real offline channel offers the download; the Artifact channel has
   expect(canDownloadLabels(artifact.status, artifact)).toBe(false);
   artifact.destroy();
 });
+
+test("H2: a blind v1 snapshot with a reviewer quote in answers is accepted", async () => {
+  const packet = makePacket("blind");
+  packet.answers = {
+    [packet.items[0]!.client_id!]: {
+      answer: { action: "ack", quote: "verbatim reviewer quote" },
+      rev: 1,
+    },
+  };
+  const fakeFetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/session")) {
+      return new Response(JSON.stringify({ ok: true, epistemic_mode: "blind", read_only: false }), {
+        status: 200,
+      });
+    }
+    if (url.endsWith("/packet")) {
+      return new Response(
+        JSON.stringify({
+          packet_v: 2,
+          packet_id: packet.packet_id,
+          epistemic_mode: "blind",
+          read_only: false,
+          total_open_count: 1,
+          remaining_count: 0,
+          items: packet.items,
+          revs: { [packet.items[0]!.client_id!]: 1 },
+          answers: packet.answers,
+          packet,
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+  class FakeEs implements LocalEventSource {
+    onerror: ((ev: unknown) => void) | null = null;
+    addEventListener() {}
+    close() {}
+  }
+  const ch = createLocalRulingChannel({
+    expectedMode: "blind",
+    initialPacket: packet,
+    fetchImpl: fakeFetch,
+    EventSourceImpl: FakeEs,
+    locationObj: {
+      origin: "http://127.0.0.1:9",
+      pathname: "/",
+      search: "",
+      hash: "#mrx_token=tok",
+    },
+    historyObj: { replaceState() {} },
+    storageObj: { getItem: () => null, setItem() {} },
+  });
+  const start = Date.now();
+  while (ch.status !== "live" && ch.status !== "error" && Date.now() - start < 500) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  expect(ch.status).toBe("live");
+  expect(ch.snapshot?.answers[packet.items[0]!.client_id!]?.answer).toEqual({
+    action: "ack",
+    quote: "verbatim reviewer quote",
+  });
+  ch.destroy();
+});
+
+test("H3: blind v2 paging keeps the v2 card tree, facets and text", async () => {
+  const v2 = {
+    schema: "doquet/2",
+    epistemic_mode: "blind",
+    catalog: "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+    a2ui_version: "1.0",
+    packet_id: "pkt-v2-page",
+    items: [
+      {
+        item_id: "item-1",
+        inputs_sha256: "abc123",
+        facets: { deck: "alpha", surface: "prose", adapter: "plain", feature: "tone" },
+        ruling: {
+          kind: "choice",
+          choices: [
+            { value: "promote", label: "Promote" },
+            { value: "defer", label: "Defer" },
+          ],
+        },
+        data: { item: { title: "Paged card", text: "Keep this text" } },
+        card: [
+          { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["body"] },
+          { id: "body", component: "Text", text: { "@path": "/item/text" } },
+        ],
+      },
+    ],
+  };
+  const dummyItems = [
+    {
+      item_id: "item-1",
+      client_id: "item-1",
+      feature: "",
+      adapter: "",
+      inputs_sha256: "abc123",
+      answer: { kind: "preview" as const },
+      show: {},
+    },
+  ];
+  const fakeFetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/session")) {
+      return new Response(JSON.stringify({ ok: true, epistemic_mode: "blind", read_only: false }), {
+        status: 200,
+      });
+    }
+    if (url.endsWith("/packet") || url.endsWith("/next-page")) {
+      return new Response(
+        JSON.stringify({
+          packet_v: 2,
+          packet_id: v2.packet_id,
+          epistemic_mode: "blind",
+          read_only: false,
+          total_open_count: 1,
+          remaining_count: 0,
+          items: dummyItems,
+          revs: {},
+          answers: {},
+          packet: v2,
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+  class FakeEs implements LocalEventSource {
+    onerror: ((ev: unknown) => void) | null = null;
+    addEventListener() {}
+    close() {}
+  }
+  const ch = createLocalRulingChannel({
+    expectedMode: "blind",
+    fetchImpl: fakeFetch,
+    EventSourceImpl: FakeEs,
+    locationObj: {
+      origin: "http://127.0.0.1:9",
+      pathname: "/",
+      search: "",
+      hash: "#mrx_token=tok",
+    },
+    historyObj: { replaceState() {} },
+    storageObj: { getItem: () => null, setItem() {} },
+  });
+  const start = Date.now();
+  while (ch.status !== "live" && ch.status !== "error" && Date.now() - start < 500) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  expect(ch.status).toBe("live");
+  expect(await ch.nextPage?.()).toBe(true);
+  const snapPacket = ch.snapshot?.packet as { schema?: string; items?: Array<Record<string, unknown>> };
+  expect(snapPacket?.schema).toBe("doquet/2");
+  expect(snapPacket?.items?.[0]?.card).toEqual(v2.items[0]!.card);
+  expect(snapPacket?.items?.[0]?.facets).toEqual(v2.items[0]!.facets);
+  expect((snapPacket?.items?.[0]?.data as { item?: { text?: string } })?.item?.text).toBe("Keep this text");
+  ch.destroy();
+});
+
+test("L4: offline restore drops answers for unknown item ids and mismatched inputs_sha256", async () => {
+  const store = new Map<string, string>();
+  const g = globalThis as { sessionStorage?: unknown };
+  const prev = g.sessionStorage;
+  g.sessionStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+  };
+  try {
+    const packetA = makePacket("blind");
+    const a = createOfflineSheetChannel(packetA, "blind");
+    await a.submitRule({
+      client_id: packetA.items[0]!.client_id!,
+      packet_id: packetA.packet_id,
+      inputs_sha256: packetA.items[0]!.inputs_sha256,
+      expected_rev: 0,
+      answer: { value: "promote" },
+      rewrite: null,
+    });
+    a.destroy();
+    expect([...store.keys()]).toEqual(["doquet:offline:pkt-chan-1"]);
+
+    const packetB = makePacket("blind");
+    packetB.items = [
+      {
+        ...packetB.items[0]!,
+        client_id: "other-item",
+        inputs_sha256: "b".repeat(64),
+      },
+    ];
+    const b = createOfflineSheetChannel(packetB, "blind");
+    expect(b.snapshot?.answers[packetA.items[0]!.client_id!]).toBeUndefined();
+    expect(b.snapshot?.answers["other-item"]).toBeUndefined();
+    b.destroy();
+
+    const stored = JSON.parse(store.get("doquet:offline:pkt-chan-1") ?? "{}") as {
+      answers: Record<string, Record<string, unknown>>;
+      revs: Record<string, number>;
+    };
+    const cid = packetA.items[0]!.client_id!;
+    stored.answers[cid] = { ...stored.answers[cid], inputs_sha256: "ffff" };
+    store.set("doquet:offline:pkt-chan-1", JSON.stringify(stored));
+    const c = createOfflineSheetChannel(packetA, "blind");
+    expect(c.snapshot?.answers[cid]).toBeUndefined();
+    c.destroy();
+  } finally {
+    g.sessionStorage = prev;
+  }
+});

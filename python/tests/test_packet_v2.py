@@ -156,19 +156,19 @@ def test_is_ruled_as_call_is_refused():
 def test_agent_binding_nested_in_reveal_when_args_is_refused():
     packet = _packet(
         item=_clean_item(
-            card=[
-                {"id": "root", "component": "Card", "children": ["body", "reveal"]},
-                {"id": "body", "component": "Text", "text": "Hello"},
-                {
-                    "id": "reveal",
-                    "component": "Reveal",
-                    "when": {
-                        "@call": "and",
-                        "args": {"x": {"@path": "/agent/x"}, "values": [True, True]},
+                card=[
+                    {"id": "root", "component": "Card", "children": ["reveal"]},
+                    {"id": "body", "component": "Text", "text": "Hello"},
+                    {
+                        "id": "reveal",
+                        "component": "Reveal",
+                        "when": {
+                            "@call": "and",
+                            "args": {"x": {"@path": "/agent/x"}, "values": [True, True]},
+                        },
+                        "child": "body",
                     },
-                    "child": "body",
-                },
-            ]
+                ]
         )
     )
     _assert_leak(packet, "$.items[0].card[2].when.args.x", "/agent/x")
@@ -535,3 +535,82 @@ def test_deep_nesting_under_data_item_is_packet_error():
         assert_blind_safe(packet)
     tree_errors = check_tree(packet["items"][0])
     assert isinstance(tree_errors, list)
+
+
+def test_h1_sheet_items_identity_and_extra_keys_are_refused():
+    for extra in (
+        {"subject_key": "SECRET-SUBJECT"},
+        {"client_id_map": {"a": "b"}},
+        {"packet_salt": "salt"},
+        {"SUBJECT_KEY": "SECRET"},
+        {"suggestion": "keep"},
+        {"note": "extra"},
+    ):
+        packet = _packet(sheet_items=[{"item_id": "s1", "text": "offline", **extra}])
+        leaks = find_blind_leaks(packet)
+        assert leaks, extra
+        with pytest.raises(PacketError):
+            assert_blind_safe(packet)
+    clean = _packet(sheet_items=[{"item_id": "s1", "text": "offline figure"}])
+    assert find_blind_leaks(clean) == []
+    assert_blind_safe(clean)
+
+
+def test_h2_reviewer_quote_inside_saved_answers_is_allowed():
+    packet = _packet(answers={"item-1": {"answer": {"action": "ack", "quote": "verbatim", "note": "ok"}, "rev": 1}})
+    assert find_blind_leaks(packet) == []
+    assert_blind_safe(packet)
+    saved = _packet(saved_answers=[{"item_id": "item-1", "answer": {"action": "ack", "quote": "verbatim"}, "rev": 1}])
+    assert find_blind_leaks(saved) == []
+    assert_blind_safe(saved)
+    leaked = _packet(item=_clean_item(data={"item": {"title": "A card", "quote": "judge said keep"}}))
+    _assert_leak(leaked, "$.items[0].data.item.quote", "quote")
+
+
+def test_m2_l1_fullwidth_and_zero_width_forbidden_keys_are_refused():
+    fullwidth = _packet(item=_clean_item(data={"item": {"title": "A card", "ｖｅｒｄｉｃｔ": "keep"}}))
+    _assert_leak(fullwidth, "$.items[0].data.item.ｖｅｒｄｉｃｔ", "ｖｅｒｄｉｃｔ")
+    zw = _packet(item=_clean_item(data={"item": {"title": "A card", "verdict\u200b": "keep"}}))
+    leaks = find_blind_leaks(zw)
+    assert leaks
+    with pytest.raises(PacketError):
+        assert_blind_safe(zw)
+
+
+def test_m3_item_suggested_is_refused():
+    packet = _packet(
+        item=_clean_item(
+            data={"item": {"title": "A card", "suggested": "promote"}},
+            card=[
+                {"id": "root", "component": "Card", "title": {"@path": "/item/title"}, "children": ["body"]},
+                {"id": "body", "component": "Text", "text": {"@path": "/item/suggested"}},
+            ],
+        )
+    )
+    _assert_leak(packet, "$.items[0].data.item.suggested", "suggested")
+
+
+def test_m5_diamond_dag_is_shared_child():
+    item = _clean_item(
+        card=[
+            {"id": "root", "component": "Card", "children": ["a0", "b0"]},
+            {"id": "a0", "component": "Column", "children": ["leaf"]},
+            {"id": "b0", "component": "Column", "children": ["leaf"]},
+            {"id": "leaf", "component": "Text", "text": "x"},
+        ]
+    )
+    errors = check_tree(item)
+    assert any("shared_child" in err for err in errors)
+    with pytest.raises(PacketError, match="shared_child"):
+        assert_blind_safe(_packet(mode="triage", item=item))
+
+
+def test_m6_too_many_items_and_nodes_are_refused():
+    item = _clean_item()
+    packet = _packet(mode="triage", items=[{**item, "item_id": f"item-{i}"} for i in range(10_001)])
+    with pytest.raises(PacketError, match="too_many_items"):
+        assert_blind_safe(packet)
+    nodes = [{"id": f"n{i}", "component": "Text", "text": "x"} for i in range(1000)]
+    fat = _clean_item(card=[{"id": "root", "component": "Card", "children": ["n0"]}, *nodes])
+    errors = check_tree(fat)
+    assert any("too_many_nodes" in err for err in errors)

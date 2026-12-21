@@ -13,7 +13,7 @@
   const showImg = $derived.by(() => {
     if (typeof src !== "string") return false;
     if (isSafeUrl(srcText)) return true;
-    return srcText.trim().toLowerCase().startsWith("data:image/");
+    return /^data:image\/(png|jpeg|gif|webp|svg\+xml)([;,])/i.test(srcText.trim());
   });
 </script>
 

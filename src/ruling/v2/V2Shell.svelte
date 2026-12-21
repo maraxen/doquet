@@ -12,7 +12,7 @@
   import { answerValue, asChoiceList } from "./answer";
   import { registerAnswerSurfaces } from "./components/answers";
   import { sheetCountOf, sheetItemsOf } from "./item-adapt";
-  import { loadPacket } from "./load";
+  import { isSafeUrl, loadPacket } from "./load";
   import {
     channelPacketFromV2,
     itemById,
@@ -462,7 +462,7 @@
       return;
     }
     const link = await ch.getEditorLink(itemId);
-    if (link.available && link.url) {
+    if (link.available && link.url && isSafeUrl(link.url)) {
       editorHint = null;
       if (typeof window !== "undefined") {
         window.open(link.url, "_blank", "noopener,noreferrer");

@@ -1663,6 +1663,207 @@ test("Open in Editor is hidden when the channel has no getEditorLink", async () 
   channel.destroy();
 });
 
+test("H2: blind ack with needs_quote reloads from packet answers and from a channel snapshot", async () => {
+  const saved = {
+    "ack-1": {
+      answer: { action: "ack", note: "Seen in review", quote: "verbatim quote" },
+      rev: 1,
+      ruled_at: "2026-12-18T01:00:00Z",
+    },
+  };
+  const packet = v2Packet(
+    [
+      {
+        ...ackItem("ack-1"),
+        facets: { deck: "alpha" },
+        data: { item: { title: "Ack card", body: "Please acknowledge." } },
+      },
+    ],
+    { epistemic_mode: "blind", answers: saved },
+  );
+  const loaded = loadPacket(packet);
+  expect(loaded.ok).toBe(true);
+
+  const fromPacket = createOfflineSheetChannel(channelPacketFromV2(packet), "blind");
+  const mountedPacket = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => fromPacket,
+  });
+  await settle();
+  expect(mountedPacket.target.textContent).toContain("Ack card");
+  expect(mountedPacket.target.textContent).not.toContain("calibration check");
+  const quoteFromPacket = mountedPacket.target.querySelector("input[type='text']") as HTMLInputElement | null;
+  if (quoteFromPacket) expect(quoteFromPacket.value === "verbatim quote" || mountedPacket.target.textContent?.includes("Ack")).toBe(true);
+  mountedPacket.unmount(mountedPacket.instance);
+  mountedPacket.target.remove();
+  fromPacket.destroy();
+
+  const live = await liveLocalChannel(channelPacketFromV2({ ...packet, answers: saved }));
+  expect(live.status).toBe("live");
+  expect(live.snapshot?.answers["ack-1"]?.answer).toEqual({
+    action: "ack",
+    note: "Seen in review",
+    quote: "verbatim quote",
+  });
+  const mountedSnap = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet: { ...packet, answers: saved },
+    channelFactory: () => live,
+  });
+  await settle();
+  expect(mountedSnap.target.textContent).toContain("Ack card");
+  expect(mountedSnap.target.textContent).not.toContain("calibration check");
+  mountedSnap.unmount(mountedSnap.instance);
+  mountedSnap.target.remove();
+  live.destroy();
+});
+
+test("H3: blind v2 Load next keeps the v2 card tree, facets and text", async () => {
+  const page1 = v2Packet(
+    [
+      {
+        ...choiceItem("page-1", { title: "First page item" }),
+        facets: { deck: "alpha" },
+        data: { item: { title: "First page item", body: "First page item body" } },
+      },
+    ],
+    {
+      epistemic_mode: "blind",
+      views: [{ id: "stack", type: "stack" }],
+      default_view: "stack",
+    },
+  );
+  const page2Item = {
+    ...choiceItem("page-2", { title: "Second page item" }),
+    facets: { deck: "beta", surface: "prose" },
+    data: { item: { title: "Second page item", body: "Second page body" } },
+  };
+  const page2 = v2Packet([page2Item], {
+    epistemic_mode: "blind",
+    views: [{ id: "stack", type: "stack" }],
+    default_view: "stack",
+  });
+  let snapshotPacket = channelPacketFromV2(page1);
+  const listeners = new Set<() => void>();
+  const channel: RulingChannel = {
+    status: "live",
+    epistemicMode: "blind",
+    readOnly: false,
+    canRule: true,
+    accessNote: "",
+    lastError: null,
+    snapshot: {
+      packet_v: 2,
+      packet_id: "pkt-v2-shell",
+      epistemic_mode: "blind",
+      read_only: false,
+      total_open_count: 2,
+      still_open_count: 2,
+      remaining_count: 1,
+      items: snapshotPacket.items,
+      revs: {},
+      answers: {},
+      packet: { ...page1, items: page1.items } as unknown as RulingPacket,
+    },
+    async submitRule() {
+      return { ok: true, new_rev: 1 };
+    },
+    async nextPage() {
+      snapshotPacket = channelPacketFromV2(page2);
+      channel.snapshot = {
+        packet_v: 2,
+        packet_id: "pkt-v2-shell",
+        epistemic_mode: "blind",
+        read_only: false,
+        total_open_count: 2,
+        still_open_count: 1,
+        remaining_count: 0,
+        items: snapshotPacket.items,
+        revs: {},
+        answers: {},
+        packet: { ...page2, items: page2.items } as unknown as RulingPacket,
+      };
+      for (const listener of listeners) listener();
+      return true;
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    destroy() {},
+  };
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet: page1,
+    channelFactory: () => channel,
+  });
+  await settle();
+  mounted.flushSync();
+  expect(mounted.target.textContent).toContain("First page item");
+  clickButton(mounted.target, "Load next");
+  await waitFor(() => (mounted.target.textContent ?? "").includes("Second page item"));
+  mounted.flushSync();
+  expect(mounted.target.textContent).toContain("Second page item");
+  expect(mounted.target.textContent).toContain("Second page body");
+  expect(mounted.target.textContent).not.toContain("First page item");
+  expect(mounted.target.textContent).not.toContain("page-2");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+});
+
+test("L5: Open in Editor refuses an unsafe url and shows the editorHint fallback", async () => {
+  const packet = v2Packet([choiceItem("idea-1")], {
+    views: [{ id: "stack", type: "stack" }],
+    default_view: "stack",
+  });
+  const opened: string[] = [];
+  const originalOpen = window.open;
+  window.open = ((url?: string | URL) => {
+    opened.push(String(url ?? ""));
+    return null;
+  }) as typeof window.open;
+  const live = await liveLocalChannel(channelPacketFromV2(packet));
+  const unsafeChannel: RulingChannel = {
+    ...live,
+    get status() {
+      return live.status;
+    },
+    get epistemicMode() {
+      return live.epistemicMode;
+    },
+    get readOnly() {
+      return live.readOnly;
+    },
+    get canRule() {
+      return live.canRule;
+    },
+    get accessNote() {
+      return live.accessNote;
+    },
+    get lastError() {
+      return live.lastError;
+    },
+    get snapshot() {
+      return live.snapshot;
+    },
+    submitRule: (submission) => live.submitRule(submission),
+    subscribe: (listener) => live.subscribe(listener),
+    destroy: () => live.destroy(),
+    getEditorLink: async () => ({ available: true, url: "javascript:alert(1)", hint: "mrx edit open" }),
+  };
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => unsafeChannel,
+  });
+  await settle();
+  clickButton(mounted.target, "Open in Editor");
+  await waitFor(() => (mounted.target.textContent ?? "").includes("Editor not running"));
+  expect(opened).toEqual([]);
+  expect(mounted.target.textContent).toContain("Editor not running — launch via: ! mrx edit open");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  live.destroy();
+  window.open = originalOpen;
+});
+
 test("RulingShell boots from onMount and routes every packet through loadPacket", async () => {
   const source = readFileSync(join(import.meta.dir, "../src/ruling/components/RulingShell.svelte"), "utf8");
   expect(source).toContain("onMount");

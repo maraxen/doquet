@@ -343,3 +343,49 @@ def test_v1_inject_and_standalone_still_embed_unchanged():
     assert json.loads(TAG.search(injected).group(1)) == packet
     page = standalone_page(packet)
     assert json.loads(TAG.search(page).group(1)) == packet
+
+
+def test_h1_blind_v2_sheet_items_subject_key_refused_before_page():
+    packet = _v2_packet(
+        mode="blind",
+        sheet_items=[{"item_id": "s1", "text": "offline figure", "subject_key": "SECRET-SUBJECT"}],
+    )
+    with pytest.raises(PacketError):
+        standalone_page(packet)
+    with pytest.raises(PacketError):
+        inject_packet(_artifact_html(), packet)
+
+
+def test_h2_v1_saved_answer_quote_is_allowed():
+    packet = _blind(answers={"c1": {"answer": {"action": "ack", "quote": "verbatim", "note": "ok"}, "rev": 1}})
+    assert_blind_safe(packet)
+
+
+def test_m2_l1_v1_fullwidth_and_zero_width_verdict_refused():
+    packet = _blind()
+    packet["items"][0]["show"]["ｖｅｒｄｉｃｔ"] = "LEAKED"
+    with pytest.raises(PacketError):
+        assert_blind_safe(packet)
+    packet = _blind()
+    packet["items"][0]["show"]["verdict\u200b"] = "LEAKED"
+    with pytest.raises(PacketError):
+        assert_blind_safe(packet)
+
+
+def test_m3_v1_show_suggested_refused():
+    packet = _blind()
+    packet["items"][0]["show"]["suggested"] = "promote"
+    with pytest.raises(PacketError):
+        assert_blind_safe(packet)
+
+
+def test_m6_packet_too_large_is_refused():
+    from doquet.shell import MAX_PACKET_JSON_BYTES
+
+    packet = {
+        "epistemic_mode": "triage",
+        "items": [],
+        "title": "x" * (MAX_PACKET_JSON_BYTES + 1),
+    }
+    with pytest.raises(PacketError, match="packet_too_large"):
+        inject_packet(_artifact_html(), packet)

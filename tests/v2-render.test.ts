@@ -338,6 +338,39 @@ test("Image renders img for https, relative and data:image src; unsafe src is al
   const fileHtml = await renderImage("file:///x", "File figure");
   expect(fileHtml).toContain("File figure");
   expect(fileHtml).not.toContain("<img");
+
+  const htmlData = await renderImage("data:text/html,<script>alert(1)</script>", "HTML figure");
+  expect(htmlData).toContain("HTML figure");
+  expect(htmlData).not.toContain("<img");
+
+  const bmpHtml = await renderImage("data:image/bmp;base64,aaa", "BMP figure");
+  expect(bmpHtml).toContain("BMP figure");
+  expect(bmpHtml).not.toContain("<img");
+});
+
+test("M4: NodeView skips a node whose resolve throws", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const A2uiCard = await loadA2uiCard();
+  const item = loadItem(
+    packetWithCard(
+      [
+        {
+          id: "root",
+          component: "Reveal",
+          when: { "@call": "and", args: { values: [true, true] } },
+          child: "body",
+        },
+        { id: "body", component: "Text", text: "Hello" },
+      ],
+      { item: {}, agent: {} },
+    ),
+  );
+  const surface = createItemSurface(item, { mode: "triage", onAction: () => {} });
+  const root = surface.components.get("root");
+  expect(root).toBeDefined();
+  if (root) root.when = { "@call": "and", args: { values: [true] } };
+  const html = render(A2uiCard, { props: { surface } }).body;
+  expect(html).not.toContain("Hello");
 });
 
 test("Markdown link label with a code span renders code inside the link and no NUL", async () => {

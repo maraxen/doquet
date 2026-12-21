@@ -1,4 +1,4 @@
-import { assertBlindSafePacket, refusalText } from "./blind-filter";
+import { assertBlindSafePacket, BlindIsolationError, refusalText } from "./blind-filter";
 import type {
   BatchResult,
   BatchSubmission,
@@ -12,6 +12,7 @@ import type {
   SavedAnswerEntry,
   WorkbenchSnapshot,
 } from "./types";
+import { loadPacket } from "./v2/load";
 
 export interface LocalEventSource {
   addEventListener(type: string, listener: (ev: { data: string }) => void): void;
@@ -78,6 +79,30 @@ function sanitizeSnapshotForMode(
     );
   }
   if (snap.epistemic_mode === "blind") {
+    const embedded = snap.packet as (RulingPacket & { schema?: string }) | undefined;
+    if (embedded && embedded.schema === "doquet/2") {
+      const loaded = loadPacket({
+        ...embedded,
+        answers: snap.answers,
+        revs: snap.revs,
+        packet_id: snap.packet_id,
+        epistemic_mode: snap.epistemic_mode,
+      });
+      if (!loaded.ok) {
+        const first = loaded.errors[0];
+        throw new BlindIsolationError(
+          first?.code === "blind_leak" ? "forbidden_key" : "blind_mode_leakage",
+          first?.message ?? "Blind Mode refuses a leaky v2 snapshot",
+          first?.path,
+        );
+      }
+      return {
+        ...snap,
+        items: loaded.packet.items as unknown as RulingPacket["items"],
+        packet: loaded.packet as unknown as RulingPacket,
+        waivers: undefined,
+      };
+    }
     const safePacket = assertBlindSafePacket({
       packet_v: snap.packet_v,
       packet_id: snap.packet_id,

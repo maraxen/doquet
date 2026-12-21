@@ -1,3 +1,4 @@
+import { assertBlindSafePacket, BlindIsolationError } from "../blind-filter";
 import type { RulingPacket } from "../types";
 import { isCall } from "./a2ui/resolve";
 import { findBlindLeaks } from "./blind";
@@ -6,6 +7,9 @@ import { isV1Packet, translateV1 } from "./translate";
 import type { A2uiComponent, LoadError, PacketV2 } from "./types";
 
 export { CATALOG_ID };
+
+export const MAX_PACKET_ITEMS = 10_000;
+export const MAX_CARD_NODES_PER_ITEM = 1_000;
 
 const ALLOWED_ACTIONS = new Set(["rule", "open", "copy"]);
 const RULING_KINDS = new Set(["choice", "tags", "conflict", "ack", "approve", "preview"]);
@@ -76,8 +80,11 @@ export function isSafeUrl(url: string): boolean {
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
     return false;
   }
-  const hasExplicitHttpScheme = /^https?:/i.test(cleaned);
-  return hasExplicitHttpScheme || parsed.origin === SAFE_URL_ORIGIN;
+  const hasScheme = /^[A-Za-z][A-Za-z0-9+.-]*:/.test(cleaned);
+  if (hasScheme) {
+    return /^https?:\/\//i.test(cleaned);
+  }
+  return parsed.origin === SAFE_URL_ORIGIN;
 }
 
 function actionEventName(action: unknown): string | undefined {
@@ -134,6 +141,16 @@ function checkTree(card: unknown[], itemPath: string, errors: LoadError[]): void
     nodes.push({ index: i, id: entry.id, component: entry });
   }
 
+  if (card.length > MAX_CARD_NODES_PER_ITEM) {
+    errors.push(
+      error(
+        "too_many_nodes",
+        `${itemPath}.card`,
+        `Card has ${card.length} nodes; at most ${MAX_CARD_NODES_PER_ITEM} are allowed`,
+      ),
+    );
+  }
+
   if (!seen.has("root")) {
     errors.push(
       error("missing_root", `${itemPath}.card`, `Card tree is missing required root id "root"`),
@@ -142,10 +159,22 @@ function checkTree(card: unknown[], itemPath: string, errors: LoadError[]): void
 
   const ids = new Set(seen.keys());
   const adjacency = new Map<string, string[]>();
+  const childRefs = new Map<string, number>();
   for (const node of nodes) {
     const refs = childIdsOf(node.component);
     const next: string[] = [];
     for (const ref of refs) {
+      const count = (childRefs.get(ref.id) ?? 0) + 1;
+      childRefs.set(ref.id, count);
+      if (count > 1) {
+        errors.push(
+          error(
+            "shared_child",
+            `${itemPath}.card[${node.index}].${ref.prop}`,
+            `Component id "${ref.id}" is referenced as a child more than once`,
+          ),
+        );
+      }
       if (!ids.has(ref.id)) {
         errors.push(
           error(
@@ -461,11 +490,50 @@ const CALL_DEFAULTS: Record<string, Record<string, { "@path": string }>> = {
   facetEquals: { facets: { "@path": "/facets" } },
 };
 
+const FUNCTION_REQUIRED_ARGS: Record<string, readonly string[]> = {
+  and: ["values"],
+  or: ["values"],
+  not: ["value"],
+  isRuledAs: ["value"],
+  facetEquals: ["key", "value"],
+};
+
+function isBindingOrCallValue(value: unknown): boolean {
+  return isRecord(value) && ("@path" in value || "@call" in value);
+}
+
+function checkCallShape(name: string, args: Record<string, unknown> | undefined, path: string, errors: LoadError[]): void {
+  const rawArgs = args ?? {};
+  if (name === "and" || name === "or") {
+    const values = rawArgs.values;
+    if (!isBindingOrCallValue(values) && (!Array.isArray(values) || values.length < 2)) {
+      errors.push(error("bad_props", path, `${name} requires values: array of at least 2`));
+    }
+    return;
+  }
+  if (name === "not") {
+    if (!Object.prototype.hasOwnProperty.call(rawArgs, "value")) {
+      errors.push(error("bad_props", path, `not requires value`));
+    }
+    return;
+  }
+  const required = FUNCTION_REQUIRED_ARGS[name];
+  if (required === undefined) return;
+  const defaults = Object.hasOwn(CALL_DEFAULTS, name) ? CALL_DEFAULTS[name] : undefined;
+  for (const arg of required) {
+    if (!(arg in rawArgs) && !(defaults !== undefined && arg in defaults)) {
+      errors.push(error("bad_props", path, `${name} requires arg "${arg}"`));
+    }
+  }
+}
+
 function walkUnknownFunctions(value: unknown, path: string, errors: LoadError[]): void {
   if (isCall(value)) {
     const name = value["@call"];
     if (!rulingCatalog.functions.has(name)) {
       errors.push(error("unknown_function", path, `Unknown function "${name}"`));
+    } else {
+      checkCallShape(name, value.args, path, errors);
     }
     if (value.args !== undefined) {
       walkUnknownFunctions(value.args, `${path}.args`, errors);
@@ -729,6 +797,15 @@ function validateV2(
   if (!Array.isArray(raw.items)) {
     errors.push(error("unsupported_schema", "$.items", `Packet items must be an array`));
   } else {
+    if (raw.items.length > MAX_PACKET_ITEMS) {
+      errors.push(
+        error(
+          "too_many_items",
+          "$.items",
+          `Packet has ${raw.items.length} items; at most ${MAX_PACKET_ITEMS} are allowed`,
+        ),
+      );
+    }
     const seenItems = new Map<string, number>();
     for (let i = 0; i < raw.items.length; i++) {
       checkItem(raw.items[i], i, errors);
@@ -770,6 +847,27 @@ export function loadPacket(
   if (!isRecord(raw) || raw.schema !== "doquet/2") {
     if (isV1Packet(raw)) {
       try {
+        if (raw.epistemic_mode === "blind") {
+          try {
+            assertBlindSafePacket(raw);
+          } catch (err) {
+            const path = err instanceof BlindIsolationError && err.path ? err.path : "$";
+            const msg = err instanceof Error ? err.message : String(err);
+            return { ok: false, errors: [error("blind_leak", path, msg)] };
+          }
+        }
+        if (Array.isArray(raw.items) && raw.items.length > MAX_PACKET_ITEMS) {
+          return {
+            ok: false,
+            errors: [
+              error(
+                "too_many_items",
+                "$.items",
+                `Packet has ${raw.items.length} items; at most ${MAX_PACKET_ITEMS} are allowed`,
+              ),
+            ],
+          };
+        }
         const translated = translateV1(raw as RulingPacket);
         const loaded = validateV2(translated as unknown as Record<string, unknown>);
         if (!loaded.ok) return loaded;

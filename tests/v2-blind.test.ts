@@ -159,7 +159,7 @@ test("blind_leak: an isRuledAs call is refused", () => {
 test("blind_leak: a binding to /agent/x nested inside Reveal.when args is refused", () => {
   const raw = withItem({
     card: [
-      { id: "root", component: "Card", children: ["body", "reveal"] },
+      { id: "root", component: "Card", children: ["reveal"] },
       { id: "body", component: "Text", text: "Hello" },
       {
         id: "reveal",
@@ -438,4 +438,68 @@ test("findBlindLeaks maps a deep chain to nesting_too_deep", () => {
   expect(leaks.some((error) => error.code === "nesting_too_deep" || error.message.includes("nesting"))).toBe(
     true,
   );
+});
+
+test("H1: blind v2 sheet_items identity keys and extra keys are refused", () => {
+  for (const extra of [
+    { subject_key: "SECRET-SUBJECT" },
+    { client_id_map: { a: "b" } },
+    { packet_salt: "salt" },
+    { SUBJECT_KEY: "SECRET" },
+    { suggestion: "keep" },
+    { note: "extra" },
+  ]) {
+    const raw = {
+      ...cleanBlindPacket(),
+      sheet_items: [{ item_id: "s1", text: "offline", ...extra }],
+    };
+    const result = loadPacket(raw);
+    expect(result.ok).toBe(false);
+    if (result.ok) continue;
+    expect(result.errors.some((error) => error.code === "blind_leak")).toBe(true);
+    expect(findBlindLeaks(raw as PacketV2).length).toBeGreaterThan(0);
+  }
+  const cleanSheet = {
+    ...cleanBlindPacket(),
+    sheet_items: [{ item_id: "s1", text: "offline figure" }],
+  };
+  expect(findBlindLeaks(cleanSheet as PacketV2)).toEqual([]);
+  expect(loadPacket(cleanSheet).ok).toBe(true);
+});
+
+test("H2: a reviewer's quote and note inside saved answers are allowed", () => {
+  const answers = {
+    ...cleanBlindPacket(),
+    answers: { "item-1": { answer: { action: "ack", quote: "verbatim reviewer quote", note: "ok" }, rev: 1 } },
+  };
+  expect(findBlindLeaks(answers as PacketV2)).toEqual([]);
+  expect(loadPacket(answers).ok).toBe(true);
+
+  const saved = {
+    ...cleanBlindPacket(),
+    saved_answers: [{ item_id: "item-1", answer: { action: "ack", quote: "verbatim" }, rev: 1 }],
+  };
+  expect(findBlindLeaks(saved as PacketV2)).toEqual([]);
+  expect(loadPacket(saved).ok).toBe(true);
+
+  const judgeQuote = withItem({ data: { item: { title: "A card", quote: "judge said keep" } } });
+  expectBlindRefusal(judgeQuote, "$.items[0].data.item.quote", "quote");
+});
+
+test("M2/L1: fullwidth and zero-width forbidden keys are refused on v2", () => {
+  const fullwidth = withItem({ data: { item: { title: "A card", "ｖｅｒｄｉｃｔ": "keep" } } });
+  expectBlindRefusal(fullwidth, "$.items[0].data.item.ｖｅｒｄｉｃｔ", "ｖｅｒｄｉｃｔ");
+  const zw = withItem({ data: { item: { title: "A card", "verdict\u200b": "keep" } } });
+  expectBlindRefusal(zw, "$.items[0].data.item.verdict\u200b", "verdict");
+});
+
+test("M3: data.item.suggested is refused on a blind packet", () => {
+  const raw = withItem({
+    data: { item: { title: "A card", suggested: "promote" } },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["body"] },
+      { id: "body", component: "Text", text: { "@path": "/item/suggested" } },
+    ],
+  });
+  expectBlindRefusal(raw, "$.items[0].data.item.suggested", "suggested");
 });

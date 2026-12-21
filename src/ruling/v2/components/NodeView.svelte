@@ -65,12 +65,16 @@
   const resolved = $derived.by(() => {
     const current = node;
     if (current === undefined) return {};
-    const out: Record<string, unknown> = {};
-    for (const [key, prop] of Object.entries(current)) {
-      if (key === "id" || key === "component") continue;
-      out[key] = resolveDynamic(prop, surface.model.data, rulingCatalog.functions);
+    try {
+      const out: Record<string, unknown> = {};
+      for (const [key, prop] of Object.entries(current)) {
+        if (key === "id" || key === "component") continue;
+        out[key] = resolveDynamic(prop, surface.model.data, rulingCatalog.functions);
+      }
+      return out;
+    } catch {
+      return null;
     }
-    return out;
   });
 
   const Comp = $derived.by(() => {
@@ -80,6 +84,6 @@
   });
 </script>
 
-{#if Comp && !blocked}
+{#if Comp && !blocked && resolved}
   <Comp {surface} {id} ancestors={childAncestors} {...resolved} />
 {/if}

@@ -95,6 +95,11 @@ test("Negative Control #1: projectBlindItem & assertBlindSafePacket reject triag
   }
   expect(FORBIDDEN_SHOW_KEYS.has("suggested_value")).toBe(true);
   expect(FORBIDDEN_SHOW_KEYS.has("suggestion_reveal")).toBe(true);
+  expect(FORBIDDEN_SHOW_KEYS.has("suggested")).toBe(true);
+  expect(FORBIDDEN_SHOW_KEYS.has("suggested_action")).toBe(true);
+  expect(FORBIDDEN_SHOW_KEYS.has("suggested_label")).toBe(true);
+  expect(FORBIDDEN_SHOW_KEYS.has("predicted_value")).toBe(true);
+  expect(FORBIDDEN_SHOW_KEYS.has("agent_guess")).toBe(true);
 
   // Non-escalation: triage packet rejected in blind projection
   expect(() =>
@@ -585,4 +590,61 @@ test("A4: the v2 blind shell takes nothing triage-side", () => {
   expect(src).not.toContain("TriageWorkbench");
   expect(src).not.toContain("WaiversPreview");
   expect(src).not.toContain("Open in Editor");
+});
+
+test("M2: v1 blind gate refuses a fullwidth forbidden show key", () => {
+  expect(() =>
+    assertBlindSafePacket(
+      blindPacket({
+        items: [
+          {
+            ...makeBlindItem(),
+            show: { text: "hello", "ｖｅｒｄｉｃｔ": "LEAKED" },
+          },
+        ],
+      }),
+    ),
+  ).toThrow(BlindIsolationError);
+});
+
+test("L1: v1 blind gate refuses a zero-width forbidden show key", () => {
+  expect(() =>
+    assertBlindSafePacket(
+      blindPacket({
+        items: [
+          {
+            ...makeBlindItem(),
+            show: { text: "hello", "verdict\u200b": "LEAKED" },
+          },
+        ],
+      }),
+    ),
+  ).toThrow(BlindIsolationError);
+});
+
+test("H2: v1 blind gate allows a reviewer's quote inside a saved answer", () => {
+  expect(() =>
+    assertBlindSafePacket(
+      blindPacket({
+        answers: { c1: { answer: { action: "ack", quote: "verbatim", note: "ok" }, rev: 1 } },
+      }),
+    ),
+  ).not.toThrow();
+  expect(() =>
+    assertBlindSafePacket(
+      blindPacket({
+        items: [{ ...makeBlindItem(), show: { text: "hello", quote: "judge quote" } }],
+      }),
+    ),
+  ).toThrow(BlindIsolationError);
+});
+
+test("M3: v1 blind gate refuses show.suggested", () => {
+  expect(() =>
+    assertBlindSafePacket(
+      blindPacket({
+        items: [{ ...makeBlindItem(), show: { text: "hello", suggested: "promote" } }],
+      }),
+    ),
+  ).toThrow(BlindIsolationError);
 });

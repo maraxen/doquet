@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
-import unicodedata
 from typing import Any
+
+from doquet.shell import (
+    MAX_CARD_NODES_PER_ITEM,
+    MAX_PACKET_ITEMS,
+    fold_blind_key,
+)
 
 _BLIND_FACET_KEYS = frozenset({"deck", "surface", "adapter", "feature"})
 _BLIND_CALLS = frozenset({"agreesWithSuggestion", "isRuledAs"})
@@ -14,6 +19,8 @@ _BLIND_ANSWER_ENTRY_KEYS = frozenset(
 )
 _BLIND_SAVED_ANSWER_ENTRY_KEYS = _BLIND_ANSWER_ENTRY_KEYS | frozenset({"item_id", "client_id"})
 _NESTING_TOO_DEEP = "nesting too deep"
+_REVIEWER_ANSWER_KEYS = frozenset({"quote", "note"})
+_SHEET_ITEM_KEYS = frozenset({"item_id", "text"})
 
 
 def _is_dict(value: Any) -> bool:
@@ -21,8 +28,8 @@ def _is_dict(value: Any) -> bool:
 
 
 def _fold_key(key: str) -> str:
-    """NFKC then lowercase, used for every v2 blind key comparison."""
-    return unicodedata.normalize("NFKC", key).lower()
+    """NFKC, strip format characters, then lowercase. Same fold as v1."""
+    return fold_blind_key(key)
 
 
 def _child_refs(component: dict[str, Any]) -> list[tuple[str, str]]:
@@ -47,6 +54,12 @@ def _check_tree(item: Any) -> list[str]:
     card = item.get("card")
     if not isinstance(card, list):
         return ['missing_root: card must be an array with root id "root"']
+    if len(card) > MAX_CARD_NODES_PER_ITEM:
+        errors_limit = [
+            f"too_many_nodes: card has {len(card)} nodes; at most {MAX_CARD_NODES_PER_ITEM} are allowed"
+        ]
+    else:
+        errors_limit = []
 
     seen: dict[str, int] = {}
     nodes: list[tuple[int, str, dict[str, Any]]] = []
@@ -65,14 +78,22 @@ def _check_tree(item: Any) -> list[str]:
             seen[entry_id] = index
         nodes.append((index, entry_id, entry))
 
+    errors.extend(errors_limit)
+
     if "root" not in seen:
         errors.append('missing_root: Card tree is missing required root id "root"')
 
     ids = set(seen)
     adjacency: dict[str, list[str]] = {}
+    child_refs: dict[str, int] = {}
     for index, node_id, component in nodes:
         nxt: list[str] = []
         for ref_id, prop in _child_refs(component):
+            child_refs[ref_id] = child_refs.get(ref_id, 0) + 1
+            if child_refs[ref_id] > 1:
+                errors.append(
+                    f'shared_child: Component id "{ref_id}" is referenced as a child more than once'
+                )
             if ref_id not in ids:
                 errors.append(
                     f'dangling_child: Component "{node_id}" {prop} references missing id "{ref_id}"'
@@ -107,8 +128,9 @@ def check_tree(item: Any) -> list[str]:
     """Return structural problems in one v2 item's card tree.
 
     Codes match the TypeScript loader: duplicate_id, missing_root,
-    dangling_child, cycle. Malformed JSON-shaped input yields messages
-    and never raises. RecursionError is converted to a nesting error.
+    dangling_child, cycle, shared_child, too_many_nodes. Malformed JSON-shaped
+    input yields messages and never raises. RecursionError is converted to a
+    nesting error.
     """
     try:
         return _check_tree(item)
@@ -272,7 +294,7 @@ def _check_answer_entries(
                     name = str(key)
                     if name not in allowed:
                         errors.append(f'blind_leak: {entry_path}.{name} refuses answer key "{name}"')
-            _scan_keys(entry, entry_path, forbidden, "forbidden", errors)
+            _scan_saved_answer_forbidden(entry, entry_path, forbidden, errors)
         return
     if isinstance(answers, list):
         for index, entry in enumerate(answers):
@@ -282,7 +304,36 @@ def _check_answer_entries(
                     name = str(key)
                     if name not in allowed:
                         errors.append(f'blind_leak: {entry_path}.{name} refuses answer key "{name}"')
-            _scan_keys(entry, entry_path, forbidden, "forbidden", errors)
+            _scan_saved_answer_forbidden(entry, entry_path, forbidden, errors)
+
+
+def _scan_saved_answer_forbidden(
+    entry: Any,
+    path: str,
+    forbidden: frozenset[str],
+    errors: list[str],
+) -> None:
+    """Scan a saved-answer entry; ``quote`` and ``note`` are allowed inside ``answer``."""
+    if not _is_dict(entry):
+        _scan_keys(entry, path, forbidden, "forbidden", errors)
+        return
+    for key, nested in entry.items():
+        name = str(key)
+        child_path = f"{path}.{name}"
+        if name == "answer" and _is_dict(nested):
+            for answer_key, answer_val in nested.items():
+                answer_name = str(answer_key)
+                answer_path = f"{child_path}.{answer_name}"
+                folded = _fold_key(answer_name)
+                if folded in _REVIEWER_ANSWER_KEYS:
+                    continue
+                if folded in forbidden:
+                    errors.append(f'blind_leak: {answer_path} refuses forbidden key "{answer_name}"')
+                _scan_keys(answer_val, answer_path, forbidden, "forbidden", errors)
+            continue
+        if _fold_key(name) in forbidden:
+            errors.append(f'blind_leak: {child_path} refuses forbidden key "{name}"')
+        _scan_keys(nested, child_path, forbidden, "forbidden", errors)
 
 
 def _check_waivers(packet: dict[str, Any], errors: list[str]) -> None:
@@ -320,13 +371,42 @@ def _check_top_level(
         forbidden,
         errors,
     )
+    _check_sheet_items(packet.get("sheet_items"), identity, forbidden, errors)
     for key, value in packet.items():
         name = str(key)
-        if name in ("items", "answers", "saved_answers"):
+        if name in ("items", "answers", "saved_answers", "sheet_items"):
             continue
         if _fold_key(name) in forbidden:
             errors.append(f'blind_leak: $.{name} refuses forbidden key "{name}"')
         _scan_keys(value, f"$.{name}", forbidden, "forbidden", errors)
+
+
+def _check_sheet_items(
+    sheet_items: Any,
+    identity: frozenset[str],
+    forbidden: frozenset[str],
+    errors: list[str],
+) -> None:
+    if sheet_items is None:
+        return
+    _scan_keys(sheet_items, "$.sheet_items", identity, "identity", errors)
+    _scan_keys(sheet_items, "$.sheet_items", forbidden, "forbidden", errors)
+    if not isinstance(sheet_items, list):
+        errors.append("blind_leak: $.sheet_items refuses a non-array sheet_items value")
+        return
+    for index, entry in enumerate(sheet_items):
+        path = f"$.sheet_items[{index}]"
+        if not _is_dict(entry):
+            errors.append(f"blind_leak: {path} refuses a sheet item that is not an object")
+            continue
+        item_id = entry.get("item_id")
+        text = entry.get("text")
+        if not isinstance(item_id, str) or not isinstance(text, str):
+            errors.append(f"blind_leak: {path} refuses a sheet item without string item_id and text")
+        for key in entry:
+            name = str(key)
+            if name not in _SHEET_ITEM_KEYS:
+                errors.append(f'blind_leak: {path}.{name} refuses sheet item key "{name}"')
 
 
 def _find_blind_leaks(packet: Any) -> list[str]:

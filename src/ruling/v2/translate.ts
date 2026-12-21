@@ -1,5 +1,5 @@
 import { choicesFor } from "../choices";
-import { FORBIDDEN_SHOW_KEYS } from "../blind-filter";
+import { FORBIDDEN_SHOW_KEYS, foldBlindKey } from "../blind-filter";
 import { formatSeriesAssertionSummary } from "../triage-filter";
 import type {
   AckAnswerSpec,
@@ -141,7 +141,7 @@ function facetRecord(
   const out: Record<string, FacetValue> = {};
   for (const [key, value] of Object.entries(facets)) {
     if (mode === "blind" && !BLIND_FACET_KEYS.has(key)) continue;
-    if (mode === "blind" && FORBIDDEN_SHOW_KEYS.has(key.toLowerCase())) continue;
+    if (mode === "blind" && FORBIDDEN_SHOW_KEYS.has(foldBlindKey(key))) continue;
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
       out[key] = value;
     }

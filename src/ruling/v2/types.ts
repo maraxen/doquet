@@ -125,6 +125,7 @@ export type LoadErrorCode =
   | "missing_root"
   | "dangling_child"
   | "cycle"
+  | "shared_child"
   | "unknown_component"
   | "unknown_function"
   | "unknown_action"
@@ -138,7 +139,10 @@ export type LoadErrorCode =
   | "duplicate_item"
   | "duplicate_view"
   | "bad_default_view"
-  | "nesting_too_deep";
+  | "nesting_too_deep"
+  | "too_many_items"
+  | "too_many_nodes"
+  | "packet_too_large";
 
 export type LoadError = {
   code: LoadErrorCode;

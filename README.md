@@ -139,6 +139,8 @@ The exports are raw `.ts` and `.svelte` files, not a prebuilt bundle. A consumer
 
 Two tabs ruling the same item at once: the last write wins on the server. The losing tab shows "Another tab changed N item(s)".
 
+Blind checks refuse known agent-output field names (`suggested`, `suggested_action`, `suggested_label`, `predicted`, `predicted_value`, `agent_guess`, and the rest of `FORBIDDEN_SHOW_KEYS`); producers must not put agent output under other names.
+
 ## Tests
 
 Run each file once; do not run a whole suite at once.
@@ -168,7 +170,7 @@ Python:
 - The triage and blind workbenches are retired. Carried over: the sheet list, batch rulings, filters and search, the editor link, the key legend, paging, and the offline `labels.json` download.
 - `inject_packet` and `standalone_page` accept v1 and v2. A blind packet that would show agent data is refused with `PacketError` before any page is built.
 - Payload and wire: the v2 schema is new; saved answers for v1 packets are unchanged from 0.1.2.
-- The artifact JS bundle is 191,957 B (0.1.2: 165,647 B).
+- The artifact JS bundle is 196,277 B (0.1.2: 165,647 B).
 
 ### 0.1.2
 

@@ -931,3 +931,146 @@ test("a native v2 packet may carry sheet_items", () => {
     { item_id: "sheet-1", text: "Offline figure" },
   ]);
 });
+
+test("M1: loadPacket refuses a leaky v1 blind packet", () => {
+  const v1 = {
+    packet_id: "pkt-v1-leaky",
+    created_at: "2026-01-01T00:00:00Z",
+    epistemic_mode: "blind",
+    origin: { host: "h", store_kind: "s", store_path: "p", session_id: "sid", task_id: "t" },
+    items: [
+      {
+        client_id: "c1",
+        item_id: "c1",
+        feature: "f",
+        adapter: "a",
+        inputs_sha256: "abc",
+        answer: { kind: "binary", positive: "present", negative: "absent" },
+        show: { text: "hello", verdict: "LEAKED-VERDICT", prediction: "present" },
+        subject_key: "SECRET-SUBJECT",
+      },
+    ],
+  };
+  const result = loadPacket(v1);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.some((error) => error.code === "blind_leak")).toBe(true);
+});
+
+test("M2: loadPacket refuses a v1 blind packet with a fullwidth forbidden key", () => {
+  const v1 = {
+    packet_id: "pkt-v1-fullwidth",
+    created_at: "2026-01-01T00:00:00Z",
+    epistemic_mode: "blind",
+    origin: { host: "h", store_kind: "s", store_path: "p", session_id: "sid", task_id: "t" },
+    items: [
+      {
+        client_id: "c1",
+        item_id: "c1",
+        feature: "f",
+        adapter: "a",
+        inputs_sha256: "abc",
+        answer: { kind: "binary", positive: "present", negative: "absent" },
+        show: { text: "hello", "ｖｅｒｄｉｃｔ": "LEAKED" },
+      },
+    ],
+  };
+  const result = loadPacket(v1);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.some((error) => error.code === "blind_leak")).toBe(true);
+});
+
+test("M4: and/or arity and not value are checked at load", () => {
+  const badAnd = packetWithItem({
+    card: [
+      {
+        id: "root",
+        component: "Reveal",
+        when: { "@call": "and", args: { values: [true] } },
+        child: "body",
+      },
+      { id: "body", component: "Text", text: "Hello" },
+    ],
+  });
+  const andResult = loadPacket(badAnd);
+  expect(andResult.ok).toBe(false);
+  if (!andResult.ok) {
+    expect(andResult.errors.some((error) => error.message.includes("at least 2"))).toBe(true);
+  }
+
+  const badNot = packetWithItem({
+    card: [
+      {
+        id: "root",
+        component: "Reveal",
+        when: { "@call": "not", args: {} },
+        child: "body",
+      },
+      { id: "body", component: "Text", text: "Hello" },
+    ],
+  });
+  expect(loadPacket(badNot).ok).toBe(false);
+
+  const missingValue = packetWithItem({
+    card: [
+      {
+        id: "root",
+        component: "Reveal",
+        when: { "@call": "isRuledAs" },
+        child: "body",
+      },
+      { id: "body", component: "Text", text: "Hello" },
+    ],
+  });
+  expect(loadPacket(missingValue).ok).toBe(false);
+});
+
+test("M5: a diamond DAG is refused as shared_child", () => {
+  const raw = packetWithItem({
+    card: [
+      { id: "root", component: "Card", children: ["a0", "b0"] },
+      { id: "a0", component: "Column", children: ["leaf"] },
+      { id: "b0", component: "Column", children: ["leaf"] },
+      { id: "leaf", component: "Text", text: "x" },
+    ],
+  });
+  const result = loadPacket(raw);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.some((error) => error.code === "shared_child")).toBe(true);
+});
+
+test("M6: too many items and too many card nodes are refused", () => {
+  const packet = validChoicePacket();
+  const item = packet.items[0]!;
+  const manyItems = {
+    ...packet,
+    items: Array.from({ length: 10_001 }, (_, i) => ({ ...item, item_id: `item-${i}` })),
+  };
+  const itemsResult = loadPacket(manyItems);
+  expect(itemsResult.ok).toBe(false);
+  if (!itemsResult.ok) {
+    expect(itemsResult.errors.some((error) => error.code === "too_many_items")).toBe(true);
+  }
+
+  const nodes = Array.from({ length: 1_000 }, (_, i) => ({
+    id: `n${i}`,
+    component: "Text",
+    text: "x",
+  }));
+  const manyNodes = packetWithItem({
+    card: [{ id: "root", component: "Card", children: ["n0"] }, ...nodes],
+  });
+  const nodesResult = loadPacket(manyNodes);
+  expect(nodesResult.ok).toBe(false);
+  if (!nodesResult.ok) {
+    expect(nodesResult.errors.some((error) => error.code === "too_many_nodes")).toBe(true);
+  }
+});
+
+test("L3: isSafeUrl refuses https:javascript: and accepts https://", () => {
+  expect(isSafeUrl("https:javascript:alert(1)")).toBe(false);
+  expect(isSafeUrl("http:javascript:alert(1)")).toBe(false);
+  expect(isSafeUrl("https://ok.example/x")).toBe(true);
+});
