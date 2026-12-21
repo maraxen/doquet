@@ -1,0 +1,67 @@
+{
+  "expected_saved": {
+    "classification": "fixed"
+  },
+  "input": {
+    "kind": "choice",
+    "value": "fixed"
+  },
+  "kind": "classify-default",
+  "note": null,
+  "packet": {
+    "a2ui_version": "1.0",
+    "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+    "epistemic_mode": "triage",
+    "items": [
+      {
+        "card": [
+          {
+            "children": [
+              "n1"
+            ],
+            "component": "Card",
+            "id": "root"
+          },
+          {
+            "component": "Choices",
+            "id": "n1"
+          }
+        ],
+        "data": {
+          "item": {
+            "title": "classify-default helper"
+          }
+        },
+        "inputs_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "item_id": "classify-default-1",
+        "ruling": {
+          "choices": [
+            {
+              "label": "Fixed",
+              "value": "fixed"
+            },
+            {
+              "label": "False positive",
+              "value": "false_positive"
+            },
+            {
+              "label": "Accepted",
+              "value": "accepted"
+            }
+          ],
+          "kind": "choice",
+          "options": [
+            "fixed",
+            "false_positive",
+            "accepted"
+          ]
+        }
+      }
+    ],
+    "packet_id": "pkt-v2-helper-classify-default",
+    "schema": "doquet/2"
+  },
+  "v1_answer": {
+    "kind": "classify"
+  }
+}

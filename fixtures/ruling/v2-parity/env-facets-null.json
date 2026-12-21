@@ -1,0 +1,69 @@
+{
+  "name": "item facets is null",
+  "expect": {
+    "refuse": "unsupported_schema"
+  },
+  "packet": {
+    "schema": "doquet/2",
+    "epistemic_mode": "triage",
+    "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+    "a2ui_version": "1.0",
+    "packet_id": "pkt-parity",
+    "items": [
+      {
+        "item_id": "item-1",
+        "inputs_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "facets": null,
+        "ruling": {
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "keep",
+              "label": "Keep",
+              "key": "y",
+              "swipe": "right"
+            },
+            {
+              "value": "revise",
+              "label": "Revise",
+              "key": "n",
+              "swipe": "left"
+            }
+          ],
+          "note": "optional"
+        },
+        "data": {
+          "item": {
+            "source_file": "src/example.ts",
+            "finding_id": "find-001",
+            "suggested_fix": "Rename the helper.",
+            "node_id": "node-12",
+            "gate": "lint",
+            "title": "A synthetic finding",
+            "body": "The helper name is unclear.",
+            "url": "https://example.com/docs"
+          }
+        },
+        "card": [
+          {
+            "id": "root",
+            "component": "Card",
+            "title": {
+              "@path": "/item/title"
+            },
+            "children": [
+              "body"
+            ]
+          },
+          {
+            "id": "body",
+            "component": "Text",
+            "text": {
+              "@path": "/item/body"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

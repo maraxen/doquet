@@ -1,0 +1,60 @@
+{
+  "expected_saved": {
+    "classification": "x"
+  },
+  "input": {
+    "kind": "choice",
+    "value": "x"
+  },
+  "kind": "classify",
+  "note": null,
+  "packet": {
+    "a2ui_version": "1.0",
+    "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+    "epistemic_mode": "triage",
+    "items": [
+      {
+        "card": [
+          {
+            "children": [
+              "n1"
+            ],
+            "component": "Card",
+            "id": "root"
+          },
+          {
+            "component": "Choices",
+            "id": "n1"
+          }
+        ],
+        "data": {
+          "item": {
+            "title": "classify helper"
+          }
+        },
+        "inputs_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "item_id": "classify-1",
+        "ruling": {
+          "choices": [
+            {
+              "label": "X",
+              "value": "x"
+            }
+          ],
+          "kind": "choice",
+          "options": [
+            "x"
+          ]
+        }
+      }
+    ],
+    "packet_id": "pkt-v2-helper-classify",
+    "schema": "doquet/2"
+  },
+  "v1_answer": {
+    "kind": "classify",
+    "options": [
+      "x"
+    ]
+  }
+}

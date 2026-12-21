@@ -3,6 +3,7 @@ import {
   type FunctionImpl,
   type FunctionRegistry,
 } from "./a2ui/resolve";
+import catalogDocument from "./catalog.json";
 import type { A2uiComponent, LoadError } from "./types";
 
 export const CATALOG_ID = "https://github.com/maraxen/doquet/catalogs/ruling/v1";
@@ -14,12 +15,15 @@ export type PropKind =
   | "dynamicString"
   | "dynamicBoolean"
   | "dynamicValue"
+  | "dynamicBooleanList"
   | "componentId"
   | "childList"
   | "action"
   | "stringList";
 
 type PropSpec = { kind: PropKind; required?: boolean };
+
+export type FunctionArgSpec = { kind: PropKind; required?: boolean };
 
 const RESERVED_KEYS = new Set(["id", "component", "action"]);
 
@@ -95,118 +99,10 @@ for (const [name, impl] of CATALOG_FUNCTIONS) {
   functions.set(name, impl);
 }
 
-const components: Record<string, { props: Record<string, PropSpec> }> = {
-  Card: {
-    props: {
-      title: { kind: "dynamicString" },
-      children: { kind: "childList" },
-    },
-  },
-  Column: {
-    props: {
-      children: { kind: "childList", required: true },
-    },
-  },
-  Row: {
-    props: {
-      children: { kind: "childList", required: true },
-    },
-  },
-  Section: {
-    props: {
-      title: { kind: "dynamicString", required: true },
-      children: { kind: "childList" },
-    },
-  },
-  Divider: { props: {} },
-  Text: {
-    props: {
-      text: { kind: "dynamicString", required: true },
-    },
-  },
-  Markdown: {
-    props: {
-      text: { kind: "dynamicString", required: true },
-    },
-  },
-  Quote: {
-    props: {
-      text: { kind: "dynamicString", required: true },
-      cite: { kind: "dynamicString" },
-    },
-  },
-  Code: {
-    props: {
-      text: { kind: "dynamicString", required: true },
-      language: { kind: "string" },
-    },
-  },
-  Diff: {
-    props: {
-      before: { kind: "dynamicString", required: true },
-      after: { kind: "dynamicString", required: true },
-    },
-  },
-  Image: {
-    props: {
-      src: { kind: "dynamicString", required: true },
-      alt: { kind: "dynamicString", required: true },
-      targetWidthPx: { kind: "number" },
-    },
-  },
-  Metric: {
-    props: {
-      label: { kind: "dynamicString", required: true },
-      value: { kind: "dynamicValue", required: true },
-      unit: { kind: "dynamicString" },
-    },
-  },
-  Tags: {
-    props: {
-      values: { kind: "dynamicValue", required: true },
-    },
-  },
-  Evidence: {
-    props: {
-      items: { kind: "dynamicValue", required: true },
-    },
-  },
-  Suggestion: {
-    props: {
-      value: { kind: "dynamicString", required: true },
-      text: { kind: "dynamicString" },
-    },
-  },
-  Reveal: {
-    props: {
-      when: { kind: "dynamicBoolean", required: true },
-      child: { kind: "componentId", required: true },
-    },
-  },
-  Choices: { props: {} },
-  OpenLink: {
-    props: {
-      url: { kind: "dynamicString", required: true },
-      label: { kind: "dynamicString", required: true },
-    },
-  },
-  Copy: {
-    props: {
-      text: { kind: "dynamicString", required: true },
-      label: { kind: "dynamicString", required: true },
-    },
-  },
-  TagVerdicts: { props: {} },
-  ProseRewrite: { props: {} },
-  ConflictSides: { props: {} },
-  Candidates: { props: {} },
-  CommandPreview: { props: {} },
-  Waivers: {
-    props: {
-      items: { kind: "dynamicValue" },
-    },
-  },
-};
+const components = catalogDocument.components as Record<
+  string,
+  { props: Record<string, PropSpec> }
+>;
 
 export const rulingCatalog: {
   components: Record<string, { props: Record<string, { kind: PropKind; required?: boolean }> }>;
@@ -245,6 +141,13 @@ function isChildList(value: unknown): boolean {
 
 function isStringList(value: unknown): boolean {
   return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+
+function isDynamicBooleanList(value: unknown): boolean {
+  if (!Array.isArray(value)) return false;
+  return value.every(
+    (entry) => typeof entry === "boolean" || isWellFormedBinding(entry) || isWellFormedCall(entry),
+  );
 }
 
 function isAction(value: unknown): boolean {
@@ -297,6 +200,14 @@ function checkKind(
     return badProps(
       prop,
       `Component "${componentId}" prop "${prop}" must be a boolean, binding or call`,
+    );
+  }
+
+  if (kind === "dynamicBooleanList") {
+    if (isDynamicBooleanList(value)) return undefined;
+    return badProps(
+      prop,
+      `Component "${componentId}" prop "${prop}" must be a boolean list, binding or call list`,
     );
   }
 
