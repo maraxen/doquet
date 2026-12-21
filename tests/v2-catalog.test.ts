@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { resolveDynamic } from "../src/ruling/v2/a2ui/resolve";
 import {
   CATALOG_ID,
@@ -9,6 +11,33 @@ import {
 } from "../src/ruling/v2/catalog";
 import { loadPacket } from "../src/ruling/v2/load";
 import type { A2uiComponent, PacketV2 } from "../src/ruling/v2/types";
+
+const CATALOG_JSON_PATH = join(import.meta.dir, "..", "src", "ruling", "v2", "catalog.json");
+
+const PROP_KINDS = new Set([
+  "string",
+  "number",
+  "boolean",
+  "dynamicString",
+  "dynamicBoolean",
+  "dynamicValue",
+  "componentId",
+  "childList",
+  "action",
+  "stringList",
+]);
+
+function readCatalogJson(): {
+  id: string;
+  components: Record<string, unknown>;
+  functions: Record<string, { args?: unknown; returns?: unknown }>;
+} {
+  return JSON.parse(readFileSync(CATALOG_JSON_PATH, "utf8")) as {
+    id: string;
+    components: Record<string, unknown>;
+    functions: Record<string, { args?: unknown; returns?: unknown }>;
+  };
+}
 
 const CATALOG = "https://github.com/maraxen/doquet/catalogs/ruling/v1";
 
@@ -832,4 +861,36 @@ test("isRuledAs is false when args.value is undefined even if the item is ruled 
       dataModel({ ruling: { status: "ruled", value: "promote" } }),
     ),
   ).toBe(false);
+});
+
+test("catalog.json lists exactly COMPONENT_NAMES and FUNCTION_NAMES", () => {
+  const catalog = readCatalogJson();
+  expect(catalog.id).toBe(CATALOG_ID);
+  expect(Object.keys(catalog.components).sort()).toEqual([...COMPONENT_NAMES].sort());
+  expect(Object.keys(catalog.functions).sort()).toEqual([...FUNCTION_NAMES].sort());
+});
+
+test("rulingCatalog.components equals catalog.json components", () => {
+  const catalog = readCatalogJson();
+  expect(rulingCatalog.components).toEqual(catalog.components);
+});
+
+test("every function entry has args and a returns kind", () => {
+  const catalog = readCatalogJson();
+  const names = Object.keys(catalog.functions);
+  expect(names.length).toBeGreaterThan(0);
+  for (const name of names) {
+    const entry = catalog.functions[name];
+    expect(entry).toBeDefined();
+    expect(entry?.args).toBeDefined();
+    expect(entry?.args !== null && typeof entry?.args === "object" && !Array.isArray(entry?.args)).toBe(
+      true,
+    );
+    expect(typeof entry?.returns).toBe("string");
+    expect(PROP_KINDS.has(entry?.returns as string)).toBe(true);
+    for (const kind of Object.values(entry?.args as Record<string, unknown>)) {
+      expect(typeof kind).toBe("string");
+      expect(PROP_KINDS.has(kind as string)).toBe(true);
+    }
+  }
 });

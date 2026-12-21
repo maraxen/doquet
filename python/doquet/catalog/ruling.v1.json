@@ -1,0 +1,165 @@
+{
+  "id": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "components": {
+    "Card": {
+      "props": {
+        "title": { "kind": "dynamicString" },
+        "children": { "kind": "childList" }
+      }
+    },
+    "Column": {
+      "props": {
+        "children": { "kind": "childList", "required": true }
+      }
+    },
+    "Row": {
+      "props": {
+        "children": { "kind": "childList", "required": true }
+      }
+    },
+    "Section": {
+      "props": {
+        "title": { "kind": "dynamicString", "required": true },
+        "children": { "kind": "childList" }
+      }
+    },
+    "Divider": { "props": {} },
+    "Text": {
+      "props": {
+        "text": { "kind": "dynamicString", "required": true }
+      }
+    },
+    "Markdown": {
+      "props": {
+        "text": { "kind": "dynamicString", "required": true }
+      }
+    },
+    "Quote": {
+      "props": {
+        "text": { "kind": "dynamicString", "required": true },
+        "cite": { "kind": "dynamicString" }
+      }
+    },
+    "Code": {
+      "props": {
+        "text": { "kind": "dynamicString", "required": true },
+        "language": { "kind": "string" }
+      }
+    },
+    "Diff": {
+      "props": {
+        "before": { "kind": "dynamicString", "required": true },
+        "after": { "kind": "dynamicString", "required": true }
+      }
+    },
+    "Image": {
+      "props": {
+        "src": { "kind": "dynamicString", "required": true },
+        "alt": { "kind": "dynamicString", "required": true },
+        "targetWidthPx": { "kind": "number" }
+      }
+    },
+    "Metric": {
+      "props": {
+        "label": { "kind": "dynamicString", "required": true },
+        "value": { "kind": "dynamicValue", "required": true },
+        "unit": { "kind": "dynamicString" }
+      }
+    },
+    "Tags": {
+      "props": {
+        "values": { "kind": "dynamicValue", "required": true }
+      }
+    },
+    "Evidence": {
+      "props": {
+        "items": { "kind": "dynamicValue", "required": true }
+      }
+    },
+    "Suggestion": {
+      "props": {
+        "value": { "kind": "dynamicString", "required": true },
+        "text": { "kind": "dynamicString" }
+      }
+    },
+    "Reveal": {
+      "props": {
+        "when": { "kind": "dynamicBoolean", "required": true },
+        "child": { "kind": "componentId", "required": true }
+      }
+    },
+    "Choices": { "props": {} },
+    "OpenLink": {
+      "props": {
+        "url": { "kind": "dynamicString", "required": true },
+        "label": { "kind": "dynamicString", "required": true }
+      }
+    },
+    "Copy": {
+      "props": {
+        "text": { "kind": "dynamicString", "required": true },
+        "label": { "kind": "dynamicString", "required": true }
+      }
+    },
+    "TagVerdicts": { "props": {} },
+    "ProseRewrite": { "props": {} },
+    "ConflictSides": { "props": {} },
+    "Candidates": { "props": {} },
+    "CommandPreview": { "props": {} },
+    "Waivers": {
+      "props": {
+        "items": { "kind": "dynamicValue" }
+      }
+    }
+  },
+  "functions": {
+    "and": {
+      "args": { "values": "dynamicValue" },
+      "returns": "boolean"
+    },
+    "or": {
+      "args": { "values": "dynamicValue" },
+      "returns": "boolean"
+    },
+    "not": {
+      "args": { "value": "dynamicBoolean" },
+      "returns": "boolean"
+    },
+    "isRuled": {
+      "args": { "ruling": "dynamicValue" },
+      "returns": "boolean"
+    },
+    "isUnruled": {
+      "args": { "ruling": "dynamicValue" },
+      "returns": "boolean"
+    },
+    "isSkipped": {
+      "args": { "ruling": "dynamicValue" },
+      "returns": "boolean"
+    },
+    "isRuledAs": {
+      "args": { "ruling": "dynamicValue", "value": "dynamicValue" },
+      "returns": "boolean"
+    },
+    "agreesWithSuggestion": {
+      "args": { "ruling": "dynamicValue", "suggested": "dynamicValue" },
+      "returns": "boolean"
+    },
+    "isBlind": {
+      "args": { "mode": "dynamicString" },
+      "returns": "boolean"
+    },
+    "isTriage": {
+      "args": { "mode": "dynamicString" },
+      "returns": "boolean"
+    },
+    "facetEquals": {
+      "args": {
+        "facets": "dynamicValue",
+        "key": "dynamicString",
+        "value": "dynamicValue"
+      },
+      "returns": "boolean"
+    }
+  }
+}
