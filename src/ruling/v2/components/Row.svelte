@@ -8,14 +8,15 @@
     id: string;
     children?: unknown;
     ancestors?: string[];
+    actionsLocked?: boolean;
   }
 
-  let { surface, children, ancestors = [] }: Props = $props();
+  let { surface, children, ancestors = [], actionsLocked = false }: Props = $props();
   const ids = $derived(childIds(children));
 </script>
 
 <div class="a2ui-row">
   {#each ids as childId (childId)}
-    <NodeView {surface} id={childId} {ancestors} />
+    <NodeView {surface} id={childId} {ancestors} {actionsLocked} />
   {/each}
 </div>

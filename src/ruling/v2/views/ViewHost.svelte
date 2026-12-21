@@ -17,10 +17,16 @@
     states: Map<string, RulingState>;
     touch: boolean;
     translated?: boolean;
+    pageEpoch?: number;
+    actionsLocked?: boolean;
     onRule: (itemId: string, ruling: { value: unknown; note: string | undefined }) => void;
     onSkip: (itemId: string) => void;
     onUndo: () => void;
-    onBatch?: (itemIds: string[], value: unknown, note?: string) => void | boolean | Promise<boolean | void>;
+    onBatch?: (
+      itemIds: string[],
+      value: unknown,
+      note?: string,
+    ) => void | boolean | string[] | Promise<boolean | string[] | void>;
     onPromoteRelayed?: (itemIds: string[]) => void | boolean | Promise<boolean | void>;
     onOpenEditor?: (itemId: string) => void;
     showEditor?: boolean;
@@ -34,6 +40,8 @@
     states,
     touch,
     translated = false,
+    pageEpoch = 0,
+    actionsLocked = false,
     onRule,
     onSkip,
     onUndo,
@@ -149,6 +157,7 @@
         {surfaces}
         {states}
         sortBy={active.sort_by}
+        {actionsLocked}
         {onRule}
         {onSkip}
         {onUndo}
@@ -163,6 +172,7 @@
         {states}
         groupBy={active.group_by}
         sortBy={active.sort_by}
+        {actionsLocked}
         {onRule}
         {onSkip}
         {onUndo}
@@ -179,6 +189,8 @@
         sortBy={active.sort_by}
         {blind}
         {translated}
+        {pageEpoch}
+        {actionsLocked}
         {onRule}
         {onSkip}
         {onUndo}

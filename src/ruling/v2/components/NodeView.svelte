@@ -54,9 +54,10 @@
     surface: ItemSurface;
     id: string;
     ancestors?: string[];
+    actionsLocked?: boolean;
   }
 
-  let { surface, id, ancestors = [] }: Props = $props();
+  let { surface, id, ancestors = [], actionsLocked = false }: Props = $props();
 
   const blocked = $derived(ancestors.includes(id) || ancestors.length > 64);
   const childAncestors = $derived([...ancestors, id]);
@@ -85,5 +86,5 @@
 </script>
 
 {#if Comp && !blocked && resolved}
-  <Comp {surface} {id} ancestors={childAncestors} {...resolved} />
+  <Comp {surface} {id} ancestors={childAncestors} {actionsLocked} {...resolved} />
 {/if}

@@ -15,9 +15,10 @@
   interface Props {
     surface: ItemSurface;
     id: string;
+    actionsLocked?: boolean;
   }
 
-  let { surface, id }: Props = $props();
+  let { surface, id, actionsLocked = false }: Props = $props();
 
   const spec = $derived(surface.ruling);
   const draft = $derived(surface.draft);
@@ -55,6 +56,7 @@
   );
 
   function ruleChoice(choice: Choice): void {
+    if (actionsLocked) return;
     if (spec.kind === "preview") return;
     if (noteBlocksDispatch(spec, draft.note)) {
       draft.noteError = NOTE_REQUIRED_MESSAGE;
@@ -139,7 +141,7 @@
       primary={primaryChoice(spec)}
       {chosen}
       size="large"
-      disabled={false}
+      disabled={actionsLocked}
       irreversible={spec.kind === "choice" || spec.kind === "ack" || spec.kind === "approve"
         ? (spec.irreversible ?? [])
         : []}

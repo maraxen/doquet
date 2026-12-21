@@ -41,25 +41,44 @@ export function ruleItem(
   onRule(item.item_id, { value, note });
 }
 
-const LIST_BOARD_CONTROL_SELECTOR =
-  "button, a[href], summary, [role=button], input, textarea, select, [contenteditable]";
+const LIST_BOARD_FIELD_SELECTOR = "input, textarea, select, [contenteditable]";
+const LIST_BOARD_CONTROL_SELECTOR = "button, a[href], summary, [role=button]";
 
-/** A focused control keeps its own keys, including Enter and Space. */
-export function listBoardKeysBlockedByTarget(target: EventTarget | null): boolean {
-  if (keysBlockedByTarget(target)) return true;
+function targetClosest(target: EventTarget | null, selector: string): boolean {
   if (target === null || typeof target !== "object") return false;
   const node = target as {
     closest?: (selector: string) => unknown;
     tagName?: string;
     getAttribute?: (name: string) => string | null;
+    isContentEditable?: boolean;
   };
   if (typeof node.closest === "function") {
-    return node.closest(LIST_BOARD_CONTROL_SELECTOR) !== null;
+    return node.closest(selector) !== null;
   }
   const tag = node.tagName;
+  if (selector === LIST_BOARD_FIELD_SELECTOR) {
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+    if (node.isContentEditable === true) return true;
+    return false;
+  }
   if (tag === "BUTTON" || tag === "SUMMARY" || tag === "A") return true;
   if (typeof node.getAttribute === "function" && node.getAttribute("role") === "button") return true;
   return false;
+}
+
+/** Focus in a text field blocks every list/board key. */
+export function listBoardKeysBlockedByTarget(target: EventTarget | null): boolean {
+  if (keysBlockedByTarget(target)) return true;
+  return targetClosest(target, LIST_BOARD_FIELD_SELECTOR);
+}
+
+/** Focus on a button, link, summary or role=button leaves Enter and Space to that control. */
+export function listBoardControlKeepsEnterSpace(target: EventTarget | null): boolean {
+  return targetClosest(target, LIST_BOARD_CONTROL_SELECTOR);
+}
+
+function isEnterOrSpace(key: string): boolean {
+  return key === "Enter" || key === " " || key === "Spacebar";
 }
 
 /** Shared list/board keys: choice keys, s, u/z, j/k, Enter. */
@@ -86,6 +105,7 @@ export function handleListBoardKey(
   }
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (inField) return;
+  if (listBoardControlKeepsEnterSpace(ev.target) && isEnterOrSpace(ev.key)) return;
   if (ev.key === "u" || ev.key === "z") {
     ev.preventDefault();
     opts.onUndo();

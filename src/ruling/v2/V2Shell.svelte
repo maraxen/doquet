@@ -56,7 +56,7 @@
   type QueueItem =
     | { kind: "save"; job: SaveJob }
     | { kind: "undo" }
-    | { kind: "batch"; jobs: SaveJob[]; batch?: BatchSubmission; resolve?: (ok: boolean) => void }
+    | { kind: "batch"; jobs: SaveJob[]; batch?: BatchSubmission; resolve?: (ok: boolean | string[]) => void }
     | { kind: "promote"; itemIds: string[]; resolve?: (ok: boolean) => void };
 
   let { packet: packetProp, channelFactory, touch: touchProp, translated: translatedProp = false }: Props = $props();
@@ -86,6 +86,8 @@
   let conflictCount = $state(0);
   let activeViewType = $state<"stack" | "list" | "board">("list");
   let busy = $state(false);
+  let paging = $state(false);
+  let pageEpoch = $state(0);
   let queueLen = $state(0);
 
   let savedAnswersLoaded = false;
@@ -282,6 +284,17 @@
     stillOpenCount = snap?.still_open_count;
   }
 
+  function abandonQueue(): void {
+    for (const item of queue) {
+      if (item.kind === "batch" || item.kind === "promote") item.resolve?.(false);
+    }
+    queue.length = 0;
+    queueLen = 0;
+    batchQueued = false;
+    promoteQueued = false;
+    pageEpoch += 1;
+  }
+
   function reseedFromSnapshot(snap: WorkbenchSnapshot): void {
     const loaded = loadPacket(rawFromSnapshot(snap));
     if (!loaded.ok) {
@@ -291,8 +304,7 @@
     packet = loaded.packet;
     translated = loaded.translated;
     undoStack.length = 0;
-    queue.length = 0;
-    queueLen = 0;
+    abandonQueue();
     mountItems(packet);
     applySnapshotCounts(snap);
   }
@@ -324,6 +336,7 @@
     }
     const previous = currentState(job.itemId);
     const previousEntry = ch.snapshot.answers[job.itemId];
+    const submittedDraft = draftFingerprint(job.itemId);
     busy = true;
     try {
       const res = await ch.submitRule({
@@ -350,8 +363,12 @@
       undoStack.push([{ itemId: job.itemId, previous, previousEntry }]);
       saveError = null;
       undoNotice = null;
-      dirtyDrafts.delete(job.itemId);
-      markDraftSynced(job.itemId);
+      if (draftFingerprint(job.itemId) === submittedDraft) {
+        dirtyDrafts.delete(job.itemId);
+        markDraftSynced(job.itemId);
+      } else {
+        dirtyDrafts.add(job.itemId);
+      }
     } catch (err) {
       saveError = channelErrorText(ch, undefined, err);
     } finally {
@@ -367,6 +384,7 @@
     note: string | undefined,
   ): Promise<void> {
     const job = { itemId, answer, rewrite, note };
+    if (paging) return;
     if (busy) {
       enqueueSave(job);
       return;
@@ -402,7 +420,7 @@
     return { itemId, answer, rewrite: null, note: undefined };
   }
 
-  async function executeBatch(jobs: SaveJob[], batch?: BatchSubmission): Promise<boolean> {
+  async function executeBatch(jobs: SaveJob[], batch?: BatchSubmission): Promise<boolean | string[]> {
     const ch = channel;
     if (batch && ch && typeof ch.submitBatch === "function") {
       if (!ch.canRule || !ch.snapshot) {
@@ -426,6 +444,13 @@
           return false;
         }
         const appliedIds = Array.isArray(res.applied) ? new Set(res.applied) : null;
+        if (appliedIds === null) {
+          const anySaved = jobs.some((job) => ch.snapshot?.answers[job.itemId]?.answer !== undefined);
+          if (!anySaved) {
+            saveError = "The batch was sent; refresh to see what was saved.";
+            return false;
+          }
+        }
         const appliedFrame: UndoEntry[] = [];
         for (const job of jobs) {
           const saved = ch.snapshot?.answers[job.itemId];
@@ -443,17 +468,14 @@
           if (prior) appliedFrame.push(prior);
         }
         if (appliedFrame.length > 0) undoStack.push(appliedFrame);
-        const refusedCount =
-          res.refused && typeof res.refused === "object"
-            ? Object.keys(res.refused).length
-            : jobs.filter((job) => (appliedIds !== null ? !appliedIds.has(job.itemId) : false)).length;
+        const refusedCount = jobs.length - appliedFrame.length;
         if (refusedCount > 0) {
           saveError = `${refusedCount} refused`;
         } else {
           saveError = null;
         }
         undoNotice = null;
-        return appliedFrame.length === jobs.length;
+        return appliedFrame.map((entry) => entry.itemId);
       } catch (err) {
         saveError = channelErrorText(ch, undefined, err);
         return false;
@@ -512,7 +534,7 @@
     }
     if (frame.length > 0) undoStack.push(frame);
     await pump();
-    return frame.length === jobs.length;
+    return frame.map((entry) => entry.itemId);
   }
 
   function batchSubmissionOf(itemIds: string[], value: unknown, note = ""): BatchSubmission | undefined {
@@ -546,14 +568,15 @@
     return undefined;
   }
 
-  async function onBatch(itemIds: string[], value: unknown, note = ""): Promise<boolean> {
+  async function onBatch(itemIds: string[], value: unknown, note = ""): Promise<boolean | string[]> {
+    if (paging) return false;
     const jobs = itemIds.map((id) => jobForChoice(id, value)).filter((job): job is SaveJob => job !== null);
     if (jobs.length === 0) return false;
     const batch = batchSubmissionOf(itemIds, value, note);
     if (busy) {
       if (batchQueued) return false;
       batchQueued = true;
-      return await new Promise<boolean>((resolve) => {
+      return await new Promise<boolean | string[]>((resolve) => {
         queue.push({ kind: "batch", jobs, batch, resolve });
         queueLen = queue.length;
       });
@@ -632,10 +655,12 @@
       });
     }
     if (jobs.length === 0) return false;
-    return executeBatch(jobs);
+    const result = await executeBatch(jobs);
+    return Array.isArray(result) ? result.length === jobs.length : result;
   }
 
   async function onPromoteRelayed(itemIds: string[]): Promise<boolean> {
+    if (paging) return false;
     if (itemIds.length === 0) return false;
     if (busy) {
       if (promoteQueued) return false;
@@ -652,6 +677,7 @@
     const ch = channel;
     if (!ch?.nextPage) return;
     if (busy || queue.length > 0) return;
+    paging = true;
     busy = true;
     try {
       const ok = await ch.nextPage();
@@ -660,7 +686,11 @@
         return;
       }
       reseedFromSnapshot(ch.snapshot);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      saveError = `Could not load the next page: ${message}`;
     } finally {
+      paging = false;
       busy = false;
       await pump();
     }
@@ -740,6 +770,7 @@
   }
 
   async function onUndo(): Promise<void> {
+    if (paging) return;
     if (busy) {
       queue.push({ kind: "undo" });
       queueLen = queue.length;
@@ -877,6 +908,8 @@
   {states}
   {touch}
   {translated}
+  {pageEpoch}
+  actionsLocked={paging}
   {onRule}
   {onSkip}
   onUndo={() => void onUndo()}

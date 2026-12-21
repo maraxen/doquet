@@ -7,11 +7,12 @@
     when?: unknown;
     child?: unknown;
     ancestors?: string[];
+    actionsLocked?: boolean;
   }
 
-  let { surface, when, child, ancestors = [] }: Props = $props();
+  let { surface, when, child, ancestors = [], actionsLocked = false }: Props = $props();
 </script>
 
 {#if when && typeof child === "string" && child !== ""}
-  <NodeView {surface} id={child} {ancestors} />
+  <NodeView {surface} id={child} {ancestors} {actionsLocked} />
 {/if}

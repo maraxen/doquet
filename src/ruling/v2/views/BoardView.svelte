@@ -11,6 +11,7 @@
     states: Map<string, RulingState>;
     groupBy?: string;
     sortBy?: string;
+    actionsLocked?: boolean;
     onRule: (itemId: string, ruling: { value: unknown; note: string | undefined }) => void;
     onSkip: (itemId: string) => void;
     onUndo: () => void;
@@ -25,6 +26,7 @@
     states,
     groupBy,
     sortBy,
+    actionsLocked = false,
     onRule,
     onSkip,
     onUndo,
@@ -56,6 +58,7 @@
   }
 
   function onKeydown(ev: KeyboardEvent): void {
+    if (actionsLocked) return;
     handleListBoardKey(ev, {
       current,
       surface: current ? surfaces.get(current.item_id) : undefined,
@@ -99,9 +102,9 @@
 
 <div class="v2-board" bind:this={boardEl}>
   <div class="v2-board-toolbar">
-    <button type="button" class="wb-btn" onclick={() => onUndo()}>Undo</button>
+    <button type="button" class="wb-btn" disabled={actionsLocked} onclick={() => onUndo()}>Undo</button>
     {#if current}
-      <button type="button" class="wb-btn" onclick={() => onSkip(current.item_id)}>
+      <button type="button" class="wb-btn" disabled={actionsLocked} onclick={() => onSkip(current.item_id)}>
         Decide later
       </button>
     {/if}
@@ -119,7 +122,7 @@
                 class:v2-board-card-current={currentId === item.item_id}
                 onclick={() => (selectedId = item.item_id)}
               >
-                <A2uiCard {surface} />
+                <A2uiCard {surface} {actionsLocked} />
                 {#if showEditor}
                   <button type="button" class="wb-btn-sm" onclick={() => onOpenEditor?.(item.item_id)}>
                     Open in Editor

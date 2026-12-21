@@ -10,6 +10,7 @@
     surfaces: Map<string, ItemSurface>;
     states: Map<string, RulingState>;
     sortBy?: string;
+    actionsLocked?: boolean;
     onRule: (itemId: string, ruling: { value: unknown; note: string | undefined }) => void;
     onSkip: (itemId: string) => void;
     onUndo: () => void;
@@ -18,7 +19,7 @@
     onCurrentItem?: (item: ItemV2 | null) => void;
   }
 
-  let { items, surfaces, states, sortBy, onRule, onSkip, onUndo, onOpenEditor, showEditor = false, onCurrentItem }: Props = $props();
+  let { items, surfaces, states, sortBy, actionsLocked = false, onRule, onSkip, onUndo, onOpenEditor, showEditor = false, onCurrentItem }: Props = $props();
 
   const ordered = $derived(sortItems(items, sortBy));
   const unruledItems = $derived(
@@ -57,6 +58,7 @@
   }
 
   function ruleCurrent(value: unknown): void {
+    if (actionsLocked) return;
     if (!current) return;
     const note = draftNote();
     if (noteReq === "required" && note === undefined) {
@@ -67,6 +69,7 @@
   }
 
   function skipCurrent(): void {
+    if (actionsLocked) return;
     if (!current) return;
     onSkip(current.item_id);
     if (reviewingLater && unruledItems.length === 0) laterCursor += 1;
@@ -102,6 +105,7 @@
   }
 
   function onKeydown(ev: KeyboardEvent): void {
+    if (actionsLocked) return;
     if (ev.isComposing || ev.key === "Process") return;
     const inField = keysBlockedByTarget(ev.target);
     if (isUndoChord(ev)) {
@@ -164,7 +168,7 @@
 
 <div class="v2-stack">
   <div class="v2-stack-toolbar">
-    <button type="button" class="wb-btn" onclick={() => onUndo()}>Undo</button>
+    <button type="button" class="wb-btn" disabled={actionsLocked} onclick={() => onUndo()}>Undo</button>
     {#if showEditor && current}
       <button type="button" class="wb-btn" onclick={() => onOpenEditor?.(current.item_id)}>
         Open in Editor
@@ -180,7 +184,7 @@
       onpointerup={onPointerUp}
       onpointercancel={onPointerCancel}
     >
-      <A2uiCard {surface} />
+      <A2uiCard {surface} {actionsLocked} />
     </div>
   {:else}
     <div class="rl-empty">

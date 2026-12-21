@@ -9,9 +9,10 @@
     title?: unknown;
     children?: unknown;
     ancestors?: string[];
+    actionsLocked?: boolean;
   }
 
-  let { surface, title, children, ancestors = [] }: Props = $props();
+  let { surface, title, children, ancestors = [], actionsLocked = false }: Props = $props();
   const ids = $derived(childIds(children));
 </script>
 
@@ -20,6 +21,6 @@
     <h3 class="a2ui-section-title">{title}</h3>
   {/if}
   {#each ids as childId (childId)}
-    <NodeView {surface} id={childId} {ancestors} />
+    <NodeView {surface} id={childId} {ancestors} {actionsLocked} />
   {/each}
 </section>

@@ -17,6 +17,8 @@
     sortBy?: string;
     blind?: boolean;
     translated?: boolean;
+    pageEpoch?: number;
+    actionsLocked?: boolean;
     onRule: (itemId: string, ruling: { value: unknown; note: string | undefined }) => void;
     onSkip: (itemId: string) => void;
     onUndo: () => void;
@@ -24,7 +26,7 @@
       itemIds: string[],
       value: unknown,
       note?: string,
-    ) => void | boolean | Promise<boolean | void>;
+    ) => void | boolean | string[] | Promise<boolean | string[] | void>;
     onPromoteRelayed?: (itemIds: string[]) => void | boolean | Promise<boolean | void>;
     onOpenEditor?: (itemId: string) => void;
     showEditor?: boolean;
@@ -39,6 +41,8 @@
     sortBy,
     blind = false,
     translated = false,
+    pageEpoch = 0,
+    actionsLocked = false,
     onRule,
     onSkip,
     onUndo,
@@ -104,11 +108,16 @@
 
   async function applyBatch(value: unknown): Promise<void> {
     const ids = selectedItems.map((item) => item.item_id);
-    if (ids.length === 0 || batchPending) return;
+    if (ids.length === 0 || batchPending || actionsLocked) return;
     batchPending = true;
     try {
       const ok = await onBatch?.(ids, value, batchNote);
-      if (ok !== false) {
+      if (Array.isArray(ok)) {
+        const next = new Set(batchSelected);
+        for (const id of ok) next.delete(id);
+        batchSelected = next;
+        if (next.size === 0) batchNote = "";
+      } else if (ok !== false) {
         batchSelected = new Set();
         batchNote = "";
       }
@@ -119,7 +128,7 @@
 
   async function applyPromoteRelayed(): Promise<void> {
     const ids = selectedItems.map((item) => item.item_id);
-    if (ids.length === 0 || batchPending) return;
+    if (ids.length === 0 || batchPending || actionsLocked) return;
     batchPending = true;
     try {
       const ok = await onPromoteRelayed?.(ids);
@@ -137,6 +146,7 @@
   }
 
   function onKeydown(ev: KeyboardEvent): void {
+    if (actionsLocked) return;
     handleListBoardKey(ev, {
       current,
       surface: current ? surfaces.get(current.item_id) : undefined,
@@ -161,6 +171,11 @@
   });
 
   $effect(() => {
+    void pageEpoch;
+    batchPending = false;
+  });
+
+  $effect(() => {
     const id = currentId;
     const status = id ? (states.get(id)?.status ?? "unruled") : "unruled";
     if (status === "unruled" && id) orderBeforeRule = displayOrder;
@@ -180,9 +195,9 @@
 
 <div class="v2-list" bind:this={listEl}>
   <div class="v2-list-toolbar">
-    <button type="button" class="wb-btn" onclick={() => onUndo()}>Undo</button>
+    <button type="button" class="wb-btn" disabled={actionsLocked} onclick={() => onUndo()}>Undo</button>
     {#if current}
-      <button type="button" class="wb-btn" onclick={() => onSkip(current.item_id)}>
+      <button type="button" class="wb-btn" disabled={actionsLocked} onclick={() => onSkip(current.item_id)}>
         Decide later
       </button>
     {/if}
@@ -191,7 +206,12 @@
     <section class="wb-batch-bar" aria-label="Safe batch actions">
       <strong>{batchSelected.size} selected</strong>
       {#if allPromoteRelayed}
-        <button type="button" class="wb-btn-sm primary" onclick={() => void applyPromoteRelayed()}>
+        <button
+          type="button"
+          class="wb-btn-sm primary"
+          disabled={actionsLocked}
+          onclick={() => void applyPromoteRelayed()}
+        >
           Promote relayed ({batchSelected.size})
         </button>
       {/if}
@@ -204,18 +224,33 @@
           bind:value={batchNote}
           placeholder="Optional resolution note…"
         ></textarea>
-        <button type="button" class="wb-btn-sm primary" onclick={() => void applyBatch("ack")}>
+        <button
+          type="button"
+          class="wb-btn-sm primary"
+          disabled={actionsLocked}
+          onclick={() => void applyBatch("ack")}
+        >
           Acknowledge selected ({batchSelected.size})
         </button>
       {:else if allClassify}
         {#each sharedChoices as choice (choice.value)}
-          <button type="button" class="wb-btn-sm primary" onclick={() => void applyBatch(choice.value)}>
+          <button
+            type="button"
+            class="wb-btn-sm primary"
+            disabled={actionsLocked}
+            onclick={() => void applyBatch(choice.value)}
+          >
             Classify selected ({choice.label})
           </button>
         {/each}
       {:else}
         {#each sharedChoices as choice (choice.value)}
-          <button type="button" class="wb-btn-sm primary" onclick={() => void applyBatch(choice.value)}>
+          <button
+            type="button"
+            class="wb-btn-sm primary"
+            disabled={actionsLocked}
+            onclick={() => void applyBatch(choice.value)}
+          >
             Apply {choice.label} ({batchSelected.size})
           </button>
         {/each}
@@ -258,7 +293,7 @@
           {/snippet}
           {#snippet verdicts()}
             {#if surface}
-              <A2uiCard {surface} />
+              <A2uiCard {surface} {actionsLocked} />
             {/if}
           {/snippet}
           <FeedCard

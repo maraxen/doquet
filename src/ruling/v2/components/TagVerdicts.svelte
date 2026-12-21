@@ -12,9 +12,10 @@
   interface Props {
     surface: ItemSurface;
     id: string;
+    actionsLocked?: boolean;
   }
 
-  let { surface, id }: Props = $props();
+  let { surface, id, actionsLocked = false }: Props = $props();
 
   const spec = $derived(surface.ruling);
   const draft = $derived(surface.draft);
@@ -42,6 +43,7 @@
   }
 
   function save(): void {
+    if (actionsLocked) return;
     if (spec.kind !== "tags") return;
     if (!canSave) return;
     if (noteBlocksDispatch(spec, draft.note)) {
@@ -114,7 +116,7 @@
       <p class="a2ui-note-error" role="alert">{draft.noteError}</p>
     {/if}
     <div class="wb-action-row">
-      <button type="button" class="wb-btn primary" disabled={!canSave} onclick={save}>
+      <button type="button" class="wb-btn primary" disabled={!canSave || actionsLocked} onclick={save}>
         Save
       </button>
     </div>

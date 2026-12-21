@@ -4,9 +4,10 @@
 
   interface Props {
     surface: ItemSurface;
+    actionsLocked?: boolean;
   }
 
-  let { surface }: Props = $props();
+  let { surface, actionsLocked = false }: Props = $props();
 </script>
 
-<NodeView {surface} id="root" />
+<NodeView {surface} id="root" {actionsLocked} />
