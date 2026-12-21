@@ -45,10 +45,17 @@ export const FORBIDDEN_SHOW_KEYS: ReadonlySet<string> = new Set([
   "relayed",
   "prediction",
   "predicted",
+  "predicted_value",
   "quote",
   "judge_quote",
   "reason",
   "suggestion",
+  "suggested",
+  "suggested_action",
+  "suggested_label",
+  "suggested_value",
+  "suggestion_reveal",
+  "agent_guess",
   "is_probe",
   "probe",
   "detector_rules",
@@ -102,11 +109,23 @@ export class BlindIsolationError extends Error {
  * and with any value (null included). Kept apart from FORBIDDEN_SHOW_KEYS. `seed` is not here: it is
  * refused at the top level of a packet only. Mirrors python/doquet/shell.py.
  */
-const BLIND_IDENTITY_KEYS: ReadonlySet<string> = new Set([
+export const BLIND_IDENTITY_KEYS: ReadonlySet<string> = new Set([
   "subject_key",
   "client_id_map",
   "packet_salt",
 ]);
+
+/**
+ * One fold for every v1 and v2 blind key comparison: NFKC, strip Unicode
+ * format characters (`\p{Cf}`, including zero-width), then lowercase.
+ * Mirrors python/doquet/shell.py `fold_blind_key`.
+ */
+export function foldBlindKey(key: string): string {
+  return key.normalize("NFKC").replace(/\p{Cf}/gu, "").toLowerCase();
+}
+
+/** Reviewer-owned keys allowed only inside a saved-answer `answer` object. */
+const REVIEWER_ANSWER_KEYS: ReadonlySet<string> = new Set(["quote", "note"]);
 
 function findKeyRecursive(
   value: unknown,
@@ -122,13 +141,43 @@ function findKeyRecursive(
   }
   if (value !== null && typeof value === "object") {
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      const lower = k.toLowerCase();
-      if (keys.has(lower)) {
+      const folded = foldBlindKey(k);
+      if (keys.has(folded)) {
         return path ? `${path}.${k}` : k;
       }
       const nested = findKeyRecursive(v, path ? `${path}.${k}` : k, keys);
       if (nested) return nested;
     }
+  }
+  return null;
+}
+
+function findForbiddenKeyInSavedAnswer(entry: unknown, path: string): string | null {
+  if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
+    return findForbiddenKeyRecursive(entry, path);
+  }
+  const rec = entry as Record<string, unknown>;
+  for (const [k, v] of Object.entries(rec)) {
+    const childPath = path ? `${path}.${k}` : k;
+    if (k === "answer" && v !== null && typeof v === "object" && !Array.isArray(v)) {
+      for (const [ak, av] of Object.entries(v as Record<string, unknown>)) {
+        const answerPath = `${childPath}.${ak}`;
+        const folded = foldBlindKey(ak);
+        if (REVIEWER_ANSWER_KEYS.has(folded)) {
+          if (av === null || typeof av === "string") continue;
+          const nested = findForbiddenKeyRecursive(av, answerPath);
+          if (nested) return nested;
+          return answerPath;
+        }
+        if (FORBIDDEN_SHOW_KEYS.has(folded)) return answerPath;
+        const nested = findForbiddenKeyRecursive(av, answerPath);
+        if (nested) return nested;
+      }
+      continue;
+    }
+    if (FORBIDDEN_SHOW_KEYS.has(foldBlindKey(k))) return childPath;
+    const nested = findForbiddenKeyRecursive(v, childPath);
+    if (nested) return nested;
   }
   return null;
 }
@@ -195,7 +244,7 @@ export function projectBlindItem(raw: Record<string, unknown>, label = "item"): 
   // `triage_meta: null` is the prior contract and stays allowed; non-null is refused.
   const scanned: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(raw)) {
-    const folded = k.toLowerCase();
+    const folded = foldBlindKey(k);
     if (BLIND_ITEM_KEYS_REFUSED.has(folded)) throw forbiddenKey(k);
     if (folded === "triage_meta") {
       if (v !== null && v !== undefined) throw forbiddenKey(k);
@@ -317,13 +366,30 @@ export function assertBlindSafePacket(packet: unknown): RulingPacket {
           if (!BLIND_ANSWER_ENTRY_KEYS.has(k)) throw forbiddenKey(`answers.${cid}.${k}`);
         }
       }
-      const hit = findForbiddenKeyRecursive(entry, `answers.${cid}`);
+      const hit = findForbiddenKeyInSavedAnswer(entry, `answers.${cid}`);
+      if (hit) throw forbiddenKey(hit);
+    }
+  }
+  if (rec.saved_answers !== undefined && rec.saved_answers !== null) {
+    if (Array.isArray(rec.saved_answers)) {
+      for (let i = 0; i < rec.saved_answers.length; i++) {
+        const hit = findForbiddenKeyInSavedAnswer(rec.saved_answers[i], `saved_answers[${i}]`);
+        if (hit) throw forbiddenKey(hit);
+      }
+    } else {
+      const hit = findForbiddenKeyRecursive(rec.saved_answers, "saved_answers");
       if (hit) throw forbiddenKey(hit);
     }
   }
   for (const [k, v] of Object.entries(rec)) {
-    if (k === "items" || k === "sheet_items" || k === "answers") continue;
-    if (FORBIDDEN_SHOW_KEYS.has(k.toLowerCase())) throw forbiddenKey(k);
+    if (k === "items") continue;
+    if (BLIND_IDENTITY_KEYS.has(foldBlindKey(k))) throw forbiddenKey(k);
+    const identity = findKeyRecursive(v, k, BLIND_IDENTITY_KEYS);
+    if (identity) throw forbiddenKey(identity);
+  }
+  for (const [k, v] of Object.entries(rec)) {
+    if (k === "items" || k === "sheet_items" || k === "answers" || k === "saved_answers") continue;
+    if (FORBIDDEN_SHOW_KEYS.has(foldBlindKey(k))) throw forbiddenKey(k);
     const hit = findForbiddenKeyRecursive(v, k);
     if (hit) throw forbiddenKey(hit);
   }

@@ -1,0 +1,18 @@
+{
+  "unruled": [
+    "Acknowledge",
+    "Deck: ops. Surface: alarm.",
+    "Dismiss",
+    "Item-level waiver preview.",
+    "Owner confirmation is required for this alarm.",
+    "Packet-level waiver preview.",
+    "W_ITEM",
+    "W_PACKET",
+    "deck-ops",
+    "pending",
+    "slide-02",
+    "tool waiver apply --id item-w1",
+    "tool waiver apply --id packet-w1"
+  ],
+  "ruled": []
+}

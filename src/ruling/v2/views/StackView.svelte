@@ -1,0 +1,221 @@
+<script lang="ts">
+  import { noteRequirementOf } from "../answer";
+  import A2uiCard from "../components/A2uiCard.svelte";
+  import type { ItemSurface } from "../surface";
+  import type { ItemV2, RulingState } from "../types";
+  import { keysBlockedByTarget, matchChoiceKey, keyMap, sortItems, swipeMap } from "./view-model";
+
+  interface Props {
+    items: ItemV2[];
+    surfaces: Map<string, ItemSurface>;
+    states: Map<string, RulingState>;
+    sortBy?: string;
+    actionsLocked?: boolean;
+    onRule: (itemId: string, ruling: { value: unknown; note: string | undefined }) => void;
+    onSkip: (itemId: string) => void;
+    onUndo: () => void;
+    onOpenEditor?: (itemId: string) => void;
+    showEditor?: boolean;
+    onCurrentItem?: (item: ItemV2 | null) => void;
+  }
+
+  let { items, surfaces, states, sortBy, actionsLocked = false, onRule, onSkip, onUndo, onOpenEditor, showEditor = false, onCurrentItem }: Props = $props();
+
+  const ordered = $derived(sortItems(items, sortBy));
+  const unruledItems = $derived(
+    ordered.filter((item) => (states.get(item.item_id)?.status ?? "unruled") === "unruled"),
+  );
+  const skippedItems = $derived(
+    ordered.filter((item) => (states.get(item.item_id)?.status ?? "unruled") === "skipped"),
+  );
+  let reviewingLater = $state(false);
+  let laterCursor = $state(0);
+  const current = $derived.by(() => {
+    if (unruledItems.length > 0) return unruledItems[0] ?? null;
+    if (reviewingLater) return skippedItems[laterCursor] ?? null;
+    return null;
+  });
+  const surface = $derived(current ? surfaces.get(current.item_id) : undefined);
+  const noteReq = $derived(current ? noteRequirementOf(current.ruling) : "none");
+
+  let pointerStartX = $state<number | null>(null);
+  let cardEl = $state<HTMLElement | null>(null);
+
+  const SWIPE_PX = 48;
+
+  function draftNote(): string | undefined {
+    const trimmed = surface?.draft.note.trim() ?? "";
+    return trimmed === "" ? undefined : trimmed;
+  }
+
+  function focusNoteField(): void {
+    const focus = (): void => {
+      const field = cardEl?.querySelector("textarea");
+      if (field instanceof HTMLTextAreaElement) field.focus();
+    };
+    focus();
+    queueMicrotask(focus);
+  }
+
+  function ruleCurrent(value: unknown): void {
+    if (actionsLocked) return;
+    if (!current) return;
+    const note = draftNote();
+    if (noteReq === "required" && note === undefined) {
+      focusNoteField();
+      return;
+    }
+    onRule(current.item_id, { value, note });
+  }
+
+  function skipCurrent(): void {
+    if (actionsLocked) return;
+    if (!current) return;
+    onSkip(current.item_id);
+    if (reviewingLater && unruledItems.length === 0) laterCursor += 1;
+  }
+
+  function startLaterReview(): void {
+    reviewingLater = true;
+    laterCursor = 0;
+  }
+
+  /** Apply a completed swipe. Left with no left choice skips (Decide later). */
+  export function handleSwipe(direction: "left" | "right"): void {
+    if (!current) return;
+    const swipes = swipeMap(current);
+    if (direction === "right") {
+      if (swipes.right !== undefined) ruleCurrent(swipes.right);
+      return;
+    }
+    if (swipes.left !== undefined) {
+      ruleCurrent(swipes.left);
+      return;
+    }
+    skipCurrent();
+  }
+
+  function isUndoChord(ev: KeyboardEvent): boolean {
+    return (
+      (ev.key === "z" || ev.key === "Z") &&
+      (ev.ctrlKey || ev.metaKey) &&
+      !ev.shiftKey &&
+      !ev.altKey
+    );
+  }
+
+  function onKeydown(ev: KeyboardEvent): void {
+    if (actionsLocked) return;
+    if (ev.isComposing || ev.key === "Process") return;
+    const inField = keysBlockedByTarget(ev.target);
+    if (isUndoChord(ev)) {
+      if (inField) return;
+      ev.preventDefault();
+      onUndo();
+      return;
+    }
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (inField) return;
+    if (ev.key === "u" || ev.key === "z") {
+      ev.preventDefault();
+      onUndo();
+      return;
+    }
+    if (!current) return;
+    if (ev.key === "s") {
+      ev.preventDefault();
+      skipCurrent();
+      return;
+    }
+    const value = matchChoiceKey(keyMap(current), ev.key);
+    if (value === undefined) return;
+    ev.preventDefault();
+    ruleCurrent(value);
+  }
+
+  function onPointerDown(ev: PointerEvent): void {
+    if (keysBlockedByTarget(ev.target)) {
+      pointerStartX = null;
+      return;
+    }
+    pointerStartX = ev.clientX;
+  }
+
+  function onPointerCancel(): void {
+    pointerStartX = null;
+  }
+
+  function onPointerUp(ev: PointerEvent): void {
+    if (pointerStartX === null) return;
+    const startX = pointerStartX;
+    pointerStartX = null;
+    if (!current) return;
+    if (keysBlockedByTarget(ev.target)) return;
+    const dx = ev.clientX - startX;
+    if (dx >= SWIPE_PX) handleSwipe("right");
+    else if (dx <= -SWIPE_PX) handleSwipe("left");
+  }
+
+  $effect(() => {
+    window.addEventListener("keydown", onKeydown);
+    return () => window.removeEventListener("keydown", onKeydown);
+  });
+
+  $effect(() => {
+    onCurrentItem?.(current);
+  });
+</script>
+
+<div class="v2-stack">
+  <div class="v2-stack-toolbar">
+    <button type="button" class="wb-btn" disabled={actionsLocked} onclick={() => onUndo()}>Undo</button>
+    {#if showEditor && current}
+      <button type="button" class="wb-btn" onclick={() => onOpenEditor?.(current.item_id)}>
+        Open in Editor
+      </button>
+    {/if}
+  </div>
+  {#if current && surface}
+    <div
+      class="v2-stack-card"
+      data-stack-card
+      bind:this={cardEl}
+      onpointerdown={onPointerDown}
+      onpointerup={onPointerUp}
+      onpointercancel={onPointerCancel}
+    >
+      <A2uiCard {surface} {actionsLocked} />
+    </div>
+  {:else}
+    <div class="rl-empty">
+      <p>All ruled</p>
+      {#if skippedItems.length > 0}
+        <p>{skippedItems.length} to decide later</p>
+        <button type="button" class="wb-btn" onclick={startLaterReview}>Review later items</button>
+      {/if}
+    </div>
+  {/if}
+</div>
+
+<style>
+  .v2-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+
+  .v2-stack-toolbar {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .v2-stack-card {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-l);
+    padding: var(--space-5);
+    box-shadow: var(--shadow-card);
+    touch-action: pan-y;
+  }
+</style>

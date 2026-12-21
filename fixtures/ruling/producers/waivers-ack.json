@@ -1,0 +1,61 @@
+{
+  "schema_version": "ruling.v1",
+  "packet_v": 1,
+  "packet_id": "pkt-waivers-ack",
+  "title": "Waivers ack",
+  "created_at": "2026-12-18T00:00:00Z",
+  "epistemic_mode": "triage",
+  "origin": {
+    "host": "local",
+    "store_kind": "waiver_store",
+    "store_path": "store/waivers",
+    "session_id": "sess-waiver",
+    "task_id": "task-waiver"
+  },
+  "items": [
+    {
+      "client_id": "waiver_item_001",
+      "item_id": "waivers|w1",
+      "feature": "waivers.preview",
+      "adapter": "waivers.preview",
+      "inputs_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+      "answer": {
+        "kind": "ack",
+        "actions": ["ack", "dismiss_feedback"],
+        "feedback_kind": "algedonic",
+        "batch_kind": "ack",
+        "needs_quote": true,
+        "flow_lock": false,
+        "require_note": true,
+        "labels": { "ack": "Acknowledge", "dismiss_feedback": "Dismiss" }
+      },
+      "show": {
+        "text": "Owner confirmation is required for this alarm.",
+        "context": "Deck: ops. Surface: alarm."
+      },
+      "triage_meta": {
+        "workflow_status": "pending",
+        "feedback_kind": "algedonic",
+        "batch_action": "ack_feedback",
+        "waivers": [
+          {
+            "code": "W_ITEM",
+            "target": "slide-02",
+            "content_hash": "abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+            "command": "tool waiver apply --id item-w1",
+            "reason": "Item-level waiver preview."
+          }
+        ]
+      }
+    }
+  ],
+  "waivers": [
+    {
+      "code": "W_PACKET",
+      "target": "deck-ops",
+      "content_hash": "ef12ef12ef12ef12ef12ef12ef12ef12ef12ef12ef12ef12ef12ef12ef12ef12",
+      "command": "tool waiver apply --id packet-w1",
+      "reason": "Packet-level waiver preview."
+    }
+  ]
+}

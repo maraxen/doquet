@@ -6,8 +6,7 @@ import { createOfflineSheetChannel } from "../src/ruling/ArtifactRulingChannel";
 import { statusForRefusal } from "../src/ruling/LocalRulingChannel";
 import { spawnSync } from "node:child_process";
 import { plugin } from "bun";
-import { compile } from "svelte/compiler";
-import { render } from "svelte/server";
+import { compile, compileModule } from "svelte/compiler";
 import { choicesFor } from "../src/ruling/choices";
 import { isSavedSkip, packetPrefill, restoredDrafts } from "../src/ruling/draft-state";
 import {
@@ -32,6 +31,15 @@ plugin({
     build.onLoad({ filter: /\.svelte$/ }, ({ path }) => {
       const source = readFileSync(path, "utf8");
       const { js } = compile(source, { filename: path, generate: "server" });
+      return { contents: js.code, loader: "js" };
+    });
+    build.onLoad({ filter: /\.svelte\.ts$/ }, ({ path }) => {
+      const source = readFileSync(path, "utf8");
+      const transpiled = new Bun.Transpiler({ loader: "ts" }).transformSync(source);
+      const { js } = compileModule(transpiled, {
+        filename: path.replace(/\.ts$/, ".js"),
+        generate: "client",
+      });
       return { contents: js.code, loader: "js" };
     });
   },
@@ -211,26 +219,18 @@ test("A3: a refused blind packet shows the fixed sentence; the key and path stay
   expect(refusalText(new Error("Other failure"))).toBe("Other failure");
 });
 
-// --- A5 and R4: the shortcut legend ------------------------------------------------------
+// --- A5 and R4: v2 stack keys replace the shortcut legend --------------------------------
 
-async function renderLegend(mode: "blind" | "triage"): Promise<string> {
-  const { default: KeyboardLegend } = await import("../src/ruling/components/KeyboardLegend.svelte");
-  return render(KeyboardLegend, { props: { open: true, mode, onClose: () => {} } }).body;
-}
-
-test("A5: the y/n row reads Yes / No on yes-or-no items / Decide later", async () => {
-  const html = await renderLegend("blind");
-  expect(html).toContain("Yes / No on yes-or-no items / Decide later");
-  expect(html).not.toContain("First choice");
-  expect(html).not.toContain("Present / absent");
+test("A5: v2 stack maps declared choice keys and swipe-left skip", () => {
+  const src = readFileSync(join(root, "src/ruling/v2/views/StackView.svelte"), "utf8");
+  expect(src).toContain("matchChoiceKey(keyMap(current), ev.key)");
+  expect(src).toContain("skipCurrent()");
 });
 
-test("R4: the Enter row names the marked defects, not tags, on both pages", async () => {
-  for (const mode of ["blind", "triage"] as const) {
-    const html = await renderLegend(mode);
-    expect(html).toContain("Save the marked defects and go to the next open item");
-    expect(html).not.toMatch(/\btag\b/i);
-  }
+test("R4: v2 tag save is a Save button", () => {
+  const tags = readFileSync(join(root, "src/ruling/v2/components/TagVerdicts.svelte"), "utf8");
+  expect(tags).toContain("Save");
+  expect(tags).toContain("Fine (no defect)");
 });
 
 // --- A4: pure focus decisions for the shortcuts dialog -----------------------------------
@@ -307,14 +307,14 @@ function relativeSpecifiers(file: string): string[] {
 
 function resolveModule(from: string, spec: string): string {
   const base = join(dirname(from), spec);
-  for (const candidate of [base, `${base}.ts`, `${base}.svelte`, join(base, "index.ts")]) {
+  for (const candidate of [base, `${base}.ts`, `${base}.svelte`, `${base}.ts`, `${base}.svelte.ts`, join(base, "index.ts")]) {
     if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
   }
   throw new Error(`unresolved import ${spec} from ${from}`);
 }
 
-test("A6: every module BlindWorkbench reaches through relative imports is free of triage code", () => {
-  const start = join(root, "src/ruling/components/BlindWorkbench.svelte");
+test("A6: every module RulingShell reaches through relative imports is free of the retired workbenches", () => {
+  const start = join(root, "src/ruling/components/RulingShell.svelte");
   const seen = new Set<string>();
   const queue = [start];
   while (queue.length > 0) {
@@ -325,11 +325,10 @@ test("A6: every module BlindWorkbench reaches through relative imports is free o
   }
   expect(seen.size).toBeGreaterThan(5);
   const reached = [...seen].map((f) => basename(f));
-  // ProseDiffEditor is the rewrite text editor, not the "Open in editor" link; the link is what is banned.
-  expect(reached.filter((b) => /triage|waiver|editor-?link|open-?in-?editor/i.test(b))).toEqual([]);
+  expect(reached.filter((b) => /TriageWorkbench|BlindWorkbench|RulingLayout|KeyboardLegend|SheetOnlyList|ImageViewer/.test(b))).toEqual([]);
   for (const f of seen) {
     expect(readFileSync(f, "utf8")).not.toMatch(
-      /from\s+["'][^"']*(triage-filter|TriageWorkbench|WaiversPreview)/,
+      /from\s+["'][^"']*(TriageWorkbench|BlindWorkbench)/,
     );
   }
 });

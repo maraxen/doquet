@@ -1,4 +1,4 @@
-import { assertBlindSafePacket, refusalText } from "./blind-filter";
+import { assertBlindSafePacket, BlindIsolationError, refusalText } from "./blind-filter";
 import type {
   BatchResult,
   BatchSubmission,
@@ -12,6 +12,7 @@ import type {
   SavedAnswerEntry,
   WorkbenchSnapshot,
 } from "./types";
+import { loadPacket } from "./v2/load";
 
 export interface LocalEventSource {
   addEventListener(type: string, listener: (ev: { data: string }) => void): void;
@@ -68,6 +69,29 @@ export function stripTokenFromUrl(
   return token;
 }
 
+function snapshotItemId(item: unknown): string {
+  if (!item || typeof item !== "object") return "";
+  const rec = item as { client_id?: unknown; item_id?: unknown };
+  if (typeof rec.client_id === "string" && rec.client_id !== "") return rec.client_id;
+  if (typeof rec.item_id === "string" && rec.item_id !== "") return rec.item_id;
+  return "";
+}
+
+function selectV2Slice<T>(loadedItems: readonly T[], slice: readonly unknown[]): T[] {
+  const byId = new Map<string, T>();
+  for (const item of loadedItems) {
+    const id = snapshotItemId(item);
+    if (id !== "") byId.set(id, item);
+  }
+  const selected: T[] = [];
+  for (const entry of slice) {
+    const id = snapshotItemId(entry);
+    const found = id !== "" ? byId.get(id) : undefined;
+    if (found !== undefined) selected.push(found);
+  }
+  return selected;
+}
+
 function sanitizeSnapshotForMode(
   snap: WorkbenchSnapshot,
   expectedMode?: EpistemicMode,
@@ -78,6 +102,34 @@ function sanitizeSnapshotForMode(
     );
   }
   if (snap.epistemic_mode === "blind") {
+    const embedded = snap.packet as (RulingPacket & { schema?: string }) | undefined;
+    if (embedded && embedded.schema === "doquet/2") {
+      const loaded = loadPacket({
+        ...embedded,
+        answers: snap.answers,
+        revs: snap.revs,
+        packet_id: snap.packet_id,
+        epistemic_mode: snap.epistemic_mode,
+      });
+      if (!loaded.ok) {
+        const first = loaded.errors[0];
+        throw new BlindIsolationError(
+          first?.code === "blind_leak" ? "forbidden_key" : "blind_mode_leakage",
+          first?.message ?? "Blind Mode refuses a leaky v2 snapshot",
+          first?.path,
+        );
+      }
+      const currentItems = Array.isArray(snap.items)
+        ? selectV2Slice(loaded.packet.items, snap.items)
+        : loaded.packet.items;
+      const packet = { ...loaded.packet, items: currentItems };
+      return {
+        ...snap,
+        items: currentItems as unknown as RulingPacket["items"],
+        packet: packet as unknown as RulingPacket,
+        waivers: undefined,
+      };
+    }
     const safePacket = assertBlindSafePacket({
       packet_v: snap.packet_v,
       packet_id: snap.packet_id,

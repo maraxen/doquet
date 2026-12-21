@@ -187,6 +187,11 @@ def test_schema_copies_match():
     assert py_copy.read_bytes() == ts_copy.read_bytes()
     pinned = (py_dir / "ruling.v1.sha256").read_text(encoding="utf-8").split()[0]
     assert hashlib.sha256(py_copy.read_bytes()).hexdigest() == pinned
+    ts_copy_v2 = Path(doquet.__file__).resolve().parents[2] / "src" / "ruling" / "v2" / "schema.v2.json"
+    py_copy_v2 = py_dir / "ruling.v2.json"
+    assert py_copy_v2.read_bytes() == ts_copy_v2.read_bytes()
+    pinned_v2 = (py_dir / "ruling.v2.sha256").read_text(encoding="utf-8").split()[0]
+    assert hashlib.sha256(py_copy_v2.read_bytes()).hexdigest() == pinned_v2
 
 
 def test_license_copies_match():
@@ -265,3 +270,157 @@ def test_blind_accepts_a_normal_saved_answer():
     assert_blind_safe(
         _blind(answers={"c1": {"answer": {"action": "ack", "note": "ok"}, "rewrite": None, "rev": 1}})
     )
+
+
+CATALOG_V2 = "https://github.com/maraxen/doquet/catalogs/ruling/v1"
+
+
+def _v2_item(**over):
+    item = {
+        "item_id": "item-1",
+        "inputs_sha256": "abc123",
+        "facets": {"deck": "alpha", "surface": "prose"},
+        "ruling": {
+            "kind": "choice",
+            "choices": [
+                {"value": "keep", "label": "Keep", "key": "y"},
+                {"value": "revise", "label": "Revise", "key": "n"},
+            ],
+        },
+        "data": {"item": {"title": "A synthetic card"}},
+        "card": [
+            {"id": "root", "component": "Card", "title": {"@path": "/item/title"}, "children": ["body"]},
+            {"id": "body", "component": "Text", "text": "Hello"},
+        ],
+    }
+    item.update(over)
+    return item
+
+
+def _v2_packet(*, mode="triage", item=None, **over):
+    packet = {
+        "schema": "doquet/2",
+        "epistemic_mode": mode,
+        "catalog": CATALOG_V2,
+        "a2ui_version": "1.0",
+        "items": [item if item is not None else _v2_item()],
+    }
+    packet.update(over)
+    return packet
+
+
+def test_inject_packet_embeds_v2_unchanged():
+    packet = _v2_packet()
+    out = inject_packet(_artifact_html(), packet)
+    assert out.count('id="mrx-ruling-packet"') == 1
+    assert json.loads(TAG.search(out).group(1)) == packet
+
+
+def test_standalone_page_embeds_v2_unchanged():
+    packet = _v2_packet()
+    out = standalone_page(packet)
+    assert out.startswith("<!DOCTYPE html>")
+    assert out.count('id="mrx-ruling-packet"') == 1
+    assert json.loads(TAG.search(out).group(1)) == packet
+
+
+def test_blind_v2_leak_raises_packet_error_before_page():
+    packet = _v2_packet(
+        mode="blind",
+        item=_v2_item(data={"item": {"title": "A synthetic card"}, "agent": {"suggested": "keep"}}),
+    )
+    with pytest.raises(PacketError):
+        inject_packet(_artifact_html(), packet)
+    with pytest.raises(PacketError):
+        standalone_page(packet)
+    with pytest.raises(PacketError):
+        assert_blind_safe(packet)
+
+
+def test_v1_inject_and_standalone_still_embed_unchanged():
+    packet = {"epistemic_mode": "triage", "items": [{"item_id": "a", "show": {"text": "hello"}}]}
+    injected = inject_packet(_artifact_html(), packet)
+    assert json.loads(TAG.search(injected).group(1)) == packet
+    page = standalone_page(packet)
+    assert json.loads(TAG.search(page).group(1)) == packet
+
+
+def test_h1_blind_v2_sheet_items_subject_key_refused_before_page():
+    packet = _v2_packet(
+        mode="blind",
+        sheet_items=[{"item_id": "s1", "text": "offline figure", "subject_key": "SECRET-SUBJECT"}],
+    )
+    with pytest.raises(PacketError):
+        standalone_page(packet)
+    with pytest.raises(PacketError):
+        inject_packet(_artifact_html(), packet)
+
+
+def test_h2_v1_saved_answer_quote_is_allowed():
+    packet = _blind(answers={"c1": {"answer": {"action": "ack", "quote": "verbatim", "note": "ok"}, "rev": 1}})
+    assert_blind_safe(packet)
+
+
+def test_m2_l1_v1_fullwidth_and_zero_width_verdict_refused():
+    packet = _blind()
+    packet["items"][0]["show"]["ｖｅｒｄｉｃｔ"] = "LEAKED"
+    with pytest.raises(PacketError):
+        assert_blind_safe(packet)
+    packet = _blind()
+    packet["items"][0]["show"]["verdict\u200b"] = "LEAKED"
+    with pytest.raises(PacketError):
+        assert_blind_safe(packet)
+
+
+def test_m3_v1_show_suggested_refused():
+    packet = _blind()
+    packet["items"][0]["show"]["suggested"] = "promote"
+    with pytest.raises(PacketError):
+        assert_blind_safe(packet)
+
+
+def test_m6_packet_too_large_is_refused():
+    from doquet.shell import MAX_PACKET_JSON_BYTES
+
+    packet = {
+        "epistemic_mode": "triage",
+        "items": [],
+        "title": "x" * (MAX_PACKET_JSON_BYTES + 1),
+    }
+    with pytest.raises(PacketError, match="packet_too_large"):
+        inject_packet(_artifact_html(), packet)
+
+
+def test_a2_1_v1_non_text_quote_or_note_inside_saved_answer_is_refused():
+    with pytest.raises(PacketError):
+        assert_blind_safe(
+            _blind(answers={"c1": {"answer": {"action": "ack", "quote": {"judge_quote": "LEAK"}}, "rev": 1}})
+        )
+    with pytest.raises(PacketError):
+        assert_blind_safe(
+            _blind(answers={"c1": {"answer": {"action": "ack", "note": {"verdict": "LEAK"}}, "rev": 1}})
+        )
+    with pytest.raises(PacketError):
+        assert_blind_safe(
+            _blind(
+                saved_answers=[{"item_id": "c1", "answer": {"action": "ack", "quote": {"suggested": "x"}}, "rev": 1}]
+            )
+        )
+    assert_blind_safe(_blind(answers={"c1": {"answer": {"action": "ack", "quote": "verbatim", "note": "ok"}, "rev": 1}}))
+
+
+def test_a2_2_v1_too_many_items_are_refused():
+    items = [{"client_id": f"c{i}", "show": {"text": "hi"}} for i in range(10_001)]
+    packet = {"epistemic_mode": "blind", "items": items}
+    with pytest.raises(PacketError, match="too_many_items"):
+        assert_blind_safe(packet)
+    with pytest.raises(PacketError, match="too_many_items"):
+        inject_packet(_artifact_html(), packet)
+    triage = {"epistemic_mode": "triage", "items": items}
+    with pytest.raises(PacketError, match="too_many_items"):
+        inject_packet(_artifact_html(), triage)
+
+
+def test_a2_4_v1_identity_keys_refused_at_any_depth_of_top_level_keys_except_items():
+    with pytest.raises(PacketError):
+        assert_blind_safe(_blind(meta={"subject_key": "SECRET-SUBJECT"}))

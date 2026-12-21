@@ -1,0 +1,193 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:doquet:schema:ruling.v2",
+  "title": "doquet ruling packet schema v2",
+  "type": "object",
+  "required": ["schema", "epistemic_mode", "catalog", "a2ui_version", "packet_id", "items"],
+  "properties": {
+    "schema": { "type": "string", "const": "doquet/2" },
+    "epistemic_mode": { "type": "string", "enum": ["blind", "triage"] },
+    "catalog": {
+      "type": "string",
+      "const": "https://github.com/maraxen/doquet/catalogs/ruling/v1"
+    },
+    "a2ui_version": { "type": "string", "const": "1.0" },
+    "views": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/view" }
+    },
+    "default_view": { "type": "string" },
+    "items": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/item" }
+    },
+    "origin": { "$ref": "#/$defs/origin" },
+    "seed": {},
+    "saved_answers": {
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "packet_id": { "type": "string", "minLength": 1 },
+    "created_at": { "type": "string" },
+    "read_only": { "type": "boolean" },
+    "title": { "type": "string" },
+    "answers": { "type": "object" },
+    "revs": {
+      "type": "object",
+      "additionalProperties": { "type": "number" }
+    },
+    "sheet_only": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "sheet_items": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/sheet_item" }
+    }
+  },
+  "$defs": {
+    "origin": {
+      "type": "object",
+      "required": ["host", "store_kind", "store_path", "session_id", "task_id"],
+      "properties": {
+        "host": { "type": "string" },
+        "store_kind": { "type": "string" },
+        "store_path": { "type": "string" },
+        "session_id": { "type": "string" },
+        "task_id": { "type": "string" }
+      }
+    },
+    "view": {
+      "type": "object",
+      "required": ["id", "type"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "type": { "type": "string", "enum": ["stack", "list", "board"] },
+        "group_by": { "type": "string" },
+        "sort_by": { "type": "string" },
+        "label": { "type": "string" }
+      }
+    },
+    "choice": {
+      "type": "object",
+      "required": ["value", "label"],
+      "properties": {
+        "value": { "type": "string" },
+        "label": { "type": "string" },
+        "key": { "type": "string" },
+        "swipe": { "type": "string", "enum": ["left", "right"] }
+      }
+    },
+    "note": { "type": "string", "enum": ["none", "optional", "required"] },
+    "ruling": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["choice", "tags", "conflict", "ack", "approve", "preview"]
+        },
+        "note": { "$ref": "#/$defs/note" },
+        "choices": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/choice" }
+        },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "severities": { "type": "array", "items": { "type": "string" } },
+        "allow_rewrite": { "type": "boolean" },
+        "default_verdicts": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "default_rewrite": { "type": ["string", "null"] },
+        "labels": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "swipe": {
+          "type": "object",
+          "properties": {
+            "left": { "type": "string" },
+            "right": { "type": "string" }
+          }
+        },
+        "irreversible": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "actions": { "type": "array", "items": { "type": "string" } },
+        "feedback_kind": { "type": "string", "enum": ["general", "algedonic"] },
+        "batch_kind": { "type": "string", "enum": ["promote_relayed", "ack", "classify"] },
+        "needs_quote": { "type": "boolean" },
+        "flow_lock": { "type": "boolean" },
+        "require_note": { "type": "boolean" },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["figure_id"],
+            "properties": {
+              "figure_id": { "type": "string" },
+              "path": { "type": "string" },
+              "title": { "type": "string" }
+            }
+          }
+        },
+        "allow_dismiss": { "type": "boolean" },
+        "command": { "type": "string" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "choice" } }, "required": ["kind"] },
+          "then": { "required": ["choices"] }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "tags" } }, "required": ["kind"] },
+          "then": { "required": ["tags", "severities"] }
+        }
+      ]
+    },
+    "sheet_item": {
+      "type": "object",
+      "required": ["item_id", "text"],
+      "properties": {
+        "item_id": { "type": "string" },
+        "text": { "type": "string" }
+      }
+    },
+    "facet_value": { "type": ["string", "number", "boolean"] },
+    "card_component": {
+      "type": "object",
+      "required": ["id", "component"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "component": { "type": "string", "minLength": 1 }
+      }
+    },
+    "item": {
+      "type": "object",
+      "required": ["item_id", "inputs_sha256", "ruling", "data", "card"],
+      "properties": {
+        "item_id": { "type": "string", "minLength": 1 },
+        "inputs_sha256": { "type": "string" },
+        "facets": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/facet_value" }
+        },
+        "ruling": { "$ref": "#/$defs/ruling" },
+        "data": {
+          "type": "object",
+          "properties": {
+            "item": {},
+            "agent": {}
+          },
+          "not": { "required": ["ruling"] }
+        },
+        "card": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/card_component" }
+        }
+      }
+    }
+  }
+}

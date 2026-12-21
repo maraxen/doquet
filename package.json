@@ -1,6 +1,6 @@
 {
   "name": "doquet",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -20,8 +20,10 @@
     "svelte": "^5.46.4"
   },
   "devDependencies": {
-    "svelte": "5.59.1",
+    "@a2ui/web_core": "0.18.0",
     "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "happy-dom": "21.0.4",
+    "svelte": "5.59.1",
     "vite": "8.4.4"
   }
 }
