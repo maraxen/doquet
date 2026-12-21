@@ -17,11 +17,11 @@ Fonts live in `public/assets/fonts/` (OFL, see `OFL.txt`). Fixtures for the test
 
 JavaScript:
 
-    bun add git+https://github.com/maraxen/doquet.git#v0.2.0
+    bun add git+https://github.com/maraxen/doquet.git#v0.3.0
 
 Python:
 
-    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.2.0#subdirectory=python"
+    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.3.0#subdirectory=python"
 
 ## Packet contract
 
@@ -157,6 +157,45 @@ The page decides what is counted. A tab shows a count only when it is given one,
 - `shell_dir(target)`: directory of the prebuilt shell for `"artifact"`, `"site"` or `"standalone"`.
 - `assert_blind_safe(packet)`: refuse a packet whose `epistemic_mode` is not `"blind"` or `"triage"`, or a blind packet that would expose judge data.
 - `PacketError`: the `ValueError` subclass raised for a refused packet.
+- `RULING_V2_SCHEMA_PATH`: path of the v2 packet schema.
+- `validate(packet)` (`doquet.v2`): return the `Problem` list for a v2 packet. An empty list means the packet is accepted.
+- `Problem` (`doquet.v2`): one refused check, with `code`, `path` and `message`.
+
+### Building v2 packets
+
+`doquet.v2` builds a `doquet/2` packet. `packet()` fills the envelope and refuses a packet the validator would reject.
+
+```python
+import json
+
+from doquet.v2 import Bind, Card, Text, card, choice, item, packet
+
+built = packet(
+    mode="triage",
+    packet_id="pkt-readme-builder",
+    items=[
+        item(
+            item_id="note-1",
+            # A real producer passes the sha256 of the item's inputs.
+            inputs_sha256="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            ruling=choice(["keep", "revise"]),
+            card=card(
+                Card(
+                    title=Bind("/item/title"),
+                    children=[Text(text=Bind("/item/body"))],
+                )
+            ),
+            data={
+                "item": {
+                    "title": "A synthetic note",
+                    "body": "The river is quiet today.",
+                }
+            },
+        )
+    ],
+)
+print(json.dumps(built))
+```
 
 ## Using the TypeScript exports
 
@@ -203,6 +242,18 @@ Python:
     uv run --directory python pytest tests/test_packet_v2.py
 
 ## Changes
+
+### 0.3.0
+
+- Python `doquet.v2` builds packets, items, views and cards from the generated catalog components (`Card`, `Text`, `Reveal`, `Suggestion` and others). See "Building v2 packets".
+- `doquet.v2.validate` returns the same accept or refuse verdicts as the page loader. Shared test packets checked by both cover both sides.
+- The producer-side URL check never accepts a URL the page would refuse. On unusual hosts it may refuse a URL the page would allow.
+- Python refuses data nested deeper than about 1000 levels, which the page may accept.
+- Ruling helpers (`ack`, `approve`, `binary`, `choice`, `classify`, `conflict`, `preview`, `tags`) emit v2 rulings with the same saved answers as before.
+- A preview ruling may set `read_only` so the page disables Copy.
+- `RULING_V2_SCHEMA_PATH` points at the v2 packet schema.
+- `inject_packet` and `standalone_page` now refuse any v2 packet the validator refuses, including some the page itself accepts (for example link URLs with non-ASCII host names or a `user@` part). Producers that relied on 0.2.0 accepting those must change them. `PacketError` messages now read `"<code>: <message> (<n> problem[s])"`.
+- Fixed: a translated v1 classify packet without `options` now saves `{classification}`, as v1 did.
 
 ### 0.2.0
 

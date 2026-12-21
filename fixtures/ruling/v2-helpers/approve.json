@@ -1,0 +1,56 @@
+{
+  "expected_saved": {
+    "action": "approve"
+  },
+  "input": {
+    "action": "approve",
+    "kind": "approve"
+  },
+  "kind": "approve",
+  "note": null,
+  "packet": {
+    "a2ui_version": "1.0",
+    "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+    "epistemic_mode": "triage",
+    "items": [
+      {
+        "card": [
+          {
+            "children": [
+              "n1"
+            ],
+            "component": "Card",
+            "id": "root"
+          },
+          {
+            "component": "Choices",
+            "id": "n1"
+          }
+        ],
+        "data": {
+          "item": {
+            "title": "approve helper"
+          }
+        },
+        "inputs_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "item_id": "approve-1",
+        "ruling": {
+          "actions": [
+            "approve",
+            "dismiss"
+          ],
+          "kind": "approve"
+        }
+      }
+    ],
+    "packet_id": "pkt-v2-helper-approve",
+    "schema": "doquet/2"
+  },
+  "v1_answer": {
+    "actions": [
+      "approve",
+      "dismiss"
+    ],
+    "kind": "approve"
+  }
+}

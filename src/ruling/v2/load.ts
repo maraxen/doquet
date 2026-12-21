@@ -491,6 +491,7 @@ function checkRulingShape(ruling: unknown, path: string, itemId: string, errors:
     if (ruling.command !== undefined && typeof ruling.command !== "string") {
       errors.push(rulingError(`${path}.command`, itemId, "command", "must be a string"));
     }
+    checkOptionalBoolean(ruling, "read_only", path, itemId, errors);
   }
 }
 
@@ -508,7 +509,7 @@ const CALL_DEFAULTS: Record<string, Record<string, { "@path": string }>> = {
   facetEquals: { facets: { "@path": "/facets" } },
 };
 
-const FUNCTION_REQUIRED_ARGS: Record<string, readonly string[]> = {
+export const FUNCTION_REQUIRED_ARGS: Record<string, readonly string[]> = {
   and: ["values"],
   or: ["values"],
   not: ["value"],

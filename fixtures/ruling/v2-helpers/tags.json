@@ -1,0 +1,66 @@
+{
+  "expected_saved": {
+    "tags": {
+      "claim_scope": "clear"
+    }
+  },
+  "input": {
+    "kind": "tags",
+    "tags": {
+      "claim_scope": "clear"
+    }
+  },
+  "kind": "tags",
+  "note": null,
+  "packet": {
+    "a2ui_version": "1.0",
+    "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+    "epistemic_mode": "triage",
+    "items": [
+      {
+        "card": [
+          {
+            "children": [
+              "n1"
+            ],
+            "component": "Card",
+            "id": "root"
+          },
+          {
+            "component": "TagVerdicts",
+            "id": "n1"
+          }
+        ],
+        "data": {
+          "item": {
+            "title": "tags helper"
+          }
+        },
+        "inputs_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "item_id": "tags-1",
+        "ruling": {
+          "kind": "tags",
+          "severities": [
+            "clear",
+            "mild"
+          ],
+          "tags": [
+            "claim_scope"
+          ]
+        }
+      }
+    ],
+    "packet_id": "pkt-v2-helper-tags",
+    "schema": "doquet/2"
+  },
+  "v1_answer": {
+    "kind": "tags",
+    "severities": [
+      "clear",
+      "mild"
+    ],
+    "tags": [
+      "claim_scope"
+    ]
+  }
+}

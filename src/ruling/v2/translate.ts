@@ -187,8 +187,10 @@ function choiceRuling(spec: BinaryAnswerSpec | ClassifyAnswerSpec): RulingSpecV2
   if (spec.kind === "binary") {
     ruling.positive = spec.positive;
     ruling.negative = spec.negative;
-  } else if (spec.options) {
-    ruling.options = spec.options;
+  } else {
+    // Always carry options so classify saves stay {classification}. choicesFor
+    // already applied orDefault(spec.options, DEFAULT_CLASSIFY_OPTIONS).
+    ruling.options = built.map((choice) => choice.value);
   }
   if (spec.labels) ruling.labels = spec.labels;
   if (spec.swipe) ruling.swipe = spec.swipe;
@@ -232,9 +234,12 @@ function translateRuling(item: AnyRulingItem, meta: TriageMeta | undefined): Rul
     }
     return ruling;
   }
-  const preview = spec as PreviewAnswerSpec;
+  const preview = spec as PreviewAnswerSpec & { read_only?: unknown };
   const command = firstText(preview.command, meta?.cli_command);
-  return command !== undefined ? { kind: "preview", command } : { kind: "preview" };
+  const ruling: RulingSpecV2 =
+    command !== undefined ? { kind: "preview", command } : { kind: "preview" };
+  if (ruling.kind === "preview" && preview.read_only === true) ruling.read_only = true;
+  return ruling;
 }
 
 type CardBuild = {

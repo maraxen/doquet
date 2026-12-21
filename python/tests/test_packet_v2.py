@@ -34,6 +34,7 @@ def _packet(*, mode="blind", item=None, **over):
         "epistemic_mode": mode,
         "catalog": CATALOG,
         "a2ui_version": "1.0",
+        "packet_id": "pkt-packet-v2",
         "items": [item if item is not None else _clean_item()],
     }
     packet.update(over)

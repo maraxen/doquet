@@ -17,6 +17,7 @@ from typing import Any, Literal
 __all__ = [
     "FORBIDDEN_SHOW_KEYS",
     "RULING_SCHEMA_PATH",
+    "RULING_V2_SCHEMA_PATH",
     "PacketError",
     "assert_blind_safe",
     "find_forbidden_keys",
@@ -29,6 +30,7 @@ ShellTarget = Literal["artifact", "site", "standalone"]
 _TARGETS: tuple[str, ...] = ("artifact", "site", "standalone")
 
 RULING_SCHEMA_PATH: Path = Path(__file__).parent / "schema" / "ruling.v1.json"
+RULING_V2_SCHEMA_PATH: Path = Path(__file__).parent / "schema" / "ruling.v2.json"
 
 FORBIDDEN_SHOW_KEYS: frozenset[str] = frozenset(
     {
@@ -171,10 +173,24 @@ def _find_keys(value: Any, keys: frozenset[str], *, prefix: str) -> list[str]:
     return hits
 
 
-def _assert_blind_safe_v2(packet: dict[str, Any]) -> None:
-    """Structural tree check for every v2 item, plus blind leaks when the packet is blind."""
-    from doquet.packet_v2 import check_tree, find_blind_leaks
+def _raise_v2_problems(packet: dict[str, Any]) -> None:
+    """Run the full v2 validator and raise PacketError on the first problem."""
+    from doquet.v2 import validate
 
+    try:
+        problems = validate(packet)
+    except RecursionError:
+        raise PacketError("nesting too deep") from None
+    if not problems:
+        return
+    first = problems[0]
+    count = len(problems)
+    noun = "problem" if count == 1 else "problems"
+    raise PacketError(f"{first.code}: {first.message} ({count} {noun})")
+
+
+def _assert_blind_safe_v2(packet: dict[str, Any]) -> None:
+    """epistemic_mode pre-check, then the full v2 validator."""
     mode = packet.get("epistemic_mode")
     if mode is None:
         raise PacketError("epistemic_mode_mismatch: packet must set epistemic_mode explicitly")
@@ -182,22 +198,7 @@ def _assert_blind_safe_v2(packet: dict[str, Any]) -> None:
         raise PacketError(
             f"epistemic_mode_mismatch: epistemic_mode must be 'blind' or 'triage' (got {mode!r})"
         )
-    try:
-        problems: list[str] = []
-        items = packet.get("items")
-        if isinstance(items, list):
-            if len(items) > MAX_PACKET_ITEMS:
-                problems.append(
-                    f"too_many_items: packet has {len(items)} items; at most {MAX_PACKET_ITEMS} are allowed"
-                )
-            for item in items:
-                problems.extend(check_tree(item))
-        if mode == "blind":
-            problems.extend(find_blind_leaks(packet))
-        if problems:
-            raise PacketError(problems[0])
-    except RecursionError:
-        raise PacketError("nesting too deep") from None
+    _raise_v2_problems(packet)
 
 
 def assert_blind_safe(packet: dict[str, Any]) -> None:

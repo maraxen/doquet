@@ -50,6 +50,7 @@ export type ApproveRulingSpec = Omit<ApproveAnswerSpec, "kind"> & {
 export type PreviewRulingSpec = Omit<PreviewAnswerSpec, "kind"> & {
   kind: "preview";
   note?: NoteRequirement;
+  read_only?: boolean;
 };
 
 export type RulingSpecV2 =

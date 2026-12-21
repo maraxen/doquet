@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { delimiter, dirname, join } from "node:path";
 import { loadPacket } from "../src/ruling/v2/load";
 
 const README = join(import.meta.dir, "..", "README.md");
+const ROOT = dirname(README);
 
 function packetV2Section(markdown: string): string {
   const start = markdown.search(/^## Packet v2\s*$/m);
@@ -17,6 +19,37 @@ function firstJsonFence(section: string): string {
   const match = section.match(/```json\n([\s\S]*?)\n```/);
   expect(match).not.toBeNull();
   return match![1]!;
+}
+
+function pythonApiSection(markdown: string): string {
+  const start = markdown.search(/^## Python API\s*$/m);
+  expect(start).toBeGreaterThan(-1);
+  const rest = markdown.slice(start);
+  const next = rest.slice(1).search(/^## /m);
+  return next === -1 ? rest : rest.slice(0, next + 1);
+}
+
+function buildingV2PacketsSubsection(section: string): string {
+  const start = section.search(/^### Building v2 packets\s*$/m);
+  expect(start).toBeGreaterThan(-1);
+  const rest = section.slice(start);
+  const next = rest.slice(1).search(/^### /m);
+  return next === -1 ? rest : rest.slice(0, next + 1);
+}
+
+function firstPythonFence(section: string): string {
+  const match = section.match(/```python\n([\s\S]*?)\n```/);
+  expect(match).not.toBeNull();
+  return match![1]!;
+}
+
+function uvOnPath(): boolean {
+  const pathEnv = process.env.PATH;
+  if (pathEnv === undefined || pathEnv === "") return false;
+  for (const dir of pathEnv.split(delimiter)) {
+    if (dir !== "" && existsSync(join(dir, "uv"))) return true;
+  }
+  return false;
 }
 
 test("B2-11: README says identity keys are refused anywhere in a blind packet", () => {
@@ -49,6 +82,25 @@ test("README Packet v2 example loads with ok:true", () => {
   const suggestion = card.find((node) => node.id === childId);
   expect(suggestion?.component).toBe("Suggestion");
 
+  const result = loadPacket(raw);
+  expect(result.ok).toBe(true);
+});
+
+test.skipIf(!uvOnPath())("README Building v2 packets example prints a packet loadPacket accepts", () => {
+  const markdown = readFileSync(README, "utf8");
+  const section = pythonApiSection(markdown);
+  const subsection = buildingV2PacketsSubsection(section);
+  const code = firstPythonFence(subsection);
+
+  const ran = spawnSync("uv", ["run", "--project", "python", "python", "-c", code], {
+    cwd: ROOT,
+    encoding: "utf8",
+    env: process.env,
+  });
+  expect(ran.status).toBe(0);
+  expect(ran.stderr).not.toContain("Traceback");
+
+  const raw = JSON.parse(ran.stdout) as unknown;
   const result = loadPacket(raw);
   expect(result.ok).toBe(true);
 });
