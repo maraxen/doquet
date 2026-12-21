@@ -12,6 +12,7 @@ export const MAX_PACKET_ITEMS = 10_000;
 export const MAX_CARD_NODES_PER_ITEM = 1_000;
 
 const ALLOWED_ACTIONS = new Set(["rule", "open", "copy"]);
+const RESERVED_NODE_PROPS = ["surface", "ancestors", "actionsLocked"] as const;
 const RULING_KINDS = new Set(["choice", "tags", "conflict", "ack", "approve", "preview"]);
 const NOTE_VALUES = new Set(["none", "optional", "required"]);
 const VIEW_TYPES = new Set(["stack", "list", "board"]);
@@ -219,6 +220,23 @@ function checkTree(card: unknown[], itemPath: string, errors: LoadError[]): void
   if (ids.has("root")) visit("root");
   for (const id of ids) {
     if ((color.get(id) ?? WHITE) === WHITE) visit(id);
+  }
+}
+
+function checkReservedProps(card: unknown[], itemPath: string, errors: LoadError[]): void {
+  for (let i = 0; i < card.length; i++) {
+    const entry = card[i];
+    if (!isRecord(entry)) continue;
+    for (const name of RESERVED_NODE_PROPS) {
+      if (!Object.prototype.hasOwnProperty.call(entry, name)) continue;
+      errors.push(
+        error(
+          "reserved_prop",
+          `${itemPath}.card[${i}].${name}`,
+          `Card node "${String(entry.id ?? i)}" carries reserved prop "${name}"`,
+        ),
+      );
+    }
   }
 }
 
@@ -690,6 +708,7 @@ function checkItem(item: unknown, index: number, errors: LoadError[]): void {
     return;
   }
   checkTree(item.card, path, errors);
+  checkReservedProps(item.card, path, errors);
   checkActionsAndUrls(item.card, path, errors);
   checkCatalog(item.card, path, errors);
 }

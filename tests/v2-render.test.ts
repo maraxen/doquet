@@ -412,6 +412,24 @@ test("Markdown strips literal NUL from input before processing", async () => {
   expect(body).not.toContain("\u0000");
 });
 
+test("B4-1: a node with ancestors:[] cannot defeat the depth/cycle guard", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const A2uiCard = await loadA2uiCard();
+  const base = ideaPacket().items[0]!;
+  const cyclic: ItemV2 = {
+    ...base,
+    item_id: "cycle-ancestors",
+    card: [
+      { id: "root", component: "Card", title: "Cycle root", children: ["a"], ancestors: [] },
+      { id: "a", component: "Card", title: "Cycle child", children: ["root"], ancestors: [] },
+    ],
+  };
+  const surface = createItemSurface(cyclic, { mode: "triage", onAction: () => {} });
+  const { body } = render(A2uiCard, { props: { surface } });
+  expect(body).toContain("Cycle root");
+  expect(body).toContain("Cycle child");
+}, 3000);
+
 test("hand-built cyclic surface renders without hanging", async () => {
   const { createItemSurface } = await loadSurfaceApi();
   const A2uiCard = await loadA2uiCard();

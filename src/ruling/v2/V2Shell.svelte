@@ -46,6 +46,7 @@
     answer: Record<string, unknown>;
     rewrite: string | null;
     note: string | undefined;
+    draftFingerprint: string;
   };
 
   type UndoEntry = {
@@ -285,10 +286,12 @@
   }
 
   function abandonQueue(): void {
-    for (const item of queue) {
+    while (queue.length > 0) {
+      const item = queue.shift();
+      if (item === undefined) break;
       if (item.kind === "batch" || item.kind === "promote") item.resolve?.(false);
+      // save and undo entries have no waiter; dropping them is enough
     }
-    queue.length = 0;
     queueLen = 0;
     batchQueued = false;
     promoteQueued = false;
@@ -304,6 +307,8 @@
     packet = loaded.packet;
     translated = loaded.translated;
     undoStack.length = 0;
+    // abandonQueue is a guard: the queue is empty when nextPage starts.
+    // If anything is queued anyway, drop save/undo entries and resolve batch/promote as false.
     abandonQueue();
     mountItems(packet);
     applySnapshotCounts(snap);
@@ -336,7 +341,7 @@
     }
     const previous = currentState(job.itemId);
     const previousEntry = ch.snapshot.answers[job.itemId];
-    const submittedDraft = draftFingerprint(job.itemId);
+    const submittedDraft = job.draftFingerprint;
     busy = true;
     try {
       const res = await ch.submitRule({
@@ -383,7 +388,7 @@
     rewrite: string | null,
     note: string | undefined,
   ): Promise<void> {
-    const job = { itemId, answer, rewrite, note };
+    const job = { itemId, answer, rewrite, note, draftFingerprint: draftFingerprint(itemId) };
     if (paging) return;
     if (busy) {
       enqueueSave(job);
@@ -417,7 +422,7 @@
       payload = answerValue(item.ruling, { kind: "ack", action: value });
     }
     const answer = savedAnswerOf(item.ruling, payload, null);
-    return { itemId, answer, rewrite: null, note: undefined };
+    return { itemId, answer, rewrite: null, note: undefined, draftFingerprint: draftFingerprint(itemId) };
   }
 
   async function executeBatch(jobs: SaveJob[], batch?: BatchSubmission): Promise<boolean | string[]> {
@@ -454,8 +459,12 @@
         const appliedFrame: UndoEntry[] = [];
         for (const job of jobs) {
           const saved = ch.snapshot?.answers[job.itemId];
+          const prior = frame.find((entry) => entry.itemId === job.itemId);
           const applied =
-            appliedIds !== null ? appliedIds.has(job.itemId) : saved?.answer !== undefined;
+            appliedIds !== null
+              ? appliedIds.has(job.itemId)
+              : JSON.stringify(saved?.answer ?? null) !==
+                JSON.stringify(prior?.previousEntry?.answer ?? null);
           if (!applied) continue;
           if (saved?.answer) applyState(job.itemId, rulingStateFromEntry(saved));
           else {
@@ -464,7 +473,6 @@
               value: rulingValueOf(job.answer),
             });
           }
-          const prior = frame.find((entry) => entry.itemId === job.itemId);
           if (prior) appliedFrame.push(prior);
         }
         if (appliedFrame.length > 0) undoStack.push(appliedFrame);
@@ -652,6 +660,7 @@
         },
         rewrite: cand.rewrite ?? cand.owner_rewrite ?? null,
         note: undefined,
+        draftFingerprint: draftFingerprint(itemId),
       });
     }
     if (jobs.length === 0) return false;

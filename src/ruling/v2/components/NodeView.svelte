@@ -86,5 +86,5 @@
 </script>
 
 {#if Comp && !blocked && resolved}
-  <Comp {surface} {id} ancestors={childAncestors} {actionsLocked} {...resolved} />
+  <Comp {...resolved} {surface} {id} ancestors={childAncestors} {actionsLocked} />
 {/if}

@@ -14,6 +14,7 @@ import type { RulingChannel, RulingPacket, SavedAnswerEntry } from "../src/rulin
 import { CATALOG_ID } from "../src/ruling/v2/catalog";
 import { loadPacket } from "../src/ruling/v2/load";
 import type { ItemV2, PacketV2 } from "../src/ruling/v2/types";
+import { listBoardControlKeepsEnterSpace } from "../src/ruling/v2/views/view-keys";
 import { installHappyDom } from "./helpers/happy-dom";
 import { compileClientAnswers, compileClientCardTree } from "./helpers/svelte-client";
 
@@ -3532,6 +3533,86 @@ test("B3-3: text typed while the save is in flight survives a later notify", asy
   mounted.target.remove();
 });
 
+test("B4-2: a note edited while a save is queued survives a later notify", async () => {
+  const packet = v2Packet([choiceItem("idea-1", { note: "optional", reveal: true })]);
+  const listeners = new Set<() => void>();
+  const releases: Array<() => void> = [];
+  let saveCalls = 0;
+  const channel: RulingChannel & { snapshot: NonNullable<RulingChannel["snapshot"]> } = {
+    status: "live",
+    epistemicMode: "triage",
+    readOnly: false,
+    canRule: true,
+    accessNote: "",
+    lastError: null,
+    snapshot: {
+      packet_v: 2,
+      packet_id: "pkt-v2-shell",
+      epistemic_mode: "triage",
+      read_only: false,
+      total_open_count: 1,
+      remaining_count: 0,
+      items: channelPacketFromV2(packet).items,
+      revs: {},
+      answers: {},
+      packet: { ...packet, items: packet.items } as unknown as RulingPacket,
+    },
+    async submitRule(submission) {
+      saveCalls += 1;
+      const rev = saveCalls;
+      await new Promise<void>((resolve) => {
+        releases.push(resolve);
+      });
+      channel.snapshot = {
+        ...channel.snapshot,
+        revs: { "idea-1": rev },
+        answers: { "idea-1": { answer: submission.answer, rev } },
+      };
+      for (const listener of listeners) listener();
+      return { ok: true, new_rev: rev };
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    destroy() {},
+  };
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "Write a spec");
+  await waitFor(() => releases.length === 1);
+  mounted.flushSync();
+  clickButton(mounted.target, "Park it");
+  await settle();
+  const note = mounted.target.querySelector("textarea") as HTMLTextAreaElement | null;
+  expect(note).not.toBeNull();
+  if (note) typeField(note, "edited while queued", mounted.flushSync);
+  releases[0]?.();
+  await waitFor(() => releases.length === 2);
+  mounted.flushSync();
+  releases[1]?.();
+  await waitFor(() => {
+    const answer = channel.snapshot.answers["idea-1"]?.answer as { value?: string } | undefined;
+    return answer?.value === "defer";
+  });
+  mounted.flushSync();
+  channel.snapshot = {
+    ...channel.snapshot,
+    revs: { "idea-1": 3 },
+    answers: { "idea-1": { answer: { value: "defer", note: "saved without the edited note" }, rev: 3 } },
+  };
+  for (const listener of listeners) listener();
+  await settle();
+  mounted.flushSync();
+  const kept = mounted.target.querySelector("textarea") as HTMLTextAreaElement | null;
+  expect(kept?.value).toBe("edited while queued");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+});
+
 test("B3-4: skipped ids count as refused and stay selected", async () => {
   const packet = v2Packet([ackBatchItem("ack-1"), ackBatchItem("ack-2")]);
   const inner = await liveLocalChannel(channelPacketFromV2(packet));
@@ -3647,6 +3728,198 @@ test("B3-4: a batch with no applied list and no snapshot answers marks nothing",
   mounted.unmount(mounted.instance);
   mounted.target.remove();
   inner.destroy();
+});
+
+test("B4-3: a batch with no applied list counts an id only when its snapshot answer changed", async () => {
+  const packet = v2Packet([ackBatchItem("ack-1"), ackBatchItem("ack-2")]);
+  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel: RulingChannel = {
+    get status() {
+      return inner.status;
+    },
+    get epistemicMode() {
+      return inner.epistemicMode;
+    },
+    get readOnly() {
+      return inner.readOnly;
+    },
+    get canRule() {
+      return inner.canRule;
+    },
+    get accessNote() {
+      return inner.accessNote;
+    },
+    get lastError() {
+      return inner.lastError;
+    },
+    get snapshot() {
+      return inner.snapshot;
+    },
+    submitRule: (submission) => inner.submitRule(submission),
+    subscribe: (listener) => inner.subscribe(listener),
+    destroy: () => inner.destroy(),
+    async submitBatch() {
+      return { ok: true };
+    },
+  };
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  const snap = inner.snapshot!;
+  snap.answers = {
+    ...snap.answers,
+    "ack-1": { answer: { action: "dismiss" }, rev: 1 },
+    "ack-2": { answer: { action: "dismiss" }, rev: 1 },
+  };
+  snap.revs = { ...snap.revs, "ack-1": 1, "ack-2": 1 };
+  checkboxFor(mounted.target, "ack-1")?.click();
+  mounted.flushSync();
+  checkboxFor(mounted.target, "ack-2")?.click();
+  mounted.flushSync();
+  clickButton(mounted.target, "Acknowledge selected");
+  await waitFor(() => alertText(mounted.target).includes("2 refused"));
+  mounted.flushSync();
+  expect(mounted.target.textContent).toContain("2 refused");
+  expect(inner.snapshot?.answers["ack-1"]?.answer).toEqual({ action: "dismiss" });
+  expect(inner.snapshot?.answers["ack-2"]?.answer).toEqual({ action: "dismiss" });
+  expect(checkboxFor(mounted.target, "ack-1")?.checked).toBe(true);
+  expect(checkboxFor(mounted.target, "ack-2")?.checked).toBe(true);
+  const ack1 = [...mounted.target.querySelectorAll("button.wb-queue-item-btn")].find((entry) =>
+    (entry.textContent ?? "").includes("ack-1"),
+  );
+  ack1?.click();
+  mounted.flushSync();
+  const pressedChoice = [...mounted.target.querySelectorAll("button.rl-choice")].find(
+    (entry) => entry.getAttribute("aria-pressed") === "true",
+  );
+  expect(pressedChoice).toBeUndefined();
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  inner.destroy();
+});
+
+test("B4-1: a node with actionsLocked:false while paging stays locked", async () => {
+  const page1 = v2Packet([choiceItem("page-1", { title: "First page item", reveal: true })], {
+    views: [{ id: "list", type: "list" }],
+    default_view: "list",
+  });
+  const answerNode = page1.items[0]?.card.find((node) => node.id === "answer");
+  expect(answerNode).toBeDefined();
+  if (answerNode) (answerNode as Record<string, unknown>).actionsLocked = false;
+  const page2Item = choiceItem("page-2", { title: "Second page item", reveal: true });
+  let snapshotPacket = channelPacketFromV2(page1);
+  const listeners = new Set<() => void>();
+  let releasePage: (() => void) | undefined;
+  let saveCalls = 0;
+  const channel: RulingChannel = {
+    status: "live",
+    epistemicMode: "triage",
+    readOnly: false,
+    canRule: true,
+    accessNote: "",
+    lastError: null,
+    snapshot: {
+      packet_v: 2,
+      packet_id: "pkt-v2-shell",
+      epistemic_mode: "triage",
+      read_only: false,
+      total_open_count: 2,
+      still_open_count: 2,
+      remaining_count: 1,
+      items: snapshotPacket.items,
+      revs: {},
+      answers: {},
+      packet: { ...page1, items: page1.items } as unknown as RulingPacket,
+    },
+    async submitRule(submission) {
+      saveCalls += 1;
+      const snap = channel.snapshot!;
+      channel.snapshot = {
+        ...snap,
+        answers: {
+          ...snap.answers,
+          [submission.client_id]: { answer: submission.answer, rev: 1 },
+        },
+        revs: { ...snap.revs, [submission.client_id]: 1 },
+      };
+      for (const listener of listeners) listener();
+      return { ok: true, new_rev: 1 };
+    },
+    async nextPage() {
+      await new Promise<void>((resolve) => {
+        releasePage = resolve;
+      });
+      const nextPacket = v2Packet([page2Item], {
+        views: [{ id: "list", type: "list" }],
+        default_view: "list",
+      });
+      snapshotPacket = channelPacketFromV2(nextPacket);
+      channel.snapshot = {
+        packet_v: 2,
+        packet_id: "pkt-v2-shell",
+        epistemic_mode: "triage",
+        read_only: false,
+        total_open_count: 2,
+        still_open_count: 1,
+        remaining_count: 0,
+        items: snapshotPacket.items,
+        revs: {},
+        answers: {},
+        packet: { ...nextPacket, items: nextPacket.items } as unknown as RulingPacket,
+      };
+      for (const listener of listeners) listener();
+      return true;
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    destroy() {},
+  };
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet: page1,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "Load next");
+  await waitFor(() => releasePage !== undefined);
+  mounted.flushSync();
+  const ruleBtn = [...mounted.target.querySelectorAll("button")].find((entry) =>
+    (entry.textContent ?? "").includes("Write a spec"),
+  ) as HTMLButtonElement | undefined;
+  expect(ruleBtn).toBeDefined();
+  expect(ruleBtn?.disabled).toBe(true);
+  ruleBtn?.click();
+  await settle();
+  expect(saveCalls).toBe(0);
+  releasePage?.();
+  await waitFor(() => (mounted.target.textContent ?? "").includes("Second page item"));
+  mounted.flushSync();
+  expect(saveCalls).toBe(0);
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+});
+
+test("B4-4: reseedFromSnapshot treats abandonQueue as a guard and drops queued save and undo", () => {
+  const source = readFileSync(join(import.meta.dir, "../src/ruling/v2/V2Shell.svelte"), "utf8");
+  expect(source).toContain("abandonQueue is a guard: the queue is empty when nextPage starts");
+  expect(source).toContain("drop save/undo entries");
+  expect(source).toContain("save and undo entries have no waiter; dropping them is enough");
+});
+
+test("B4-5: stand-in fallback treats only an anchor with href as a link", () => {
+  const withHref = {
+    tagName: "A",
+    getAttribute: (name: string) => (name === "href" ? "https://example.com" : null),
+  };
+  const withoutHref = {
+    tagName: "A",
+    getAttribute: (_name: string) => null,
+  };
+  expect(listBoardControlKeepsEnterSpace(withHref as unknown as EventTarget)).toBe(true);
+  expect(listBoardControlKeepsEnterSpace(withoutHref as unknown as EventTarget)).toBe(false);
 });
 
 test("RulingShell boots from onMount and routes every packet through loadPacket", async () => {

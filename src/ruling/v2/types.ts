@@ -131,6 +131,7 @@ export type LoadErrorCode =
   | "unknown_component"
   | "unknown_function"
   | "unknown_action"
+  | "reserved_prop"
   | "bad_props"
   | "key_collision"
   | "swipe_collision"

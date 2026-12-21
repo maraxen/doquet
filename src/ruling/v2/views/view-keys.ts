@@ -61,7 +61,10 @@ function targetClosest(target: EventTarget | null, selector: string): boolean {
     if (node.isContentEditable === true) return true;
     return false;
   }
-  if (tag === "BUTTON" || tag === "SUMMARY" || tag === "A") return true;
+  if (tag === "BUTTON" || tag === "SUMMARY") return true;
+  if (tag === "A") {
+    return typeof node.getAttribute === "function" && node.getAttribute("href") !== null;
+  }
   if (typeof node.getAttribute === "function" && node.getAttribute("role") === "button") return true;
   return false;
 }

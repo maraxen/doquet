@@ -1083,3 +1083,33 @@ test("L3: isSafeUrl refuses https:javascript: and accepts https://", () => {
   expect(isSafeUrl("http:javascript:alert(1)")).toBe(false);
   expect(isSafeUrl("https://ok.example/x")).toBe(true);
 });
+
+test("B4-1: load refuses reserved prop surface on a card node", () => {
+  const raw = packetWithItem({
+    card: [
+      { id: "root", component: "Card", children: ["body"] },
+      { id: "body", component: "Text", text: "Hello", surface: {} },
+    ],
+  });
+  expectLoadError(raw, "reserved_prop", "surface", "$.items[0].card[1].surface");
+});
+
+test("B4-1: load refuses reserved prop ancestors on a card node", () => {
+  const raw = packetWithItem({
+    card: [
+      { id: "root", component: "Card", children: ["body"] },
+      { id: "body", component: "Text", text: "Hello", ancestors: [] },
+    ],
+  });
+  expectLoadError(raw, "reserved_prop", "ancestors", "$.items[0].card[1].ancestors");
+});
+
+test("B4-1: load refuses reserved prop actionsLocked on a card node", () => {
+  const raw = packetWithItem({
+    card: [
+      { id: "root", component: "Card", children: ["body"] },
+      { id: "body", component: "Text", text: "Hello", actionsLocked: false },
+    ],
+  });
+  expectLoadError(raw, "reserved_prop", "actionsLocked", "$.items[0].card[1].actionsLocked");
+});
