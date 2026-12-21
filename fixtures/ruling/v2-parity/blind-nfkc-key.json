@@ -1,0 +1,72 @@
+{
+  "name": "blind packet leaks a fullwidth identity key under data.item",
+  "expect": {
+    "refuse": "blind_leak"
+  },
+  "packet": {
+    "schema": "doquet/2",
+    "epistemic_mode": "blind",
+    "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+    "a2ui_version": "1.0",
+    "packet_id": "pkt-parity-nfkc",
+    "items": [
+      {
+        "item_id": "item-1",
+        "inputs_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "facets": {
+          "deck": "review",
+          "surface": "card",
+          "adapter": "plain",
+          "feature": "tone"
+        },
+        "ruling": {
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "keep",
+              "label": "Keep",
+              "key": "y",
+              "swipe": "right"
+            },
+            {
+              "value": "revise",
+              "label": "Revise",
+              "key": "n",
+              "swipe": "left"
+            }
+          ],
+          "note": "optional"
+        },
+        "data": {
+          "item": {
+            "source_file": "src/example.ts",
+            "node_id": "node-12",
+            "gate": "lint",
+            "title": "A synthetic finding",
+            "body": "The helper name is unclear.",
+            "ｓｕｂｊｅｃｔ_ｋｅｙ": "hidden"
+          }
+        },
+        "card": [
+          {
+            "id": "root",
+            "component": "Card",
+            "title": {
+              "@path": "/item/title"
+            },
+            "children": [
+              "body"
+            ]
+          },
+          {
+            "id": "body",
+            "component": "Text",
+            "text": {
+              "@path": "/item/body"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
