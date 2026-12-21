@@ -13,6 +13,14 @@ const EXCLUDED_CODES: readonly LoadErrorCode[] = [
   "packet_too_large",
 ];
 
+/**
+ * Extra LoadErrorCodes a refuse fixture may emit besides `expect.refuse`.
+ * The fixture format records a single code; this map is the only place extras are allowed.
+ */
+const ALLOWED_EXTRA_CODES: Readonly<Record<string, readonly LoadErrorCode[]>> = {
+  "props-reserved-prop.json": ["bad_props"],
+};
+
 const ALL_CODES: readonly LoadErrorCode[] = [
   "unsupported_schema",
   "unsupported_a2ui_version",
@@ -85,7 +93,11 @@ for (const { file, fixture } of fixtures) {
     if (!isRefuse(fixture.expect)) return;
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.errors.map((error) => error.code)).toContain(fixture.expect.refuse);
+    const actualCodes = [...new Set(result.errors.map((error) => error.code))].sort();
+    const expectedCodes = [
+      ...new Set<LoadErrorCode>([fixture.expect.refuse, ...(ALLOWED_EXTRA_CODES[file] ?? [])]),
+    ].sort();
+    expect(actualCodes).toEqual(expectedCodes);
   });
 }
 
