@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { loadPacket } from "../src/ruling/v2/load";
 
 const README = join(import.meta.dir, "..", "README.md");
-const ROOT = join(README, "..");
+const ROOT = dirname(README);
 
 function packetV2Section(markdown: string): string {
   const start = markdown.search(/^## Packet v2\s*$/m);

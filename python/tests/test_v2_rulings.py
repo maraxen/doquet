@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from doquet.v2 import (
     Card,
     Choices,
@@ -230,6 +232,18 @@ def test_all_eight_fixture_files_exist() -> None:
         "accepted",
     ]
     assert validate(default_loaded["packet"]) == []
+
+
+def test_ack_require_note_rejects_a_conflicting_note() -> None:
+    required = ack(["a"], require_note=True)
+    assert required["require_note"] is True
+    assert required["note"] == "required"
+    assert ack(["a"], require_note=True, note="required")["note"] == "required"
+    assert ack(["a"], note="optional") == {"kind": "ack", "actions": ["a"], "note": "optional"}
+    with pytest.raises(ValueError):
+        ack(["a"], require_note=True, note="optional")
+    with pytest.raises(ValueError):
+        ack(["a"], require_note=True, note="none")
 
 
 def test_optional_none_fields_are_omitted() -> None:

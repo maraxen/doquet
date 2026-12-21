@@ -108,6 +108,8 @@ def ack(
     _put(out, "batch_kind", batch_kind)
     _put(out, "needs_quote", needs_quote)
     _put(out, "flow_lock", flow_lock)
+    if require_note and note is not None and note != "required":
+        raise ValueError('require_note=True conflicts with note other than "required"')
     if require_note:
         out["require_note"] = True
         if note is None:

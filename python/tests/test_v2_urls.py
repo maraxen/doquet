@@ -1,4 +1,4 @@
-"""Review Focus URL cases and corpus comparison with TypeScript isSafeUrl."""
+"""URL edge cases and corpus comparison with TypeScript isSafeUrl."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from doquet.v2.urls import is_safe_url
 
 CORPUS_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "ruling" / "url-corpus.json"
 
-# Review Focus strings: expected booleans from TypeScript isSafeUrl.
+# Edge-case strings and the TypeScript isSafeUrl verdict for each.
 REVIEW_FOCUS = {
     " https://x": True,
     "\u0000https://x": True,
@@ -61,7 +61,7 @@ REALISTIC_URLS = frozenset(
         "file:///x",
         "ws://x",
         "blob:https://x",
-        # Review Focus
+        # Same edge-case strings as above
         *REVIEW_FOCUS,
     }
 )
@@ -124,7 +124,7 @@ def test_python_equals_ts_on_realistic_corpus_subset() -> None:
         ts = by_url[url]
         assert is_safe_url(url) is ts, f"realistic URL disagreed: {url!r} py={is_safe_url(url)} ts={ts}"
         checked += 1
-    # Review Focus strings that scripts/gen-url-corpus.ts does not emit stay covered
+    # Edge-case strings that scripts/gen-url-corpus.ts does not emit stay covered
     # by the dedicated tests above; every realistic URL that is in the corpus
     # must match TypeScript exactly.
     assert checked > 0
@@ -150,5 +150,5 @@ def test_python_equals_ts_on_realistic_corpus_subset() -> None:
     ]
     absent = [url for url in present_required if url not in by_url]
     assert absent == [], f"realistic corpus URLs missing: {absent}"
-    # Review Focus "HTTPS://X" is not emitted by scripts/gen-url-corpus.ts; the
+    # "HTTPS://X" is not emitted by scripts/gen-url-corpus.ts; the
     # dedicated test above records the TypeScript verdict.

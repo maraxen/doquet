@@ -1,8 +1,8 @@
 /**
  * Deterministic URL corpus for Python/TypeScript isSafeUrl comparison.
- * Input grid mirrors the Task 3 probe generator: base × host × first four
- * tails, a seeded sample of 500 control/slash/scheme strings, then the
- * special-strings list. Writes fixtures/ruling/url-corpus.json.
+ * Builds every scheme base × host × the first four tails, then 500 strings
+ * drawn from a seeded character sample, then the special-strings list.
+ * Writes fixtures/ruling/url-corpus.json.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

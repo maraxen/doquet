@@ -130,6 +130,9 @@ A doquet/2 packet names `"schema": "doquet/2"` and carries one card tree per ite
 - `shell_dir(target)`: directory of the prebuilt shell for `"artifact"`, `"site"` or `"standalone"`.
 - `assert_blind_safe(packet)`: refuse a packet whose `epistemic_mode` is not `"blind"` or `"triage"`, or a blind packet that would expose judge data.
 - `PacketError`: the `ValueError` subclass raised for a refused packet.
+- `RULING_V2_SCHEMA_PATH`: path of the v2 packet schema.
+- `validate(packet)` (`doquet.v2`): return the `Problem` list for a v2 packet. An empty list means the packet is accepted.
+- `Problem` (`doquet.v2`): one refused check, with `code`, `path` and `message`.
 
 ### Building v2 packets
 
@@ -146,6 +149,7 @@ built = packet(
     items=[
         item(
             item_id="note-1",
+            # A real producer passes the sha256 of the item's inputs.
             inputs_sha256="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             ruling=choice(["keep", "revise"]),
             card=card(
@@ -215,12 +219,13 @@ Python:
 ### 0.3.0
 
 - Python `doquet.v2` builds packets, items, views and cards from the generated catalog components (`Card`, `Text`, `Reveal`, `Suggestion` and others). See "Building v2 packets".
-- `doquet.v2.validate` returns the same accept or refuse verdicts as the page loader. Shared parity fixtures cover both sides.
+- `doquet.v2.validate` returns the same accept or refuse verdicts as the page loader. Shared test packets checked by both cover both sides.
 - The producer-side URL check never accepts a URL the page would refuse. On unusual hosts it may refuse a URL the page would allow.
-- Ruling helpers (`ack`, `approve`, `binary`, `choice`, `classify`, `conflict`, `preview`, `tags`) emit v2 rulings whose saved answers match v1.
+- Python refuses data nested deeper than about 1000 levels, which the page may accept.
+- Ruling helpers (`ack`, `approve`, `binary`, `choice`, `classify`, `conflict`, `preview`, `tags`) emit v2 rulings with the same saved answers as before.
 - A preview ruling may set `read_only` so the page disables Copy.
 - `RULING_V2_SCHEMA_PATH` points at the v2 packet schema.
-- The shell now runs full v2 validation. A v2 packet without `packet_id` (and other required fields) is refused. `PacketError` messages now read `"<code>: <message> (<n> problem[s])"`.
+- `inject_packet` and `standalone_page` now refuse any v2 packet the validator refuses, including some the page itself accepts (for example link URLs with non-ASCII host names or a `user@` part). Producers that relied on 0.2.0 accepting those must change them. `PacketError` messages now read `"<code>: <message> (<n> problem[s])"`.
 - Fixed: a translated v1 classify packet without `options` now saves `{classification}`, as v1 did.
 
 ### 0.2.0
