@@ -119,6 +119,7 @@ def _validate_v2(raw: dict[str, Any]) -> list[Problem]:
             else:
                 seen_items[item_id] = index
 
+    _check_nonfinite(raw, "$", errors)
     return errors
 
 
@@ -325,7 +326,7 @@ def _check_actions_and_urls(card: list[Any], item_path: str, errors: list[Proble
         if entry.get("component") != "OpenLink":
             continue
         node_id = str(entry.get("id", index))
-        if "url" not in entry or entry.get("url") is None:
+        if "url" not in entry:
             errors.append(Problem("bad_url", f"{path}.url", f"OpenLink {node_id} has no url"))
         elif isinstance(entry.get("url"), str):
             url = entry["url"]
@@ -457,10 +458,10 @@ def _check_ruling_shape(ruling: object, path: str, item_id: str, errors: list[Pr
                     )
                 )
                 continue
-            if "key" in choice and choice["key"] is not None:
+            if "key" in choice:
                 if not isinstance(choice["key"], str) or choice["key"] == "":
                     errors.append(_ruling_error(f"{choice_path}.key", item_id, "key", "must be a non-empty string"))
-            if "swipe" in choice and choice["swipe"] is not None:
+            if "swipe" in choice:
                 if choice["swipe"] != "left" and choice["swipe"] != "right":
                     errors.append(
                         _ruling_error(f"{choice_path}.swipe", item_id, "swipe", 'must be "left" or "right"')
@@ -610,7 +611,7 @@ def _walk_unknown_functions(value: object, path: str, errors: list[Problem]) -> 
             errors.append(Problem("unknown_function", path, f'Unknown function "{name}"'))
         else:
             _check_call_shape(name, value.get("args"), path, errors)
-        if "args" in value and value.get("args") is not None:
+        if "args" in value:
             _walk_unknown_functions(value.get("args"), f"{path}.args", errors)
         return
     if isinstance(value, list):
@@ -657,6 +658,36 @@ def _is_binding_or_call(value: object) -> bool:
 
 def _is_nonfinite_number(value: object) -> bool:
     return isinstance(value, float) and not math.isfinite(value)
+
+
+def _check_nonfinite(value: object, path: str, errors: list[Problem]) -> None:
+    """Refuse NaN/±Infinity anywhere a JSON packet cannot carry them.
+
+    Number props and facets already refuse with ``bad_props``; those paths are
+    skipped so the same value is not reported twice.
+    """
+    reported = {problem.path for problem in errors if problem.code == "bad_props"}
+    _walk_nonfinite(value, path, errors, reported)
+
+
+def _walk_nonfinite(value: object, path: str, errors: list[Problem], reported: set[str]) -> None:
+    if _is_nonfinite_number(value):
+        if path not in reported:
+            errors.append(
+                Problem(
+                    "unsupported_schema",
+                    path,
+                    f"Non-finite number at {path} is not JSON",
+                )
+            )
+        return
+    if isinstance(value, list):
+        for index, nested in enumerate(value):
+            _walk_nonfinite(nested, f"{path}[{index}]", errors, reported)
+        return
+    if _is_record(value):
+        for key, nested in value.items():
+            _walk_nonfinite(nested, f"{path}.{key}", errors, reported)
 
 
 def _is_facet_value(value: object) -> bool:

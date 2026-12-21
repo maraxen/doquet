@@ -9,7 +9,7 @@ import {
   rulingCatalog,
   validateProps,
 } from "../src/ruling/v2/catalog";
-import { loadPacket } from "../src/ruling/v2/load";
+import { FUNCTION_REQUIRED_ARGS, loadPacket } from "../src/ruling/v2/load";
 import type { A2uiComponent, PacketV2 } from "../src/ruling/v2/types";
 
 const CATALOG_JSON_PATH = join(import.meta.dir, "..", "src", "ruling", "v2", "catalog.json");
@@ -921,6 +921,45 @@ test("every function entry has args and a returns kind", () => {
   }
 });
 
+/**
+ * Required args that `checkCallShape` actually enforces in load.ts:
+ * `and`/`or` return early and require `values`; `not` returns early and
+ * requires `"value"` present; every other name uses `FUNCTION_REQUIRED_ARGS`.
+ * `and`/`or`/`not` are also listed in `FUNCTION_REQUIRED_ARGS`, but the early
+ * returns mean the lookup is not what load uses for those three names.
+ */
+function loadEnforcedRequiredArgs(name: string): readonly string[] {
+  if (name === "and" || name === "or") return ["values"];
+  if (name === "not") return ["value"];
+  return FUNCTION_REQUIRED_ARGS[name] ?? [];
+}
+
+const CALL_DEFAULTS: Record<string, Record<string, { "@path": string }>> = {
+  isRuled: { ruling: { "@path": "/ruling" } },
+  isUnruled: { ruling: { "@path": "/ruling" } },
+  isSkipped: { ruling: { "@path": "/ruling" } },
+  isRuledAs: { ruling: { "@path": "/ruling" } },
+  agreesWithSuggestion: {
+    ruling: { "@path": "/ruling" },
+    suggested: { "@path": "/agent/suggested" },
+  },
+  isBlind: { mode: { "@path": "/mode" } },
+  isTriage: { mode: { "@path": "/mode" } },
+  facetEquals: { facets: { "@path": "/facets" } },
+};
+
+test("catalog required args equal the set load.ts enforces", () => {
+  const catalog = readCatalogJson();
+  for (const name of FUNCTION_LIST) {
+    const specs = catalog.functions[name]?.args as Record<string, CatalogArgSpec>;
+    const catalogRequired = Object.entries(specs)
+      .filter(([, spec]) => spec.required === true)
+      .map(([arg]) => arg)
+      .sort();
+    expect(catalogRequired).toEqual([...loadEnforcedRequiredArgs(name)].sort());
+  }
+});
+
 for (const name of FUNCTION_LIST) {
   test(`${name} catalog signature matches the implementation`, () => {
     const catalog = readCatalogJson();
@@ -935,7 +974,7 @@ for (const name of FUNCTION_LIST) {
     expect(Object.keys(specs).sort()).toEqual(Object.keys(sample).sort());
 
     const present = impl(sample);
-    expect(typeof present).toBe("boolean");
+    expect(present).toBe(true);
 
     for (const [arg, spec] of Object.entries(specs)) {
       expect(arg in sample).toBe(true);
@@ -944,16 +983,71 @@ for (const name of FUNCTION_LIST) {
         delete omitted[arg];
         if (name === "and" || name === "or") {
           expect(() => impl(omitted)).toThrow();
+        } else if (name === "not") {
+          // coerceDynamicBoolean(undefined) is false, so not(omitted) is true.
+          // Load still requires the key; the implementation does not return false.
+          expect(impl(omitted)).toBe(true);
+          const result = loadPacket(
+            packetWithCard([
+              { id: "root", component: "Reveal", when: { "@call": "not", args: {} }, child: "body" },
+              { id: "body", component: "Text", text: "Hello" },
+            ]),
+          );
+          expect(result.ok).toBe(false);
+          if (!result.ok) {
+            expect(result.errors.some((error) => error.code === "bad_props")).toBe(true);
+          }
         } else {
-          const omittedResult = impl(omitted);
-          expect(typeof omittedResult).toBe("boolean");
+          expect(impl(omitted)).toBe(false);
         }
         continue;
       }
-      const omitted = { ...sample };
-      delete omitted[arg];
-      const omittedResult = impl(omitted);
-      expect(typeof omittedResult).toBe("boolean");
+      const defaults = CALL_DEFAULTS[name];
+      if (defaults !== undefined && arg in defaults) {
+        const omittedCall = {
+          "@call": name,
+          args: Object.fromEntries(
+            Object.entries(sample)
+              .filter(([key]) => key !== arg)
+              .map(([key, value]) => [key, value]),
+          ),
+        };
+        const injectedCall = {
+          "@call": name,
+          args: { ...omittedCall.args, [arg]: defaults[arg] },
+        };
+        const omittedLoad = loadPacket(
+          packetWithCard([
+            { id: "root", component: "Reveal", when: omittedCall, child: "body" },
+            { id: "body", component: "Text", text: "Hello" },
+          ]),
+        );
+        const injectedLoad = loadPacket(
+          packetWithCard([
+            { id: "root", component: "Reveal", when: injectedCall, child: "body" },
+            { id: "body", component: "Text", text: "Hello" },
+          ]),
+        );
+        expect(omittedLoad.ok).toBe(true);
+        expect(injectedLoad.ok).toBe(true);
+        if (!omittedLoad.ok || !injectedLoad.ok) return;
+        const model = dataModel();
+        const omittedResolved = resolveDynamic(
+          omittedLoad.packet.items[0]?.card[0]?.when,
+          model,
+          rulingCatalog.functions,
+        );
+        const injectedResolved = resolveDynamic(
+          injectedLoad.packet.items[0]?.card[0]?.when,
+          model,
+          rulingCatalog.functions,
+        );
+        expect(omittedResolved).toBe(injectedResolved);
+      } else {
+        const omitted = { ...sample };
+        delete omitted[arg];
+        expect(typeof impl(omitted)).toBe("boolean");
+      }
     }
   });
 }

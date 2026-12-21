@@ -214,7 +214,7 @@ def _is_well_formed_binding(value: object) -> bool:
 def _is_well_formed_call(value: object) -> bool:
     if not _is_record(value) or not isinstance(value.get("@call"), str):
         return False
-    if "args" in value and value["args"] is not None and not _is_record(value["args"]):
+    if "args" in value and not _is_record(value["args"]):
         return False
     return True
 

@@ -508,7 +508,7 @@ const CALL_DEFAULTS: Record<string, Record<string, { "@path": string }>> = {
   facetEquals: { facets: { "@path": "/facets" } },
 };
 
-const FUNCTION_REQUIRED_ARGS: Record<string, readonly string[]> = {
+export const FUNCTION_REQUIRED_ARGS: Record<string, readonly string[]> = {
   and: ["values"],
   or: ["values"],
   not: ["value"],

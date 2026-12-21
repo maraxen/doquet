@@ -5,7 +5,7 @@ from __future__ import annotations
 from doquet.v2 import validate
 
 
-def _packet(*, card: list[dict], facets: dict | None = None) -> dict:
+def _packet(*, card: list[dict], facets: dict | None = None, data: dict | None = None) -> dict:
     item: dict = {
         "item_id": "item-1",
         "inputs_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -17,7 +17,7 @@ def _packet(*, card: list[dict], facets: dict | None = None) -> dict:
             ],
             "note": "optional",
         },
-        "data": {"item": {"title": "A card"}},
+        "data": data if data is not None else {"item": {"title": "A card"}},
         "card": card,
     }
     if facets is not None:
@@ -74,3 +74,61 @@ def test_infinity_refused() -> None:
 def test_int_and_float_both_numbers() -> None:
     assert validate(_packet(card=_image_card(1))) == []
     assert validate(_packet(card=_image_card(1.5))) == []
+
+
+def _codes(problems: list) -> frozenset[str]:
+    return frozenset(problem.code for problem in problems)
+
+
+def test_nan_in_data_refused() -> None:
+    problems = validate(
+        _packet(
+            card=[
+                {"id": "root", "component": "Card", "children": ["body"]},
+                {"id": "body", "component": "Text", "text": "Hello"},
+            ],
+            data={"x": float("nan")},
+        )
+    )
+    assert _codes(problems) == frozenset({"unsupported_schema"})
+    assert any(problem.path == "$.items[0].data.x" for problem in problems)
+
+
+def test_nan_in_metric_value_refused() -> None:
+    problems = validate(
+        _packet(
+            card=[
+                {"id": "root", "component": "Card", "children": ["metric"]},
+                {"id": "metric", "component": "Metric", "label": "Count", "value": float("nan")},
+            ]
+        )
+    )
+    assert _codes(problems) == frozenset({"unsupported_schema"})
+    assert any(problem.path == "$.items[0].card[1].value" for problem in problems)
+
+
+def test_nan_in_call_arg_refused() -> None:
+    problems = validate(
+        _packet(
+            card=[
+                {"id": "root", "component": "Card", "children": ["reveal"]},
+                {
+                    "id": "reveal",
+                    "component": "Reveal",
+                    "when": {
+                        "@call": "facetEquals",
+                        "args": {"key": "n", "value": float("nan")},
+                    },
+                    "child": "body",
+                },
+                {"id": "body", "component": "Text", "text": "Hello"},
+            ]
+        )
+    )
+    assert _codes(problems) == frozenset({"unsupported_schema"})
+    assert any(problem.path == "$.items[0].card[1].when.args.value" for problem in problems)
+
+
+def test_nan_number_prop_stays_bad_props() -> None:
+    problems = validate(_packet(card=_image_card(float("nan"))))
+    assert _codes(problems) == frozenset({"bad_props"})
