@@ -1,0 +1,50 @@
+{
+  "expected_saved": {
+    "value": null
+  },
+  "input": {
+    "kind": "preview"
+  },
+  "kind": "preview",
+  "note": null,
+  "packet": {
+    "a2ui_version": "1.0",
+    "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+    "epistemic_mode": "triage",
+    "items": [
+      {
+        "card": [
+          {
+            "children": [
+              "n1"
+            ],
+            "component": "Card",
+            "id": "root"
+          },
+          {
+            "component": "CommandPreview",
+            "id": "n1"
+          }
+        ],
+        "data": {
+          "item": {
+            "title": "preview helper"
+          }
+        },
+        "inputs_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "item_id": "preview-1",
+        "ruling": {
+          "command": "echo synthetic",
+          "kind": "preview",
+          "read_only": true
+        }
+      }
+    ],
+    "packet_id": "pkt-v2-helper-preview",
+    "schema": "doquet/2"
+  },
+  "v1_answer": {
+    "command": "echo synthetic",
+    "kind": "preview"
+  }
+}

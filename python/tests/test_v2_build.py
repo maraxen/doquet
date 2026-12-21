@@ -87,9 +87,24 @@ def test_unknown_function_in_call_raises() -> None:
         Call("notACatalogFunction")
 
 
+def test_call_unknown_arg_name_raises() -> None:
+    with pytest.raises(ValueError, match="rulng"):
+        Call("isRuled", rulng={"@path": "/ruling"})
+
+
+def test_call_missing_required_arg_raises() -> None:
+    with pytest.raises(ValueError, match="value"):
+        Call("not")
+    with pytest.raises(ValueError, match="value"):
+        Call("isRuledAs")
+    with pytest.raises(ValueError, match="values"):
+        Call("and")
+
+
 def test_bind_and_call_emit_shapes() -> None:
     assert Bind("/item/title") == {"@path": "/item/title"}
     assert Call("isRuled") == {"@call": "isRuled", "args": {}}
+    assert Call("not", value=True) == {"@call": "not", "args": {"value": True}}
     built = card(Text(text=Bind("/item/title")))
     assert built[0]["text"] == {"@path": "/item/title"}
 

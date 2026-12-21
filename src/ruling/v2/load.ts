@@ -491,6 +491,7 @@ function checkRulingShape(ruling: unknown, path: string, itemId: string, errors:
     if (ruling.command !== undefined && typeof ruling.command !== "string") {
       errors.push(rulingError(`${path}.command`, itemId, "command", "must be a string"));
     }
+    checkOptionalBoolean(ruling, "read_only", path, itemId, errors);
   }
 }
 

@@ -113,6 +113,7 @@ const DECLARED_ANSWER = [
   "answer.allow_dismiss",
   "answer.options",
   "answer.command",
+  "answer.read_only",
 ] as const;
 
 const DECLARED_ENVELOPE = [

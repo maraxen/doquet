@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from doquet.catalog import CATALOG_PATH
 from doquet.shell import _raise_v2_problems
-from doquet.v2.catalog import function_names
+from doquet.v2.catalog import function_args, function_names
 
 _CATALOG_ID: str = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))["id"]
 _FUNCTION_NAMES = function_names()
@@ -39,10 +39,22 @@ def Bind(path: str) -> dict[str, str]:
 
 
 def Call(name: str, **args: Any) -> dict[str, Any]:
-    """Return an A2UI function call. Unknown names raise ``ValueError``."""
+    """Return an A2UI function call.
+
+    Unknown names, unknown arg names, and missing required args raise ``ValueError``.
+    """
     if name not in _FUNCTION_NAMES:
         raise ValueError(f'Unknown function "{name}"')
+    specs = function_args(name)
+    unknown = [key for key in args if key not in specs]
+    if unknown:
+        raise ValueError(f'Unknown arg "{unknown[0]}" for function "{name}"')
     emitted = {key: value for key, value in args.items() if value is not None}
+    missing = [
+        arg for arg, spec in specs.items() if spec.get("required") is True and arg not in emitted
+    ]
+    if missing:
+        raise ValueError(f'Function "{name}" is missing required arg "{missing[0]}"')
     return {"@call": name, "args": emitted}
 
 

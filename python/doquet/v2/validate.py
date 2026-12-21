@@ -588,6 +588,7 @@ def _check_ruling_shape(ruling: object, path: str, item_id: str, errors: list[Pr
             errors.append(_ruling_error(f"{path}.command", item_id, "command", "must be a string"))
         elif "command" in ruling and ruling["command"] is None:
             errors.append(_ruling_error(f"{path}.command", item_id, "command", "must be a string"))
+        _check_optional_boolean(ruling, "read_only", path, item_id, errors)
 
 
 def _is_call(value: object) -> bool:

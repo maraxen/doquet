@@ -89,6 +89,7 @@
 | answer.allow_dismiss | ruling.allow_dismiss | approve |
 | answer.options | ruling.options | kept so classify saves stay {classification} |
 | answer.command | ruling.command | preview |
+| answer.read_only | ruling.read_only | preview; v1 PreviewAnswerSpec has no read_only field, so this maps only when a producer sets it |
 | items.show.triage_meta | dropped | nested copy; translator reads item.triage_meta |
 | blind show extra keys | dropped | keys outside the blind show set, including FORBIDDEN_SHOW_KEYS, are omitted so findBlindLeaks accepts the packet |
 | blind triage_meta | dropped | blind packets refuse triage_meta; omitted rather than copied into /item or /agent |

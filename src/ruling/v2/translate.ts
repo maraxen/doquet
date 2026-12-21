@@ -232,9 +232,12 @@ function translateRuling(item: AnyRulingItem, meta: TriageMeta | undefined): Rul
     }
     return ruling;
   }
-  const preview = spec as PreviewAnswerSpec;
+  const preview = spec as PreviewAnswerSpec & { read_only?: unknown };
   const command = firstText(preview.command, meta?.cli_command);
-  return command !== undefined ? { kind: "preview", command } : { kind: "preview" };
+  const ruling: RulingSpecV2 =
+    command !== undefined ? { kind: "preview", command } : { kind: "preview" };
+  if (ruling.kind === "preview" && preview.read_only === true) ruling.read_only = true;
+  return ruling;
 }
 
 type CardBuild = {
