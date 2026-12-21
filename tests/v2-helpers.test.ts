@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -65,13 +65,6 @@ type HelperFixture = {
   note: string | null;
   expected_saved: Record<string, unknown>;
 };
-
-function loadFixtures(): HelperFixture[] {
-  const files = readdirSync(FIXTURE_DIR)
-    .filter((name) => name.endsWith(".json"))
-    .sort();
-  return files.map((file) => JSON.parse(readFileSync(join(FIXTURE_DIR, file), "utf8")) as HelperFixture);
-}
 
 function readFixture(kind: string): HelperFixture {
   return JSON.parse(readFileSync(join(FIXTURE_DIR, `${kind}.json`), "utf8")) as HelperFixture;
@@ -154,9 +147,7 @@ function v1SavedAnswer(fixture: HelperFixture): Record<string, unknown> {
 }
 
 test("helper fixtures cover all eight kinds", () => {
-  const kinds = loadFixtures()
-    .map((fixture) => fixture.kind)
-    .sort();
+  const kinds = KINDS.map((kind) => readFixture(kind).kind).sort();
   assert.deepEqual(kinds, [...KINDS].sort());
 });
 
@@ -182,6 +173,27 @@ for (const kind of KINDS) {
     }
   });
 }
+
+test("classify without options: translateV1 and helper fixture save the same payload", () => {
+  const fixture = JSON.parse(
+    readFileSync(join(FIXTURE_DIR, "classify-default.json"), "utf8"),
+  ) as HelperFixture;
+  const loaded = loadPacket(fixture.packet);
+  assert.equal(loaded.ok, true);
+  if (!loaded.ok) return;
+  const helperItem = loaded.packet.items[0];
+  if (helperItem === undefined) throw new Error("classify-default packet has no items");
+  const helperRuling = helperItem.ruling as RulingSpecV2;
+  const helperSaved = savedAnswerOf(
+    helperRuling,
+    answerValue(helperRuling, fixture.input),
+    fixture.note,
+  );
+  const translatedSaved = v1SavedAnswer(fixture);
+  assert.deepEqual(helperSaved, fixture.expected_saved);
+  assert.deepEqual(translatedSaved, helperSaved);
+  assert.deepEqual(translatedSaved, { classification: "fixed" });
+});
 
 test("read-only preview renders its action disabled", async () => {
   const fixture = readFixture("preview");

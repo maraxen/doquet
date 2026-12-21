@@ -7,7 +7,7 @@ import { render } from "svelte/server";
 import { answerValue } from "../src/ruling/v2/answer";
 import { findBlindLeaks } from "../src/ruling/v2/blind";
 import { loadPacket } from "../src/ruling/v2/load";
-import { savedAnswersOf } from "../src/ruling/v2/shell-save";
+import { savedAnswerOf, savedAnswersOf } from "../src/ruling/v2/shell-save";
 import { SHOWN_V1_FIELDS, translateV1 } from "../src/ruling/v2/translate";
 import type { RulingPacket, SavedAnswerEntry } from "../src/ruling/types";
 import type { PacketV2 } from "../src/ruling/v2/types";
@@ -482,6 +482,56 @@ test("translated binary and classify choices keep v1 saved values", () => {
   if (classify.ruling.kind !== "choice") return;
   expect(answerValue(classify.ruling, { kind: "choice", value: "false_positive" })).toEqual({
     classification: "false_positive",
+  });
+});
+
+function classifyPacket(answer: { kind: "classify"; options?: string[] }): RulingPacket {
+  return {
+    packet_id: "pkt-classify-options",
+    created_at: "2026-12-21T00:00:00Z",
+    epistemic_mode: "triage",
+    origin: {
+      host: "local",
+      store_kind: "x",
+      store_path: "y",
+      session_id: "s",
+      task_id: "t",
+    },
+    items: [
+      {
+        item_id: "classify-1",
+        client_id: "classify-1",
+        feature: "reader.text",
+        adapter: "reader.text",
+        inputs_sha256: "8".repeat(64),
+        answer,
+        show: { text: "Classify this finding." },
+      },
+    ],
+  };
+}
+
+test("v1 classify with no options writes the default options and saves {classification}", () => {
+  const translated = translateV1(classifyPacket({ kind: "classify" }));
+  const ruling = translated.items[0]!.ruling;
+  expect(ruling.kind).toBe("choice");
+  if (ruling.kind !== "choice") return;
+  const options = (ruling as typeof ruling & { options?: string[] }).options;
+  expect(options).toEqual(["fixed", "false_positive", "accepted"]);
+  expect(savedAnswerOf(ruling, answerValue(ruling, { kind: "choice", value: "fixed" }), null)).toEqual({
+    classification: "fixed",
+  });
+});
+
+test("v1 classify with options keeps those options and saves {classification}", () => {
+  const translated = translateV1(classifyPacket({ kind: "classify", options: ["x", "y"] }));
+  const ruling = translated.items[0]!.ruling;
+  expect(ruling.kind).toBe("choice");
+  if (ruling.kind !== "choice") return;
+  const options = (ruling as typeof ruling & { options?: string[] }).options;
+  expect(options).toEqual(["x", "y"]);
+  expect(savedAnswerOf(ruling, answerValue(ruling, { kind: "choice", value: "x" }), null)).toEqual({
+    classification: "x",
   });
 });
 

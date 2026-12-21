@@ -131,6 +131,17 @@ def _cases() -> dict[str, dict]:
             "note": None,
             "expected_saved": {"classification": "x"},
         },
+        "classify-default": {
+            "kind": "classify",
+            "v1_answer": {"kind": "classify"},
+            "ruling": classify(),
+            "surface": Choices(),
+            # choices.ts:64-66 with no options uses DEFAULT_CLASSIFY_OPTIONS;
+            # payload is {classification} for the first default, "fixed".
+            "input": {"kind": "choice", "value": "fixed"},
+            "note": None,
+            "expected_saved": {"classification": "fixed"},
+        },
         "conflict": {
             "kind": "conflict",
             "v1_answer": {
@@ -208,6 +219,17 @@ def test_all_eight_fixture_files_exist() -> None:
         loaded = json.loads(path.read_text(encoding="utf-8"))
         assert loaded["kind"] == kind
         assert validate(loaded["packet"]) == []
+    default_path = FIXTURE_DIR / "classify-default.json"
+    assert default_path.is_file(), default_path
+    default_loaded = json.loads(default_path.read_text(encoding="utf-8"))
+    assert default_loaded["kind"] == "classify-default"
+    assert default_loaded["v1_answer"] == {"kind": "classify"}
+    assert default_loaded["packet"]["items"][0]["ruling"]["options"] == [
+        "fixed",
+        "false_positive",
+        "accepted",
+    ]
+    assert validate(default_loaded["packet"]) == []
 
 
 def test_optional_none_fields_are_omitted() -> None:

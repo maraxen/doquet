@@ -187,8 +187,10 @@ function choiceRuling(spec: BinaryAnswerSpec | ClassifyAnswerSpec): RulingSpecV2
   if (spec.kind === "binary") {
     ruling.positive = spec.positive;
     ruling.negative = spec.negative;
-  } else if (spec.options) {
-    ruling.options = spec.options;
+  } else {
+    // Always carry options so classify saves stay {classification}. choicesFor
+    // already applied orDefault(spec.options, DEFAULT_CLASSIFY_OPTIONS).
+    ruling.options = built.map((choice) => choice.value);
   }
   if (spec.labels) ruling.labels = spec.labels;
   if (spec.swipe) ruling.swipe = spec.swipe;

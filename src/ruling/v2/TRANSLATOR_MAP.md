@@ -87,7 +87,7 @@
 | answer.require_note | ruling.note | true becomes required; the v1 flag is also kept |
 | answer.candidates | ruling.candidates | approve |
 | answer.allow_dismiss | ruling.allow_dismiss | approve |
-| answer.options | ruling.options | kept so classify saves stay {classification} |
+| answer.options | ruling.options | kept so classify saves stay {classification}; omitted or empty v1 options write the same default list choicesFor uses |
 | answer.command | ruling.command | preview |
 | answer.read_only | ruling.read_only | preview; v1 PreviewAnswerSpec has no read_only field, so this maps only when a producer sets it |
 | items.show.triage_meta | dropped | nested copy; translator reads item.triage_meta |
