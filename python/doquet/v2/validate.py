@@ -113,9 +113,9 @@ def _validate_v2(raw: dict[str, Any]) -> list[Problem]:
 
 
 def _check_views(raw: dict[str, Any], errors: list[Problem]) -> None:
-    views = raw.get("views")
     default_view = raw.get("default_view")
-    if views is not None:
+    if "views" in raw:
+        views = raw["views"]
         if not isinstance(views, list):
             errors.append(Problem("unsupported_schema", "$.views", "views must be an array"))
         else:
@@ -185,8 +185,8 @@ def _check_item(item: object, index: int, errors: list[Problem]) -> None:
         errors.append(
             Problem("unsupported_schema", f"{path}.inputs_sha256", f'Item "{item_id}" is missing inputs_sha256')
         )
-    facets = item.get("facets")
-    if facets is not None:
+    if "facets" in item:
+        facets = item["facets"]
         if not _is_record(facets):
             errors.append(
                 Problem("unsupported_schema", f"{path}.facets", f'Item "{item_id}" facets must be an object')
