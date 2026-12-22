@@ -1113,3 +1113,171 @@ test("B4-1: load refuses reserved prop actionsLocked on a card node", () => {
   });
   expectLoadError(raw, "reserved_prop", "actionsLocked", "$.items[0].card[1].actionsLocked");
 });
+
+test("conflict candidates with ruling_id and verdicts load", () => {
+  const result = loadPacket(
+    packetWithRuling({
+      kind: "conflict",
+      tags: ["tone"],
+      severities: ["mild"],
+      candidates: [
+        {
+          ruling_id: "r-prior",
+          verdicts: { tone: "mild" },
+          rewrite: "Scoped.",
+          extra: true,
+        },
+      ],
+    }),
+  );
+  expect(result.ok).toBe(true);
+});
+
+test("bad_ruling: conflict candidate needs a non-empty ruling_id and object verdicts", () => {
+  expectLoadError(
+    packetWithRuling({
+      kind: "conflict",
+      candidates: [{ verdicts: { tone: "mild" } }],
+    }),
+    "bad_ruling",
+    "ruling_id",
+    "$.items[0].ruling.candidates[0]",
+  );
+  expectLoadError(
+    packetWithRuling({
+      kind: "conflict",
+      candidates: [{ ruling_id: "r-prior" }],
+    }),
+    "bad_ruling",
+    "verdicts",
+    "$.items[0].ruling.candidates[0]",
+  );
+});
+
+test("blind conflict with non-empty candidates is a blind_leak", () => {
+  const packet = validChoicePacket();
+  const raw = {
+    ...packet,
+    epistemic_mode: "blind" as const,
+    items: [
+      {
+        ...packet.items[0]!,
+        facets: { deck: "review", surface: "card" },
+        ruling: {
+          kind: "conflict",
+          tags: ["tone"],
+          severities: ["mild"],
+          candidates: [{ ruling_id: "r-prior", verdicts: { tone: "mild" } }],
+        },
+        data: { item: { title: "A card" } },
+        card: [
+          { id: "root", component: "Card", children: ["sides"] },
+          { id: "sides", component: "ConflictSides" },
+        ],
+      },
+    ],
+  };
+  const result = loadPacket(raw);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors.some((error) => error.code === "blind_leak")).toBe(true);
+});
+
+test("ack, approve and choice accept note_required_for for their own actions", () => {
+  expect(
+    loadPacket(
+      packetWithRuling({
+        kind: "ack",
+        actions: ["ack", "reject"],
+        note_required_for: ["reject"],
+      }),
+    ).ok,
+  ).toBe(true);
+  expect(
+    loadPacket(
+      packetWithRuling({
+        kind: "approve",
+        actions: ["approve", "dismiss"],
+        note_required_for: ["dismiss"],
+      }),
+    ).ok,
+  ).toBe(true);
+  expect(
+    loadPacket(
+      packetWithRuling({
+        kind: "choice",
+        choices: [
+          { value: "keep", label: "Keep" },
+          { value: "revise", label: "Revise" },
+        ],
+        note_required_for: ["revise"],
+      }),
+    ).ok,
+  ).toBe(true);
+  expect(
+    loadPacket(packetWithRuling({ kind: "ack", note_required_for: ["ack"] })).ok,
+  ).toBe(true);
+});
+
+test("bad_ruling: note_required_for is refused on tags, conflict and preview", () => {
+  expectLoadError(
+    packetWithRuling({
+      kind: "tags",
+      tags: ["tone"],
+      severities: ["mild"],
+      note_required_for: ["save"],
+    }),
+    "bad_ruling",
+    "note_required_for",
+    "$.items[0].ruling.note_required_for",
+  );
+  expectLoadError(
+    packetWithRuling({ kind: "conflict", note_required_for: ["save"] }),
+    "bad_ruling",
+    "note_required_for",
+    "$.items[0].ruling.note_required_for",
+  );
+  expectLoadError(
+    packetWithRuling({ kind: "preview", note_required_for: ["copy"] }),
+    "bad_ruling",
+    "note_required_for",
+    "$.items[0].ruling.note_required_for",
+  );
+});
+
+test("bad_ruling: note none with a non-empty note_required_for is refused", () => {
+  expectLoadError(
+    packetWithRuling({
+      kind: "choice",
+      choices: [{ value: "keep", label: "Keep" }],
+      note: "none",
+      note_required_for: ["keep"],
+    }),
+    "bad_ruling",
+    "note_required_for",
+    "$.items[0].ruling.note_required_for",
+  );
+});
+
+test("bad_ruling: note_required_for values must be the ruling's own actions", () => {
+  expectLoadError(
+    packetWithRuling({
+      kind: "choice",
+      choices: [{ value: "keep", label: "Keep" }],
+      note_required_for: ["revise"],
+    }),
+    "bad_ruling",
+    "note_required_for",
+    "$.items[0].ruling.note_required_for",
+  );
+  expectLoadError(
+    packetWithRuling({
+      kind: "ack",
+      actions: ["ack"],
+      note_required_for: ["reject"],
+    }),
+    "bad_ruling",
+    "note_required_for",
+    "$.items[0].ruling.note_required_for",
+  );
+});

@@ -23,8 +23,17 @@ export type ChoiceRulingSpec = {
   kind: "choice";
   choices: ChoiceSpec[];
   note?: NoteRequirement;
+  note_required_for?: string[];
   swipe?: { left?: string; right?: string };
   irreversible?: string[];
+};
+
+export type ConflictCandidate = {
+  ruling_id: string;
+  verdicts: Record<string, string>;
+  rewrite?: string | null;
+  owner_rewrite?: string | null;
+  made_at?: string;
 };
 
 export type TagsRulingSpec = Omit<TagsAnswerSpec, "kind"> & {
@@ -35,16 +44,19 @@ export type TagsRulingSpec = Omit<TagsAnswerSpec, "kind"> & {
 export type ConflictRulingSpec = Omit<ConflictChoiceAnswerSpec, "kind"> & {
   kind: "conflict";
   note?: NoteRequirement;
+  candidates?: ConflictCandidate[];
 };
 
 export type AckRulingSpec = Omit<AckAnswerSpec, "kind"> & {
   kind: "ack";
   note?: NoteRequirement;
+  note_required_for?: string[];
 };
 
 export type ApproveRulingSpec = Omit<ApproveAnswerSpec, "kind"> & {
   kind: "approve";
   note?: NoteRequirement;
+  note_required_for?: string[];
 };
 
 export type PreviewRulingSpec = Omit<PreviewAnswerSpec, "kind"> & {

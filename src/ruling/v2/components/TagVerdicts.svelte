@@ -5,7 +5,8 @@
     answerValue,
     dispatchNote,
     noteBlocksDispatch,
-    noteRequirementOf,
+    noteFieldLabel,
+    noteFieldVisible,
   } from "../answer";
   import type { ItemSurface } from "../surface";
 
@@ -19,7 +20,7 @@
 
   const spec = $derived(surface.ruling);
   const draft = $derived(surface.draft);
-  const noteReq = $derived(noteRequirementOf(spec));
+  const showNote = $derived(noteFieldVisible(spec));
   const tags = $derived(spec.kind === "tags" ? spec.tags : []);
   const severities = $derived(
     spec.kind === "tags" ? spec.severities : ["clear", "mild"],
@@ -101,9 +102,9 @@
         </div>
       {/each}
     </div>
-    {#if noteReq !== "none"}
+    {#if showNote}
       <label class="wb-pane-label" for={`${id}-note`}>
-        {noteReq === "required" ? "Note (required)" : "Note (optional)"}
+        {noteFieldLabel(spec)}
       </label>
       <textarea
         id={`${id}-note`}

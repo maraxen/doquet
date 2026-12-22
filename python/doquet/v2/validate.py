@@ -430,6 +430,129 @@ def _check_optional_boolean(
         errors.append(_ruling_error(f"{path}.{field}", item_id, field, "must be a boolean"))
 
 
+def _own_action_values(ruling: dict[str, Any]) -> list[str]:
+    kind = ruling.get("kind")
+    if kind == "choice" and isinstance(ruling.get("choices"), list):
+        values: list[str] = []
+        for choice in ruling["choices"]:
+            if _is_record(choice) and isinstance(choice.get("value"), str):
+                values.append(choice["value"])
+        return values
+    if kind == "ack":
+        actions = ruling.get("actions")
+        return list(actions) if _is_string_array(actions) and len(actions) > 0 else ["ack"]
+    if kind == "approve":
+        actions = ruling.get("actions")
+        return (
+            list(actions)
+            if _is_string_array(actions) and len(actions) > 0
+            else ["approve", "dismiss"]
+        )
+    return []
+
+
+def _check_note_required_for(
+    ruling: dict[str, Any], path: str, item_id: str, errors: list[Problem]
+) -> None:
+    if "note_required_for" not in ruling:
+        return
+    kind = ruling.get("kind")
+    if kind in {"tags", "conflict", "preview"}:
+        errors.append(
+            _ruling_error(
+                f"{path}.note_required_for",
+                item_id,
+                "note_required_for",
+                "note_required_for is only allowed on ack, approve and choice",
+            )
+        )
+        return
+    listed = ruling["note_required_for"]
+    if not _is_string_array(listed):
+        errors.append(
+            _ruling_error(
+                f"{path}.note_required_for",
+                item_id,
+                "note_required_for",
+                "must be an array of strings",
+            )
+        )
+        return
+    if ruling.get("note") == "none" and len(listed) > 0:
+        errors.append(
+            _ruling_error(
+                f"{path}.note_required_for",
+                item_id,
+                "note_required_for",
+                'note "none" cannot be combined with a non-empty note_required_for',
+            )
+        )
+    allowed = set(_own_action_values(ruling))
+    for value in listed:
+        if value not in allowed:
+            errors.append(
+                _ruling_error(
+                    f"{path}.note_required_for",
+                    item_id,
+                    "note_required_for",
+                    f'"{value}" is not one of this ruling\'s actions',
+                )
+            )
+
+
+def _check_conflict_candidates(
+    ruling: dict[str, Any], path: str, item_id: str, errors: list[Problem]
+) -> None:
+    if "candidates" not in ruling:
+        return
+    candidates = ruling["candidates"]
+    if not isinstance(candidates, list):
+        errors.append(
+            _ruling_error(
+                f"{path}.candidates",
+                item_id,
+                "candidates",
+                "must be an array of candidate objects",
+            )
+        )
+        return
+    for index, candidate in enumerate(candidates):
+        candidate_path = f"{path}.candidates[{index}]"
+        if (
+            not _is_record(candidate)
+            or not isinstance(candidate.get("ruling_id"), str)
+            or candidate.get("ruling_id") == ""
+        ):
+            errors.append(
+                _ruling_error(
+                    candidate_path,
+                    item_id,
+                    "ruling_id",
+                    f"candidate at {candidate_path} must have a non-empty string ruling_id",
+                )
+            )
+        if not _is_record(candidate) or not _is_record(candidate.get("verdicts")):
+            errors.append(
+                _ruling_error(
+                    candidate_path,
+                    item_id,
+                    "verdicts",
+                    f"candidate at {candidate_path} must have object verdicts",
+                )
+            )
+            continue
+        verdicts = candidate["verdicts"]
+        if any(not isinstance(severity, str) for severity in verdicts.values()):
+            errors.append(
+                _ruling_error(
+                    f"{candidate_path}.verdicts",
+                    item_id,
+                    "verdicts",
+                    f"candidate verdicts at {candidate_path} must map strings to strings",
+                )
+            )
+
+
 def _check_ruling_shape(ruling: object, path: str, item_id: str, errors: list[Problem]) -> None:
     if not _is_record(ruling) or not isinstance(ruling.get("kind"), str) or ruling.get("kind") not in _RULING_KINDS:
         kind = str(ruling.get("kind")) if _is_record(ruling) else type(ruling).__name__
@@ -445,6 +568,8 @@ def _check_ruling_shape(ruling: object, path: str, item_id: str, errors: list[Pr
         errors.append(
             _ruling_error(f"{path}.note", item_id, "note", '"None" is not none, optional or required')
         )
+
+    _check_note_required_for(ruling, path, item_id, errors)
 
     kind = ruling["kind"]
     if kind == "choice":
@@ -501,6 +626,7 @@ def _check_ruling_shape(ruling: object, path: str, item_id: str, errors: list[Pr
     if kind == "conflict":
         _check_optional_string_array(ruling, "tags", path, item_id, errors)
         _check_optional_string_array(ruling, "severities", path, item_id, errors)
+        _check_conflict_candidates(ruling, path, item_id, errors)
         return
     if kind == "ack":
         _check_optional_string_array(ruling, "actions", path, item_id, errors)

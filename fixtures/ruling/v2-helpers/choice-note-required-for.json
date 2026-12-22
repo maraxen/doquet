@@ -1,0 +1,59 @@
+{
+  "expected_saved": {
+    "value": "keep"
+  },
+  "input": {
+    "kind": "choice",
+    "value": "keep"
+  },
+  "kind": "choice",
+  "note": null,
+  "packet": {
+    "a2ui_version": "1.0",
+    "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+    "epistemic_mode": "triage",
+    "items": [
+      {
+        "card": [
+          {
+            "children": [
+              "n1"
+            ],
+            "component": "Card",
+            "id": "root"
+          },
+          {
+            "component": "Choices",
+            "id": "n1"
+          }
+        ],
+        "data": {
+          "item": {
+            "title": "choice-note-required-for helper"
+          }
+        },
+        "inputs_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "item_id": "choice-note-required-for-1",
+        "ruling": {
+          "choices": [
+            {
+              "label": "Keep",
+              "value": "keep"
+            },
+            {
+              "label": "Revise",
+              "value": "revise"
+            }
+          ],
+          "kind": "choice",
+          "note_required_for": [
+            "revise"
+          ]
+        }
+      }
+    ],
+    "packet_id": "pkt-v2-helper-choice-note-required-for",
+    "schema": "doquet/2"
+  },
+  "v1_answer": null
+}

@@ -358,6 +358,119 @@ function checkOptionalBoolean(
   }
 }
 
+function ownActionValues(ruling: Record<string, unknown>): string[] {
+  if (ruling.kind === "choice" && Array.isArray(ruling.choices)) {
+    const values: string[] = [];
+    for (const choice of ruling.choices) {
+      if (isRecord(choice) && typeof choice.value === "string") values.push(choice.value);
+    }
+    return values;
+  }
+  if (ruling.kind === "ack") {
+    return isStringArray(ruling.actions) && ruling.actions.length > 0 ? ruling.actions : ["ack"];
+  }
+  if (ruling.kind === "approve") {
+    return isStringArray(ruling.actions) && ruling.actions.length > 0
+      ? ruling.actions
+      : ["approve", "dismiss"];
+  }
+  return [];
+}
+
+function checkNoteRequiredFor(
+  ruling: Record<string, unknown>,
+  path: string,
+  itemId: string,
+  errors: LoadError[],
+): void {
+  if (ruling.note_required_for === undefined) return;
+  if (ruling.kind === "tags" || ruling.kind === "conflict" || ruling.kind === "preview") {
+    errors.push(
+      rulingError(
+        `${path}.note_required_for`,
+        itemId,
+        "note_required_for",
+        "note_required_for is only allowed on ack, approve and choice",
+      ),
+    );
+    return;
+  }
+  if (!Array.isArray(ruling.note_required_for) || !ruling.note_required_for.every((entry) => typeof entry === "string")) {
+    errors.push(
+      rulingError(
+        `${path}.note_required_for`,
+        itemId,
+        "note_required_for",
+        "must be an array of strings",
+      ),
+    );
+    return;
+  }
+  if (ruling.note === "none" && ruling.note_required_for.length > 0) {
+    errors.push(
+      rulingError(
+        `${path}.note_required_for`,
+        itemId,
+        "note_required_for",
+        'note "none" cannot be combined with a non-empty note_required_for',
+      ),
+    );
+  }
+  const allowed = new Set(ownActionValues(ruling));
+  for (const value of ruling.note_required_for) {
+    if (!allowed.has(value)) {
+      errors.push(
+        rulingError(
+          `${path}.note_required_for`,
+          itemId,
+          "note_required_for",
+          `"${value}" is not one of this ruling's actions`,
+        ),
+      );
+    }
+  }
+}
+
+function checkConflictCandidates(
+  ruling: Record<string, unknown>,
+  path: string,
+  itemId: string,
+  errors: LoadError[],
+): void {
+  if (ruling.candidates === undefined) return;
+  if (!Array.isArray(ruling.candidates)) {
+    errors.push(
+      rulingError(`${path}.candidates`, itemId, "candidates", "must be an array of candidate objects"),
+    );
+    return;
+  }
+  for (let i = 0; i < ruling.candidates.length; i++) {
+    const candidate = ruling.candidates[i];
+    const candidatePath = `${path}.candidates[${i}]`;
+    if (!isRecord(candidate) || typeof candidate.ruling_id !== "string" || candidate.ruling_id === "") {
+      errors.push(
+        rulingError(candidatePath, itemId, "ruling_id", `candidate at ${candidatePath} must have a non-empty string ruling_id`),
+      );
+    }
+    if (!isRecord(candidate) || !isRecord(candidate.verdicts)) {
+      errors.push(
+        rulingError(candidatePath, itemId, "verdicts", `candidate at ${candidatePath} must have object verdicts`),
+      );
+      continue;
+    }
+    if (Object.values(candidate.verdicts).some((severity) => typeof severity !== "string")) {
+      errors.push(
+        rulingError(
+          `${candidatePath}.verdicts`,
+          itemId,
+          "verdicts",
+          `candidate verdicts at ${candidatePath} must map strings to strings`,
+        ),
+      );
+    }
+  }
+}
+
 function checkRulingShape(ruling: unknown, path: string, itemId: string, errors: LoadError[]): void {
   if (!isRecord(ruling) || typeof ruling.kind !== "string" || !RULING_KINDS.has(ruling.kind)) {
     const kind = isRecord(ruling) ? String(ruling.kind) : typeof ruling;
@@ -369,6 +482,7 @@ function checkRulingShape(ruling: unknown, path: string, itemId: string, errors:
       rulingError(`${path}.note`, itemId, "note", `"${String(ruling.note)}" is not none, optional or required`),
     );
   }
+  checkNoteRequiredFor(ruling, path, itemId, errors);
   if (ruling.kind === "choice") {
     if (!Array.isArray(ruling.choices) || ruling.choices.length === 0) {
       errors.push(rulingError(`${path}.choices`, itemId, "choices", "must be a non-empty array"));
@@ -428,6 +542,7 @@ function checkRulingShape(ruling: unknown, path: string, itemId: string, errors:
   if (ruling.kind === "conflict") {
     checkOptionalStringArray(ruling, "tags", path, itemId, errors);
     checkOptionalStringArray(ruling, "severities", path, itemId, errors);
+    checkConflictCandidates(ruling, path, itemId, errors);
     return;
   }
   if (ruling.kind === "ack") {

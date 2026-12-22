@@ -22,6 +22,7 @@ import { CATALOG_ID } from "./catalog";
 import type {
   A2uiComponent,
   ChoiceSpec,
+  ConflictCandidate,
   FacetValue,
   ItemV2,
   PacketV2,
@@ -125,6 +126,33 @@ function firstText(...values: unknown[]): string | undefined {
   return undefined;
 }
 
+function conflictCandidatesOf(source: unknown): ConflictCandidate[] {
+  if (!Array.isArray(source)) return [];
+  const out: ConflictCandidate[] = [];
+  for (const entry of source) {
+    if (!isRecord(entry) || typeof entry.ruling_id !== "string" || entry.ruling_id === "") continue;
+    if (!isRecord(entry.verdicts)) continue;
+    const verdicts: Record<string, string> = {};
+    let verdictsOk = true;
+    for (const [tag, severity] of Object.entries(entry.verdicts)) {
+      if (typeof severity !== "string") {
+        verdictsOk = false;
+        break;
+      }
+      verdicts[tag] = severity;
+    }
+    if (!verdictsOk) continue;
+    const candidate: ConflictCandidate = { ruling_id: entry.ruling_id, verdicts };
+    if (typeof entry.rewrite === "string" || entry.rewrite === null) candidate.rewrite = entry.rewrite;
+    if (typeof entry.owner_rewrite === "string" || entry.owner_rewrite === null) {
+      candidate.owner_rewrite = entry.owner_rewrite;
+    }
+    if (typeof entry.made_at === "string") candidate.made_at = entry.made_at;
+    out.push(candidate);
+  }
+  return out;
+}
+
 function svgSrc(svg: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
@@ -208,8 +236,16 @@ function translateRuling(item: AnyRulingItem, meta: TriageMeta | undefined): Rul
     return { kind: "tags", ...rest };
   }
   if (spec.kind === "conflict_choice") {
-    const { kind: _kind, ...rest } = spec as ConflictChoiceAnswerSpec;
-    return { kind: "conflict", ...rest };
+    const { kind: _kind, ...rest } = spec as ConflictChoiceAnswerSpec & { candidates?: unknown };
+    const ruling: RulingSpecV2 = { kind: "conflict", ...rest };
+    if (ruling.kind === "conflict") {
+      const fromAnswer = (spec as { candidates?: unknown }).candidates;
+      const source = Array.isArray(fromAnswer) ? fromAnswer : meta?.relayed_candidates;
+      const candidates = conflictCandidatesOf(source);
+      if (candidates.length > 0) ruling.candidates = candidates;
+      else delete ruling.candidates;
+    }
+    return ruling;
   }
   if (spec.kind === "ack") {
     const { kind: _kind, ...rest } = spec as AckAnswerSpec;
@@ -387,6 +423,7 @@ function buildCard(
       }
       if (Array.isArray(meta.relayed_candidates)) {
         for (const [i, cand] of meta.relayed_candidates.entries()) {
+          if (!isRecord(cand) || typeof cand.ruling_id !== "string" || cand.ruling_id === "") continue;
           addText(build, `relay-id-${i}`, cand.ruling_id);
           if (cand.verdicts) addText(build, `relay-verdicts-${i}`, JSON.stringify(cand.verdicts));
           const rewrite = firstText(cand.rewrite, cand.owner_rewrite);

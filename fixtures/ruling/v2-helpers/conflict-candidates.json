@@ -1,0 +1,77 @@
+{
+  "expected_saved": {
+    "promoted_from_ruling_id": "r-prior",
+    "tags": {
+      "claim_scope": "clear"
+    }
+  },
+  "input": {
+    "kind": "conflict",
+    "promoted_from_ruling_id": "r-prior",
+    "tags": {
+      "claim_scope": "clear"
+    }
+  },
+  "kind": "conflict",
+  "note": null,
+  "packet": {
+    "a2ui_version": "1.0",
+    "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+    "epistemic_mode": "triage",
+    "items": [
+      {
+        "card": [
+          {
+            "children": [
+              "n1"
+            ],
+            "component": "Card",
+            "id": "root"
+          },
+          {
+            "component": "ConflictSides",
+            "id": "n1"
+          }
+        ],
+        "data": {
+          "item": {
+            "title": "conflict-candidates helper"
+          }
+        },
+        "inputs_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "item_id": "conflict-candidates-1",
+        "ruling": {
+          "candidates": [
+            {
+              "rewrite": "Scoped claim.",
+              "ruling_id": "r-prior",
+              "verdicts": {
+                "claim_scope": "clear"
+              }
+            }
+          ],
+          "kind": "conflict",
+          "severities": [
+            "clear",
+            "mild"
+          ],
+          "tags": [
+            "claim_scope"
+          ]
+        }
+      }
+    ],
+    "packet_id": "pkt-v2-helper-conflict-candidates",
+    "schema": "doquet/2"
+  },
+  "v1_answer": {
+    "kind": "conflict_choice",
+    "severities": [
+      "clear",
+      "mild"
+    ],
+    "tags": [
+      "claim_scope"
+    ]
+  }
+}

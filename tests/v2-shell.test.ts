@@ -3922,6 +3922,171 @@ test("B4-5: stand-in fallback treats only an anchor with href as a link", () => 
   expect(listBoardControlKeepsEnterSpace(withoutHref as unknown as EventTarget)).toBe(false);
 });
 
+test("Promote candidate saves tags, promoted_from_ruling_id and rewrite; hand save clears the mark", async () => {
+  const item: ItemV2 = {
+    item_id: "conflict-1",
+    inputs_sha256: "a".repeat(64),
+    ruling: {
+      kind: "conflict",
+      tags: ["hype"],
+      severities: ["clear", "mild"],
+      candidates: [
+        {
+          ruling_id: "r-prior",
+          verdicts: { hype: "mild" },
+          rewrite: "Candidate rewrite.",
+        },
+      ],
+    },
+    data: { item: { title: "Conflict", body: "Conflict body" }, agent: {} },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["sides", "rewrite"] },
+      { id: "sides", component: "ConflictSides" },
+      { id: "rewrite", component: "ProseRewrite" },
+    ],
+  };
+  const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "Promote candidate");
+  await waitFor(() => channel.snapshot?.answers["conflict-1"]?.answer !== undefined);
+  expect(channel.snapshot?.answers["conflict-1"]?.answer).toEqual({
+    tags: { hype: "mild" },
+    promoted_from_ruling_id: "r-prior",
+  });
+  expect(channel.snapshot?.answers["conflict-1"]?.rewrite).toBe("Candidate rewrite.");
+  mounted.flushSync();
+  const promote = [...mounted.target.querySelectorAll("button")].find((entry) =>
+    (entry.getAttribute("aria-label") ?? "").includes("r-prior"),
+  );
+  expect(promote?.getAttribute("aria-pressed")).toBe("true");
+  clickButton(mounted.target, "mild");
+  mounted.flushSync();
+  clickButton(mounted.target, "Save");
+  await waitFor(
+    () =>
+      (channel.snapshot?.answers["conflict-1"]?.answer as { promoted_from_ruling_id?: string } | undefined)
+        ?.promoted_from_ruling_id === undefined,
+  );
+  expect(channel.snapshot?.answers["conflict-1"]?.answer).toEqual({ tags: { hype: "mild" } });
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("saved promote restores the chosen candidate mark after reload", async () => {
+  const item: ItemV2 = {
+    item_id: "conflict-1",
+    inputs_sha256: "a".repeat(64),
+    ruling: {
+      kind: "conflict",
+      tags: ["hype"],
+      severities: ["clear", "mild"],
+      candidates: [{ ruling_id: "r-prior", verdicts: { hype: "mild" } }],
+    },
+    data: { item: { title: "Conflict", body: "Conflict body" }, agent: {} },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["sides"] },
+      { id: "sides", component: "ConflictSides" },
+    ],
+  };
+  const packet = v2Packet([item], {
+    views: [{ id: "list", type: "list" }],
+    default_view: "list",
+    answers: {
+      "conflict-1": {
+        answer: { tags: { hype: "mild" }, promoted_from_ruling_id: "r-prior" },
+        rewrite: null,
+      },
+    },
+  });
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", { packet });
+  await settle();
+  mounted.flushSync();
+  const promote = [...mounted.target.querySelectorAll("button")].find((entry) =>
+    (entry.getAttribute("aria-label") ?? "").includes("r-prior"),
+  );
+  expect(promote?.getAttribute("aria-pressed")).toBe("true");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+});
+
+test("typed notes are saved for ack, approve and choice", async () => {
+  const ack: ItemV2 = {
+    item_id: "ack-1",
+    inputs_sha256: "b".repeat(64),
+    ruling: { kind: "ack", actions: ["ack"], note: "optional" },
+    data: { item: { title: "Ack", body: "Ack body" }, agent: {} },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["answer"] },
+      { id: "answer", component: "Choices" },
+    ],
+  };
+  const approve: ItemV2 = {
+    item_id: "approve-1",
+    inputs_sha256: "c".repeat(64),
+    ruling: { kind: "approve", actions: ["approve", "dismiss"], note: "optional" },
+    data: { item: { title: "Approve", body: "Approve body" }, agent: {} },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["answer"] },
+      { id: "answer", component: "Choices" },
+    ],
+  };
+  const choice = choiceItem("idea-1", { note: "optional" });
+  for (const [item, button, expected] of [
+    [ack, "Ack", { action: "ack", note: "typed ack" }],
+    [approve, "Approve", { action: "approve", note: "typed approve" }],
+    [choice, "Write a spec", { value: "promote_to_spec", note: "typed choice" }],
+  ] as const) {
+    const packet = v2Packet([item], { views: [{ id: "stack", type: "stack" }], default_view: "stack" });
+    const channel = await liveLocalChannel(channelPacketFromV2(packet));
+    const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+      packet,
+      channelFactory: () => channel,
+    });
+    await settle();
+    const field = mounted.target.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(field).not.toBeNull();
+    const note =
+      item.item_id === "ack-1" ? "typed ack" : item.item_id === "approve-1" ? "typed approve" : "typed choice";
+    typeField(field!, note, mounted.flushSync);
+    clickButton(mounted.target, button);
+    await waitFor(() => channel.snapshot?.answers[item.item_id]?.answer !== undefined);
+    expect(channel.snapshot?.answers[item.item_id]?.answer).toEqual(expected);
+    mounted.unmount(mounted.instance);
+    mounted.target.remove();
+    channel.destroy();
+  }
+});
+
+test("batch ack with note_required_for ack does not save without a note", async () => {
+  const item = ackBatchItem("ack-1");
+  (item.ruling as { note_required_for?: string[] }).note_required_for = ["ack"];
+  const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const loaded = loadPacket(packet);
+  expect(loaded.ok).toBe(true);
+  if (!loaded.ok) return;
+  const channel = await liveLocalChannel(channelPacketFromV2(loaded.packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet: loaded.packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  checkboxFor(mounted.target, "ack-1")?.click();
+  mounted.flushSync();
+  clickButton(mounted.target, "Acknowledge selected");
+  await settle();
+  expect(channel.snapshot?.answers["ack-1"]?.answer).toBeUndefined();
+  expect(mounted.target.textContent).toContain("A note is required.");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
 test("RulingShell boots from onMount and routes every packet through loadPacket", async () => {
   const source = readFileSync(join(import.meta.dir, "../src/ruling/components/RulingShell.svelte"), "utf8");
   expect(source).toContain("onMount");

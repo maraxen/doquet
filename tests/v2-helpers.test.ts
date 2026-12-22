@@ -195,6 +195,25 @@ test("classify without options: translateV1 and helper fixture save the same pay
   assert.deepEqual(translatedSaved, { classification: "fixed" });
 });
 
+test("extra helper fixtures load and save the documented payloads", () => {
+  for (const name of [
+    "conflict-candidates",
+    "ack-note-required-for",
+    "approve-note-required-for",
+    "choice-note-required-for",
+  ]) {
+    const fixture = JSON.parse(readFileSync(join(FIXTURE_DIR, `${name}.json`), "utf8")) as HelperFixture;
+    const loaded = loadPacket(fixture.packet);
+    assert.equal(loaded.ok, true, name);
+    if (!loaded.ok) continue;
+    const item = loaded.packet.items[0];
+    if (item === undefined) throw new Error(`${name} loaded packet has no items`);
+    const ruling = item.ruling as RulingSpecV2;
+    const saved = savedAnswerOf(ruling, answerValue(ruling, fixture.input), fixture.note);
+    assert.deepEqual(saved, fixture.expected_saved);
+  }
+});
+
 test("read-only preview renders its action disabled", async () => {
   const fixture = readFixture("preview");
   const loaded = loadPacket(fixture.packet);

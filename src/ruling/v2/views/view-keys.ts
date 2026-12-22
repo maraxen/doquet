@@ -1,4 +1,4 @@
-import { noteRequirementOf } from "../answer";
+import { NOTE_REQUIRED_MESSAGE, noteBlocksDispatch } from "../answer";
 import type { ItemSurface } from "../surface";
 import type { ItemV2 } from "../types";
 import { keyMap, keysBlockedByTarget, matchChoiceKey } from "./view-model";
@@ -34,10 +34,12 @@ export function ruleItem(
   onRule: (itemId: string, ruling: { value: unknown; note: string | undefined }) => void,
 ): void {
   const note = draftNoteOf(surface);
-  if (noteRequirementOf(item.ruling) === "required" && note === undefined) {
+  if (noteBlocksDispatch(item.ruling, surface?.draft.note ?? "", value)) {
+    if (surface) surface.draft.noteError = NOTE_REQUIRED_MESSAGE;
     focusNoteField(root);
     return;
   }
+  if (surface) surface.draft.noteError = "";
   onRule(item.item_id, { value, note });
 }
 

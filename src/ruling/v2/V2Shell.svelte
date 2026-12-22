@@ -17,7 +17,7 @@
     SavedAnswerEntry,
     WorkbenchSnapshot,
   } from "../types";
-  import { answerValue, asChoiceList } from "./answer";
+  import { NOTE_REQUIRED_MESSAGE, answerValue, asChoiceList, noteBlocksDispatch } from "./answer";
   import { registerAnswerSurfaces } from "./components/answers";
   import { sheetCountOf, sheetItemsOf } from "./item-adapt";
   import { isSafeUrl, loadPacket } from "./load";
@@ -146,6 +146,7 @@
       candidate: draft.candidate,
       figureId: draft.figureId,
       unavailableFigureId: draft.unavailableFigureId,
+      promotedFromRulingId: draft.promotedFromRulingId,
     });
   }
 
@@ -400,6 +401,12 @@
   function onRule(itemId: string, ruling: { value: unknown; note: string | undefined }): void {
     const item = itemById(packet, itemId);
     if (!item) return;
+    const surface = surfaces.get(itemId);
+    const noteText = ruling.note ?? surface?.draft.note ?? "";
+    if (noteBlocksDispatch(item.ruling, noteText, ruling.value)) {
+      if (surface) surface.draft.noteError = NOTE_REQUIRED_MESSAGE;
+      return;
+    }
     let payload: unknown = ruling.value;
     if (item.ruling.kind === "choice" && typeof ruling.value === "string") {
       payload = answerValue(item.ruling, { kind: "choice", value: ruling.value });
@@ -412,7 +419,7 @@
     void saveAnswer(itemId, { skipped: true }, null, undefined);
   }
 
-  function jobForChoice(itemId: string, value: unknown): SaveJob | null {
+  function jobForChoice(itemId: string, value: unknown, note = ""): SaveJob | null {
     const item = itemById(packet, itemId);
     if (!item) return null;
     let payload: unknown = value;
@@ -421,8 +428,15 @@
     } else if (item.ruling.kind === "ack" && typeof value === "string") {
       payload = answerValue(item.ruling, { kind: "ack", action: value });
     }
-    const answer = savedAnswerOf(item.ruling, payload, null);
-    return { itemId, answer, rewrite: null, note: undefined, draftFingerprint: draftFingerprint(itemId) };
+    const trimmed = note.trim();
+    const answer = savedAnswerOf(item.ruling, payload, trimmed === "" ? null : trimmed);
+    return {
+      itemId,
+      answer,
+      rewrite: null,
+      note: trimmed === "" ? undefined : trimmed,
+      draftFingerprint: draftFingerprint(itemId),
+    };
   }
 
   async function executeBatch(jobs: SaveJob[], batch?: BatchSubmission): Promise<boolean | string[]> {
@@ -578,7 +592,20 @@
 
   async function onBatch(itemIds: string[], value: unknown, note = ""): Promise<boolean | string[]> {
     if (paging) return false;
-    const jobs = itemIds.map((id) => jobForChoice(id, value)).filter((job): job is SaveJob => job !== null);
+    for (const itemId of itemIds) {
+      const item = itemById(packet, itemId);
+      if (!item) continue;
+      if (noteBlocksDispatch(item.ruling, note, value)) {
+        const surface = surfaces.get(itemId);
+        if (surface) surface.draft.noteError = NOTE_REQUIRED_MESSAGE;
+        saveError = NOTE_REQUIRED_MESSAGE;
+        return false;
+      }
+    }
+    saveError = null;
+    const jobs = itemIds
+      .map((id) => jobForChoice(id, value, note))
+      .filter((job): job is SaveJob => job !== null);
     if (jobs.length === 0) return false;
     const batch = batchSubmissionOf(itemIds, value, note);
     if (busy) {

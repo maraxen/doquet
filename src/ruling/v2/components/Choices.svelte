@@ -7,7 +7,8 @@
     asChoiceList,
     dispatchNote,
     noteBlocksDispatch,
-    noteRequirementOf,
+    noteFieldLabel,
+    noteFieldVisible,
     primaryChoice,
   } from "../answer";
   import type { ItemSurface } from "../surface";
@@ -22,7 +23,8 @@
 
   const spec = $derived(surface.ruling);
   const draft = $derived(surface.draft);
-  const noteReq = $derived(noteRequirementOf(spec));
+  const showNote = $derived(noteFieldVisible(spec));
+  const noteLabel = $derived(noteFieldLabel(spec));
   const choices = $derived(
     asChoiceList(spec).map(
       (choice): Choice => ({
@@ -58,8 +60,10 @@
   function ruleChoice(choice: Choice): void {
     if (actionsLocked) return;
     if (spec.kind === "preview") return;
-    if (noteBlocksDispatch(spec, draft.note)) {
+    if (noteBlocksDispatch(spec, draft.note, choice.value)) {
       draft.noteError = NOTE_REQUIRED_MESSAGE;
+      const field = document.getElementById(`${id}-note`);
+      if (field instanceof HTMLTextAreaElement) field.focus();
       return;
     }
     draft.noteError = "";
@@ -121,16 +125,19 @@
       <label class="wb-pane-label" for={`${id}-candidate`}>Candidate</label>
       <input id={`${id}-candidate`} type="text" class="wb-input" bind:value={draft.candidate} />
     {/if}
-    {#if noteReq !== "none"}
+    {#if showNote}
       <label class="wb-pane-label" for={`${id}-note`}>
-        {noteReq === "required" ? "Note (required)" : "Note (optional)"}
+        {noteLabel}
       </label>
       <textarea
         id={`${id}-note`}
         class="wb-textarea"
         rows="2"
         bind:value={draft.note}
-        placeholder={noteReq === "required" ? "Note required…" : "Optional note…"}
+        placeholder={noteLabel === "Note (required)" ? "Note required…" : "Optional note…"}
+        oninput={() => {
+          draft.noteError = "";
+        }}
       ></textarea>
     {/if}
     {#if draft.noteError}

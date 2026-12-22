@@ -607,3 +607,47 @@ test("translator carries sheet_only and sheet_items as envelope sheet_items", ()
   const loaded = loadPacket(translated);
   expect(loaded.ok).toBe(true);
 });
+
+test("conflict_choice takes candidates from answer.candidates, else relayed_candidates", () => {
+  const packet = readProducer("conflict-prose.json");
+  const item = packet.items[0] as RulingPacket["items"][number] & {
+    answer: Record<string, unknown>;
+    triage_meta?: Record<string, unknown>;
+  };
+  item.answer = {
+    ...item.answer,
+    candidates: [
+      { ruling_id: "r-answer", verdicts: { claim_scope: "mild" }, rewrite: "From answer." },
+      { ruling_id: 3, verdicts: { claim_scope: "mild" } },
+      { ruling_id: "r-bad", verdicts: "nope" },
+    ],
+  };
+  item.triage_meta = {
+    ...(item.triage_meta ?? {}),
+    relayed_candidates: [{ ruling_id: "r-meta", verdicts: { claim_scope: "clear" } }],
+  };
+  const translated = translateV1(packet);
+  expect(translated.items[0]?.ruling.kind).toBe("conflict");
+  if (translated.items[0]?.ruling.kind !== "conflict") return;
+  expect(translated.items[0].ruling.candidates).toEqual([
+    { ruling_id: "r-answer", verdicts: { claim_scope: "mild" }, rewrite: "From answer." },
+  ]);
+
+  const fallback = readProducer("conflict-prose.json");
+  const fallbackItem = fallback.items[0] as typeof item;
+  fallbackItem.triage_meta = {
+    ...(fallbackItem.triage_meta ?? {}),
+    relayed_candidates: [
+      { ruling_id: "r-meta", verdicts: { claim_scope: "clear" }, owner_rewrite: "Owner." },
+      { verdicts: { claim_scope: "mild" } },
+    ],
+  };
+  const translatedFallback = translateV1(fallback);
+  expect(translatedFallback.items[0]?.ruling.kind).toBe("conflict");
+  if (translatedFallback.items[0]?.ruling.kind !== "conflict") return;
+  expect(translatedFallback.items[0].ruling.candidates).toEqual([
+    { ruling_id: "r-meta", verdicts: { claim_scope: "clear" }, owner_rewrite: "Owner." },
+  ]);
+  const loaded = loadPacket(translatedFallback);
+  expect(loaded.ok).toBe(true);
+});
