@@ -44,12 +44,18 @@
     }
   }
 
+  function focusNote(): void {
+    const field = document.getElementById(noteId);
+    if (field instanceof HTMLTextAreaElement) field.focus();
+  }
+
   function save(): void {
     if (actionsLocked) return;
     if (spec.kind !== "tags") return;
     if (!canSave) return;
     if (noteBlocksDispatch(spec, draft.note)) {
       draft.noteError = NOTE_REQUIRED_MESSAGE;
+      focusNote();
       return;
     }
     draft.noteError = "";

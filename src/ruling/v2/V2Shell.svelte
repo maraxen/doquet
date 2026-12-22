@@ -160,7 +160,9 @@
     submittedDraft: string,
     saved: SavedAnswerEntry | undefined,
   ): void {
-    if (draftFingerprint(itemId) !== submittedDraft) {
+    const current = draftFingerprint(itemId);
+    const synced = lastSyncedDraft.get(itemId);
+    if (current !== submittedDraft && current !== synced) {
       dirtyDrafts.add(itemId);
       return;
     }
@@ -391,11 +393,18 @@
       undoStack.push([{ itemId: job.itemId, previous, previousEntry }]);
       saveError = null;
       undoNotice = null;
-      restoreDraftIfUnchanged(
-        job.itemId,
-        submittedDraft,
-        saved?.answer ? saved : { answer: job.answer, rewrite: job.rewrite },
-      );
+      if (promotedFromAnswer(job.answer) !== undefined) {
+        restoreDraftIfUnchanged(
+          job.itemId,
+          submittedDraft,
+          saved?.answer ? saved : { answer: job.answer, rewrite: job.rewrite },
+        );
+      } else if (draftFingerprint(job.itemId) === submittedDraft) {
+        dirtyDrafts.delete(job.itemId);
+        markDraftSynced(job.itemId);
+      } else {
+        dirtyDrafts.add(job.itemId);
+      }
     } catch (err) {
       saveError = channelErrorText(ch, undefined, err);
     } finally {
@@ -502,11 +511,6 @@
                 JSON.stringify(prior?.previousEntry?.answer ?? null);
           if (!applied) continue;
           applyState(job.itemId, rulingStateFromSave(job, saved));
-          restoreDraftIfUnchanged(
-            job.itemId,
-            job.draftFingerprint,
-            saved?.answer ? saved : { answer: job.answer, rewrite: job.rewrite },
-          );
           if (prior) appliedFrame.push(prior);
         }
         if (appliedFrame.length > 0) undoStack.push(appliedFrame);
@@ -557,11 +561,6 @@
         }
         const saved = ch.snapshot?.answers[job.itemId];
         applyState(job.itemId, rulingStateFromSave(job, saved));
-        restoreDraftIfUnchanged(
-          job.itemId,
-          job.draftFingerprint,
-          saved?.answer ? saved : { answer: job.answer, rewrite: job.rewrite },
-        );
         frame.push({ itemId: job.itemId, previous, previousEntry });
         saveError = null;
         undoNotice = null;
@@ -668,7 +667,6 @@
       return false;
     }
     if (typeof ch.submitBatch === "function") {
-      const fingerprints = new Map(itemIds.map((itemId) => [itemId, draftFingerprint(itemId)]));
       busy = true;
       try {
         const res = await ch.submitBatch({
@@ -682,10 +680,7 @@
         }
         for (const itemId of itemIds) {
           const saved = ch.snapshot?.answers[itemId];
-          if (saved?.answer) {
-            applyState(itemId, rulingStateFromEntry(saved));
-            restoreDraftIfUnchanged(itemId, fingerprints.get(itemId) ?? "", saved);
-          }
+          if (saved?.answer) applyState(itemId, rulingStateFromEntry(saved));
         }
         saveError = null;
         return true;
@@ -722,17 +717,6 @@
   async function onPromoteRelayed(itemIds: string[]): Promise<boolean> {
     if (paging) return false;
     if (itemIds.length === 0) return false;
-    for (const itemId of itemIds) {
-      const item = itemById(packet, itemId);
-      if (!item) continue;
-      const surface = surfaces.get(itemId);
-      const noteText = surface?.draft.note ?? "";
-      if (noteBlocksDispatch(item.ruling, noteText)) {
-        if (surface) surface.draft.noteError = NOTE_REQUIRED_MESSAGE;
-        saveError = NOTE_REQUIRED_MESSAGE;
-        return false;
-      }
-    }
     if (busy) {
       if (promoteQueued) return false;
       promoteQueued = true;
@@ -827,18 +811,6 @@
           applyState(entry.itemId, { status: "skipped", value: null });
         } else {
           applyState(entry.itemId, entry.previous);
-        }
-        const itemAfter = itemById(packet, entry.itemId);
-        const surface = surfaces.get(entry.itemId);
-        if (itemAfter && surface) {
-          restoreDraftFromSaved(
-            surface.draft,
-            itemAfter.ruling,
-            saved?.answer ? saved : firstRuling ? undefined : entry.previousEntry,
-            itemAfter.data.item,
-            itemAfter.data.agent,
-          );
-          markDraftSynced(entry.itemId);
         }
       }
       undoStack.pop();

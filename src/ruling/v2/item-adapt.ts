@@ -229,6 +229,7 @@ export function facetOptionsOf(packet: PacketV2): {
 export function promoteRelayedEligible(item: ItemV2, translated = false): boolean {
   const meta = metaOf(item);
   if (meta?.batch_kind !== "promote_relayed") return false;
+  if (item.ruling.kind === "conflict" && item.ruling.note === "required") return false;
   if (translated) return meta.workflow_status === "relayed";
   return meta.workflow_status === undefined || meta.workflow_status === "relayed";
 }
@@ -239,6 +240,9 @@ export function batchEligible(
   translated = false,
 ): boolean {
   if (isBatchEligible(asTriageItem(item, statusOf(item, states)), answersFromStates(states))) {
+    if (metaOf(item)?.batch_kind === "promote_relayed" && !promoteRelayedEligible(item, translated)) {
+      return false;
+    }
     return true;
   }
   if (translated) return false;
