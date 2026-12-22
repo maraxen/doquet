@@ -13,7 +13,6 @@ export type AnswerDraft = {
   figureId: string;
   unavailableFigureId: string;
   noteError: string;
-  promotedFromRulingId: string;
 };
 
 function emptyDraft(): AnswerDraft {
@@ -28,7 +27,6 @@ function emptyDraft(): AnswerDraft {
     figureId: "",
     unavailableFigureId: "",
     noteError: "",
-    promotedFromRulingId: "",
   };
 }
 
@@ -82,12 +80,9 @@ export function restoreDraftFromSaved(
     draft.fine = savedEntryIsFine(saved, spec.kind === "tags" || spec.kind === "conflict");
     draft.rewrite = saved.rewrite ?? "";
     draft.note = typeof saved.answer.note === "string" ? saved.answer.note : "";
-    draft.promotedFromRulingId =
-      typeof saved.answer.promoted_from_ruling_id === "string" ? saved.answer.promoted_from_ruling_id : "";
   } else {
     seedFromRuling(draft, spec);
     draft.note = "";
-    draft.promotedFromRulingId = "";
   }
   const candidates = spec.kind === "approve" ? spec.candidates : undefined;
   const restored = restoredDrafts(saved, candidates);

@@ -190,6 +190,10 @@ export function noteFieldLabel(spec: RulingSpecV2): string {
   return "Note (optional)";
 }
 
+export function noteFieldPlaceholder(spec: RulingSpecV2): string {
+  return noteFieldLabel(spec) === "Note (optional)" ? "Optional note…" : "Note required…";
+}
+
 export function noteBlocksDispatch(spec: RulingSpecV2, note: string, chosen?: unknown): boolean {
   if (note.trim() !== "") return false;
   if (noteRequirementOf(spec) === "required") return true;

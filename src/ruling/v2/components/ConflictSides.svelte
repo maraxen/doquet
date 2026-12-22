@@ -28,16 +28,23 @@
   );
   const candidates = $derived(spec.kind === "conflict" ? (spec.candidates ?? []) : []);
   const canSave = $derived(draft.fine || Object.keys(draft.tags).length > 0);
+  const noteId = $derived(`${surface.noteScope}-${id}-note`);
+  const savedPromoted = $derived.by(() => {
+    const ruling = surface.model.data.ruling;
+    if (ruling === null || typeof ruling !== "object" || Array.isArray(ruling)) return "";
+    const rec = ruling as { status?: unknown; promoted_from_ruling_id?: unknown };
+    return rec.status === "ruled" && typeof rec.promoted_from_ruling_id === "string"
+      ? rec.promoted_from_ruling_id
+      : "";
+  });
 
   function toggleFine(): void {
     draft.fine = !draft.fine;
     if (draft.fine) draft.tags = {};
-    draft.promotedFromRulingId = "";
   }
 
   function setTagSeverity(tag: string, sev: string): void {
     draft.fine = false;
-    draft.promotedFromRulingId = "";
     if (draft.tags[tag] === sev) {
       const next = { ...draft.tags };
       delete next[tag];
@@ -59,7 +66,7 @@
   }
 
   function focusNote(): void {
-    const field = document.getElementById(`${id}-note`);
+    const field = document.getElementById(noteId);
     if (field instanceof HTMLTextAreaElement) field.focus();
   }
 
@@ -76,7 +83,6 @@
     if (!canSave) return;
     if (blockIfNoteRequired()) return;
     draft.noteError = "";
-    draft.promotedFromRulingId = "";
     const input = {
       kind: "conflict" as const,
       tags: draft.tags,
@@ -106,13 +112,12 @@
       rewrite,
       promoted_from_ruling_id: cand.ruling_id,
     };
-    draft.promotedFromRulingId = cand.ruling_id;
     surface.dispatch(id, {
       name: "rule",
       context: {
         value: answerValue(spec, input),
         note: dispatchNote(draft.note),
-        rewrite: typeof rewrite === "string" ? rewrite.trim() || null : null,
+        rewrite: typeof rewrite === "string" ? rewrite : null,
       },
     });
   }
@@ -122,7 +127,7 @@
   <div class="a2ui-conflict-sides wb-controls">
     {#if candidates.length > 0}
       <div class="wb-dim-list" role="group" aria-label="Candidates">
-        {#each candidates as cand (cand.ruling_id)}
+        {#each candidates as cand, index (index)}
           {@const rewrite = candidateRewrite(cand)}
           <div class="wb-dim-row">
             <div>
@@ -136,7 +141,7 @@
               type="button"
               class="wb-btn-sm primary"
               aria-label={`Promote candidate ${cand.ruling_id}`}
-              aria-pressed={draft.promotedFromRulingId === cand.ruling_id}
+              aria-pressed={savedPromoted === cand.ruling_id}
               disabled={actionsLocked}
               onclick={() => promote(cand)}
             >
@@ -178,12 +183,13 @@
       {/each}
     </div>
     {#if showNote}
-      <label class="wb-pane-label" for={`${id}-note`}>
+      <label class="wb-pane-label" for={noteId}>
         {noteFieldLabel(spec)}
       </label>
       <textarea
-        id={`${id}-note`}
+        id={noteId}
         class="wb-textarea"
+        data-note-field=""
         rows="2"
         bind:value={draft.note}
         oninput={() => {

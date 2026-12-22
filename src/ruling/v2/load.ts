@@ -444,6 +444,7 @@ function checkConflictCandidates(
     );
     return;
   }
+  const seenIds = new Set<string>();
   for (let i = 0; i < ruling.candidates.length; i++) {
     const candidate = ruling.candidates[i];
     const candidatePath = `${path}.candidates[${i}]`;
@@ -451,6 +452,17 @@ function checkConflictCandidates(
       errors.push(
         rulingError(candidatePath, itemId, "ruling_id", `candidate at ${candidatePath} must have a non-empty string ruling_id`),
       );
+    } else if (seenIds.has(candidate.ruling_id)) {
+      errors.push(
+        rulingError(
+          candidatePath,
+          itemId,
+          "ruling_id",
+          `candidate at ${candidatePath} repeats ruling_id "${candidate.ruling_id}"`,
+        ),
+      );
+    } else {
+      seenIds.add(candidate.ruling_id);
     }
     if (!isRecord(candidate) || !isRecord(candidate.verdicts)) {
       errors.push(
@@ -465,6 +477,46 @@ function checkConflictCandidates(
           itemId,
           "verdicts",
           `candidate verdicts at ${candidatePath} must map strings to strings`,
+        ),
+      );
+    }
+    if (
+      isRecord(candidate) &&
+      candidate.rewrite !== undefined &&
+      candidate.rewrite !== null &&
+      typeof candidate.rewrite !== "string"
+    ) {
+      errors.push(
+        rulingError(
+          `${candidatePath}.rewrite`,
+          itemId,
+          "rewrite",
+          `candidate rewrite at ${candidatePath} must be a string or null`,
+        ),
+      );
+    }
+    if (
+      isRecord(candidate) &&
+      candidate.owner_rewrite !== undefined &&
+      candidate.owner_rewrite !== null &&
+      typeof candidate.owner_rewrite !== "string"
+    ) {
+      errors.push(
+        rulingError(
+          `${candidatePath}.owner_rewrite`,
+          itemId,
+          "owner_rewrite",
+          `candidate owner_rewrite at ${candidatePath} must be a string or null`,
+        ),
+      );
+    }
+    if (isRecord(candidate) && candidate.made_at !== undefined && typeof candidate.made_at !== "string") {
+      errors.push(
+        rulingError(
+          `${candidatePath}.made_at`,
+          itemId,
+          "made_at",
+          `candidate made_at at ${candidatePath} must be a string`,
         ),
       );
     }

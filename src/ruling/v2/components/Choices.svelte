@@ -8,6 +8,7 @@
     dispatchNote,
     noteBlocksDispatch,
     noteFieldLabel,
+    noteFieldPlaceholder,
     noteFieldVisible,
     primaryChoice,
   } from "../answer";
@@ -25,6 +26,7 @@
   const draft = $derived(surface.draft);
   const showNote = $derived(noteFieldVisible(spec));
   const noteLabel = $derived(noteFieldLabel(spec));
+  const noteId = $derived(`${surface.noteScope}-${id}-note`);
   const choices = $derived(
     asChoiceList(spec).map(
       (choice): Choice => ({
@@ -62,7 +64,7 @@
     if (spec.kind === "preview") return;
     if (noteBlocksDispatch(spec, draft.note, choice.value)) {
       draft.noteError = NOTE_REQUIRED_MESSAGE;
-      const field = document.getElementById(`${id}-note`);
+      const field = document.getElementById(noteId);
       if (field instanceof HTMLTextAreaElement) field.focus();
       return;
     }
@@ -102,9 +104,9 @@
       <span class="wb-chip bad">Algedonic alarm (owner confirmation required)</span>
     {/if}
     {#if showQuote}
-      <label class="wb-pane-label" for={`${id}-quote`}>Verbatim quote</label>
+      <label class="wb-pane-label" for={`${surface.noteScope}-${id}-quote`}>Verbatim quote</label>
       <input
-        id={`${id}-quote`}
+        id={`${surface.noteScope}-${id}-quote`}
         type="text"
         class="wb-input"
         bind:value={draft.quote}
@@ -112,29 +114,30 @@
       />
     {/if}
     {#if showLock}
-      <label class="wb-pane-label" for={`${id}-lock-quote`}>Lock quote</label>
+      <label class="wb-pane-label" for={`${surface.noteScope}-${id}-lock-quote`}>Lock quote</label>
       <input
-        id={`${id}-lock-quote`}
+        id={`${surface.noteScope}-${id}-lock-quote`}
         type="text"
         class="wb-input"
         bind:value={draft.quote}
         placeholder="Verbatim approval quote…"
       />
-      <label class="wb-pane-label" for={`${id}-reviewed`}>Reviewed</label>
-      <input id={`${id}-reviewed`} type="text" class="wb-input" bind:value={draft.reviewed} />
-      <label class="wb-pane-label" for={`${id}-candidate`}>Candidate</label>
-      <input id={`${id}-candidate`} type="text" class="wb-input" bind:value={draft.candidate} />
+      <label class="wb-pane-label" for={`${surface.noteScope}-${id}-reviewed`}>Reviewed</label>
+      <input id={`${surface.noteScope}-${id}-reviewed`} type="text" class="wb-input" bind:value={draft.reviewed} />
+      <label class="wb-pane-label" for={`${surface.noteScope}-${id}-candidate`}>Candidate</label>
+      <input id={`${surface.noteScope}-${id}-candidate`} type="text" class="wb-input" bind:value={draft.candidate} />
     {/if}
     {#if showNote}
-      <label class="wb-pane-label" for={`${id}-note`}>
+      <label class="wb-pane-label" for={noteId}>
         {noteLabel}
       </label>
       <textarea
-        id={`${id}-note`}
+        id={noteId}
         class="wb-textarea"
+        data-note-field=""
         rows="2"
         bind:value={draft.note}
-        placeholder={noteLabel === "Note (required)" ? "Note required…" : "Optional note…"}
+        placeholder={noteFieldPlaceholder(spec)}
         oninput={() => {
           draft.noteError = "";
         }}

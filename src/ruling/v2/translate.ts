@@ -129,8 +129,10 @@ function firstText(...values: unknown[]): string | undefined {
 function conflictCandidatesOf(source: unknown): ConflictCandidate[] {
   if (!Array.isArray(source)) return [];
   const out: ConflictCandidate[] = [];
+  const seenIds = new Set<string>();
   for (const entry of source) {
     if (!isRecord(entry) || typeof entry.ruling_id !== "string" || entry.ruling_id === "") continue;
+    if (seenIds.has(entry.ruling_id)) continue;
     if (!isRecord(entry.verdicts)) continue;
     const verdicts: Record<string, string> = {};
     let verdictsOk = true;
@@ -148,6 +150,7 @@ function conflictCandidatesOf(source: unknown): ConflictCandidate[] {
       candidate.owner_rewrite = entry.owner_rewrite;
     }
     if (typeof entry.made_at === "string") candidate.made_at = entry.made_at;
+    seenIds.add(entry.ruling_id);
     out.push(candidate);
   }
   return out;

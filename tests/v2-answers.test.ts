@@ -1107,6 +1107,69 @@ test("conflict card lists candidates and Promote candidate saves tags plus promo
   target.remove();
 });
 
+test("Promote candidate saves the candidate rewrite unchanged", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const spec: ConflictRulingSpec = {
+    kind: "conflict",
+    tags: ["hype"],
+    severities: ["clear", "mild"],
+    candidates: [
+      {
+        ruling_id: "r-prior",
+        verdicts: { hype: "mild" },
+        rewrite: "  keep spaces  ",
+      },
+    ],
+  };
+  const item = v2Item(spec, [
+    { id: "root", component: "Card", children: ["conflict"] },
+    { id: "conflict", component: "ConflictSides" },
+  ]);
+  const actions: Array<{ name: string; context: Record<string, unknown> }> = [];
+  const surface = createItemSurface(item, {
+    mode: "triage",
+    onAction: (action) => {
+      actions.push(action);
+    },
+  });
+  const { target, instance, unmount, flushSync } = await mountCard(surface);
+  const promote = [...target.querySelectorAll("button")].find((entry) =>
+    (entry.getAttribute("aria-label") ?? "").includes("r-prior"),
+  );
+  promote?.click();
+  await settle();
+  flushSync();
+  const rules = actions.filter((action) => action.name === "rule");
+  expect(rules).toHaveLength(1);
+  expect(rules[0]?.context.rewrite).toBe("  keep spaces  ");
+  unmount(instance);
+  target.remove();
+});
+
+test("note placeholder does not say Optional when some actions need a note", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const spec = {
+    kind: "choice" as const,
+    choices: [
+      { value: "accept", label: "Accept" },
+      { value: "reject", label: "Reject" },
+    ],
+    note_required_for: ["reject"],
+  };
+  const item = v2Item(spec, [
+    { id: "root", component: "Card", children: ["choices"] },
+    { id: "choices", component: "Choices" },
+  ]);
+  const surface = createItemSurface(item, { mode: "triage", onAction: () => {} });
+  const { target, instance, unmount } = await mountCard(surface);
+  expect(target.textContent).toContain("Note (required for Reject)");
+  const note = target.querySelector("textarea") as HTMLTextAreaElement | null;
+  expect(note).not.toBeNull();
+  expect(note?.placeholder ?? "").not.toMatch(/optional/i);
+  unmount(instance);
+  target.remove();
+});
+
 test("conflict card with no candidates is unchanged", async () => {
   const { createItemSurface } = await loadSurfaceApi();
   const spec: ConflictRulingSpec = {

@@ -28,6 +28,7 @@
       note?: string,
     ) => void | boolean | string[] | Promise<boolean | string[] | void>;
     onPromoteRelayed?: (itemIds: string[]) => void | boolean | Promise<boolean | void>;
+    onBatchNoteEdit?: () => void;
     onOpenEditor?: (itemId: string) => void;
     showEditor?: boolean;
     onCurrentItem?: (item: ItemV2 | null) => void;
@@ -47,6 +48,7 @@
     onUndo,
     onBatch,
     onPromoteRelayed,
+    onBatchNoteEdit,
     onOpenEditor,
     showEditor = false,
     onCurrentItem,
@@ -196,6 +198,7 @@
         {onUndo}
         onBatch={(ids, value, note) => onBatch?.(ids, value, note)}
         onPromoteRelayed={(ids) => onPromoteRelayed?.(ids)}
+        {onBatchNoteEdit}
         {onOpenEditor}
         {showEditor}
         {onCurrentItem}

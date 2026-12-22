@@ -1154,6 +1154,77 @@ test("bad_ruling: conflict candidate needs a non-empty ruling_id and object verd
   );
 });
 
+test("bad_ruling: conflict candidates that repeat a ruling_id are refused", () => {
+  expectLoadError(
+    packetWithRuling({
+      kind: "conflict",
+      tags: ["tone"],
+      severities: ["mild"],
+      candidates: [
+        { ruling_id: "r-prior", verdicts: { tone: "mild" } },
+        { ruling_id: "r-prior", verdicts: { tone: "clear" } },
+      ],
+    }),
+    "bad_ruling",
+    "ruling_id",
+    "$.items[0].ruling.candidates[1]",
+  );
+});
+
+test("bad_ruling: conflict candidate rewrite, owner_rewrite and made_at types", () => {
+  expectLoadError(
+    packetWithRuling({
+      kind: "conflict",
+      tags: ["tone"],
+      severities: ["mild"],
+      candidates: [{ ruling_id: "r-prior", verdicts: { tone: "mild" }, rewrite: 3 }],
+    }),
+    "bad_ruling",
+    "rewrite",
+    "$.items[0].ruling.candidates[0].rewrite",
+  );
+  expectLoadError(
+    packetWithRuling({
+      kind: "conflict",
+      tags: ["tone"],
+      severities: ["mild"],
+      candidates: [{ ruling_id: "r-prior", verdicts: { tone: "mild" }, owner_rewrite: false }],
+    }),
+    "bad_ruling",
+    "owner_rewrite",
+    "$.items[0].ruling.candidates[0].owner_rewrite",
+  );
+  expectLoadError(
+    packetWithRuling({
+      kind: "conflict",
+      tags: ["tone"],
+      severities: ["mild"],
+      candidates: [{ ruling_id: "r-prior", verdicts: { tone: "mild" }, made_at: null }],
+    }),
+    "bad_ruling",
+    "made_at",
+    "$.items[0].ruling.candidates[0].made_at",
+  );
+  expect(
+    loadPacket(
+      packetWithRuling({
+        kind: "conflict",
+        tags: ["tone"],
+        severities: ["mild"],
+        candidates: [
+          {
+            ruling_id: "r-prior",
+            verdicts: { tone: "mild" },
+            rewrite: null,
+            owner_rewrite: "Owner.",
+            made_at: "2026-12-01T00:00:00Z",
+          },
+        ],
+      }),
+    ).ok,
+  ).toBe(true);
+});
+
 test("blind conflict with non-empty candidates is a blind_leak", () => {
   const packet = validChoicePacket();
   const raw = {

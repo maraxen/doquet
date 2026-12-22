@@ -516,12 +516,14 @@ def _check_conflict_candidates(
             )
         )
         return
+    seen_ids: set[str] = set()
     for index, candidate in enumerate(candidates):
         candidate_path = f"{path}.candidates[{index}]"
+        ruling_id = candidate.get("ruling_id") if _is_record(candidate) else None
         if (
             not _is_record(candidate)
-            or not isinstance(candidate.get("ruling_id"), str)
-            or candidate.get("ruling_id") == ""
+            or not isinstance(ruling_id, str)
+            or ruling_id == ""
         ):
             errors.append(
                 _ruling_error(
@@ -531,6 +533,17 @@ def _check_conflict_candidates(
                     f"candidate at {candidate_path} must have a non-empty string ruling_id",
                 )
             )
+        elif ruling_id in seen_ids:
+            errors.append(
+                _ruling_error(
+                    candidate_path,
+                    item_id,
+                    "ruling_id",
+                    f'candidate at {candidate_path} repeats ruling_id "{ruling_id}"',
+                )
+            )
+        else:
+            seen_ids.add(ruling_id)
         if not _is_record(candidate) or not _is_record(candidate.get("verdicts")):
             errors.append(
                 _ruling_error(
@@ -549,6 +562,37 @@ def _check_conflict_candidates(
                     item_id,
                     "verdicts",
                     f"candidate verdicts at {candidate_path} must map strings to strings",
+                )
+            )
+        if "rewrite" in candidate and candidate["rewrite"] is not None and not isinstance(candidate["rewrite"], str):
+            errors.append(
+                _ruling_error(
+                    f"{candidate_path}.rewrite",
+                    item_id,
+                    "rewrite",
+                    f"candidate rewrite at {candidate_path} must be a string or null",
+                )
+            )
+        if (
+            "owner_rewrite" in candidate
+            and candidate["owner_rewrite"] is not None
+            and not isinstance(candidate["owner_rewrite"], str)
+        ):
+            errors.append(
+                _ruling_error(
+                    f"{candidate_path}.owner_rewrite",
+                    item_id,
+                    "owner_rewrite",
+                    f"candidate owner_rewrite at {candidate_path} must be a string or null",
+                )
+            )
+        if "made_at" in candidate and not isinstance(candidate["made_at"], str):
+            errors.append(
+                _ruling_error(
+                    f"{candidate_path}.made_at",
+                    item_id,
+                    "made_at",
+                    f"candidate made_at at {candidate_path} must be a string",
                 )
             )
 

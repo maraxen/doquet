@@ -21,6 +21,7 @@
   const spec = $derived(surface.ruling);
   const draft = $derived(surface.draft);
   const showNote = $derived(noteFieldVisible(spec));
+  const noteId = $derived(`${surface.noteScope}-${id}-note`);
   const tags = $derived(spec.kind === "tags" ? spec.tags : []);
   const severities = $derived(
     spec.kind === "tags" ? spec.severities : ["clear", "mild"],
@@ -103,12 +104,13 @@
       {/each}
     </div>
     {#if showNote}
-      <label class="wb-pane-label" for={`${id}-note`}>
+      <label class="wb-pane-label" for={noteId}>
         {noteFieldLabel(spec)}
       </label>
       <textarea
-        id={`${id}-note`}
+        id={noteId}
         class="wb-textarea"
+        data-note-field=""
         rows="2"
         bind:value={draft.note}
       ></textarea>

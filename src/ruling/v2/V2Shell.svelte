@@ -26,6 +26,7 @@
     itemById,
     rulingStateFromEntry,
     rulingValueOf,
+    promotedFromAnswer,
     savedAnswerOf,
     savedAnswersOf,
   } from "./shell-save";
@@ -146,13 +147,41 @@
       candidate: draft.candidate,
       figureId: draft.figureId,
       unavailableFigureId: draft.unavailableFigureId,
-      promotedFromRulingId: draft.promotedFromRulingId,
     });
   }
 
   function markDraftSynced(itemId: string): void {
     lastSyncedDraft.set(itemId, draftFingerprint(itemId));
     dirtyDrafts.delete(itemId);
+  }
+
+  function restoreDraftIfUnchanged(
+    itemId: string,
+    submittedDraft: string,
+    saved: SavedAnswerEntry | undefined,
+  ): void {
+    if (draftFingerprint(itemId) !== submittedDraft) {
+      dirtyDrafts.add(itemId);
+      return;
+    }
+    const item = itemById(packet, itemId);
+    const surface = surfaces.get(itemId);
+    if (item && surface) {
+      restoreDraftFromSaved(surface.draft, item.ruling, saved, item.data.item, item.data.agent);
+    }
+    markDraftSynced(itemId);
+  }
+
+  function rulingStateFromSave(job: SaveJob, saved: SavedAnswerEntry | undefined): RulingState {
+    if (saved?.answer) return rulingStateFromEntry(saved);
+    const skipped = job.answer.skipped === true;
+    const promoted = promotedFromAnswer(job.answer);
+    return {
+      status: skipped ? "skipped" : "ruled",
+      value: skipped ? null : rulingValueOf(job.answer),
+      ...(job.note !== undefined ? { note: job.note } : {}),
+      ...(promoted !== undefined ? { promoted_from_ruling_id: promoted } : {}),
+    };
   }
 
   function draftIsDirty(itemId: string): boolean {
@@ -358,23 +387,15 @@
         return;
       }
       const saved = ch.snapshot?.answers[job.itemId];
-      const skipped = job.answer.skipped === true;
-      applyState(job.itemId, saved?.answer
-        ? rulingStateFromEntry(saved)
-        : {
-            status: skipped ? "skipped" : "ruled",
-            value: skipped ? null : rulingValueOf(job.answer),
-            ...(job.note !== undefined ? { note: job.note } : {}),
-          });
+      applyState(job.itemId, rulingStateFromSave(job, saved));
       undoStack.push([{ itemId: job.itemId, previous, previousEntry }]);
       saveError = null;
       undoNotice = null;
-      if (draftFingerprint(job.itemId) === submittedDraft) {
-        dirtyDrafts.delete(job.itemId);
-        markDraftSynced(job.itemId);
-      } else {
-        dirtyDrafts.add(job.itemId);
-      }
+      restoreDraftIfUnchanged(
+        job.itemId,
+        submittedDraft,
+        saved?.answer ? saved : { answer: job.answer, rewrite: job.rewrite },
+      );
     } catch (err) {
       saveError = channelErrorText(ch, undefined, err);
     } finally {
@@ -480,13 +501,12 @@
               : JSON.stringify(saved?.answer ?? null) !==
                 JSON.stringify(prior?.previousEntry?.answer ?? null);
           if (!applied) continue;
-          if (saved?.answer) applyState(job.itemId, rulingStateFromEntry(saved));
-          else {
-            applyState(job.itemId, {
-              status: "ruled",
-              value: rulingValueOf(job.answer),
-            });
-          }
+          applyState(job.itemId, rulingStateFromSave(job, saved));
+          restoreDraftIfUnchanged(
+            job.itemId,
+            job.draftFingerprint,
+            saved?.answer ? saved : { answer: job.answer, rewrite: job.rewrite },
+          );
           if (prior) appliedFrame.push(prior);
         }
         if (appliedFrame.length > 0) undoStack.push(appliedFrame);
@@ -536,12 +556,12 @@
           return false;
         }
         const saved = ch.snapshot?.answers[job.itemId];
-        applyState(job.itemId, saved?.answer
-          ? rulingStateFromEntry(saved)
-          : {
-              status: "ruled",
-              value: rulingValueOf(job.answer),
-            });
+        applyState(job.itemId, rulingStateFromSave(job, saved));
+        restoreDraftIfUnchanged(
+          job.itemId,
+          job.draftFingerprint,
+          saved?.answer ? saved : { answer: job.answer, rewrite: job.rewrite },
+        );
         frame.push({ itemId: job.itemId, previous, previousEntry });
         saveError = null;
         undoNotice = null;
@@ -648,6 +668,7 @@
       return false;
     }
     if (typeof ch.submitBatch === "function") {
+      const fingerprints = new Map(itemIds.map((itemId) => [itemId, draftFingerprint(itemId)]));
       busy = true;
       try {
         const res = await ch.submitBatch({
@@ -661,7 +682,10 @@
         }
         for (const itemId of itemIds) {
           const saved = ch.snapshot?.answers[itemId];
-          if (saved?.answer) applyState(itemId, rulingStateFromEntry(saved));
+          if (saved?.answer) {
+            applyState(itemId, rulingStateFromEntry(saved));
+            restoreDraftIfUnchanged(itemId, fingerprints.get(itemId) ?? "", saved);
+          }
         }
         saveError = null;
         return true;
@@ -698,6 +722,17 @@
   async function onPromoteRelayed(itemIds: string[]): Promise<boolean> {
     if (paging) return false;
     if (itemIds.length === 0) return false;
+    for (const itemId of itemIds) {
+      const item = itemById(packet, itemId);
+      if (!item) continue;
+      const surface = surfaces.get(itemId);
+      const noteText = surface?.draft.note ?? "";
+      if (noteBlocksDispatch(item.ruling, noteText)) {
+        if (surface) surface.draft.noteError = NOTE_REQUIRED_MESSAGE;
+        saveError = NOTE_REQUIRED_MESSAGE;
+        return false;
+      }
+    }
     if (busy) {
       if (promoteQueued) return false;
       promoteQueued = true;
@@ -792,6 +827,18 @@
           applyState(entry.itemId, { status: "skipped", value: null });
         } else {
           applyState(entry.itemId, entry.previous);
+        }
+        const itemAfter = itemById(packet, entry.itemId);
+        const surface = surfaces.get(entry.itemId);
+        if (itemAfter && surface) {
+          restoreDraftFromSaved(
+            surface.draft,
+            itemAfter.ruling,
+            saved?.answer ? saved : firstRuling ? undefined : entry.previousEntry,
+            itemAfter.data.item,
+            itemAfter.data.agent,
+          );
+          markDraftSynced(entry.itemId);
         }
       }
       undoStack.pop();
@@ -951,6 +998,7 @@
   onUndo={() => void onUndo()}
   onBatch={(ids, value, note) => onBatch(ids, value, note)}
   onPromoteRelayed={(ids) => onPromoteRelayed(ids)}
+  onBatchNoteEdit={() => (saveError = null)}
   onOpenEditor={(itemId) => void onOpenEditor(itemId)}
   {showEditor}
   onCurrentItem={(item) => (currentItem = item)}

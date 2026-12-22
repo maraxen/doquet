@@ -651,3 +651,35 @@ test("conflict_choice takes candidates from answer.candidates, else relayed_cand
   const loaded = loadPacket(translatedFallback);
   expect(loaded.ok).toBe(true);
 });
+
+test("conflict_choice keeps the first candidate for a repeated ruling_id", () => {
+  const packet = readProducer("conflict-prose.json");
+  const item = packet.items[0] as RulingPacket["items"][number] & {
+    answer: Record<string, unknown>;
+    triage_meta?: Record<string, unknown>;
+  };
+  item.answer = {
+    ...item.answer,
+    candidates: [
+      { ruling_id: "r-dup", verdicts: { claim_scope: "mild" }, rewrite: "First rewrite." },
+      { ruling_id: "r-dup", verdicts: { claim_scope: "clear" }, rewrite: "Second rewrite." },
+      { ruling_id: "r-other", verdicts: { claim_scope: "clear" } },
+    ],
+  };
+  item.triage_meta = {
+    ...(item.triage_meta ?? {}),
+    relayed_candidates: [
+      { ruling_id: "r-dup", verdicts: { claim_scope: "mild" }, rewrite: "First rewrite." },
+      { ruling_id: "r-dup", verdicts: { claim_scope: "clear" }, rewrite: "Second rewrite." },
+    ],
+  };
+  const translated = translateV1(packet);
+  expect(translated.items[0]?.ruling.kind).toBe("conflict");
+  if (translated.items[0]?.ruling.kind !== "conflict") return;
+  expect(translated.items[0].ruling.candidates).toEqual([
+    { ruling_id: "r-dup", verdicts: { claim_scope: "mild" }, rewrite: "First rewrite." },
+    { ruling_id: "r-other", verdicts: { claim_scope: "clear" } },
+  ]);
+  const loaded = loadPacket(packet);
+  expect(loaded.ok).toBe(true);
+});

@@ -17,9 +17,18 @@ export function draftNoteOf(surface: ItemSurface | undefined): string | undefine
   return trimmed === "" ? undefined : trimmed;
 }
 
-export function focusNoteField(root: HTMLElement | null): void {
+function cssEscape(value: string): string {
+  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") return CSS.escape(value);
+  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
+export function focusNoteField(root: HTMLElement | null, noteScope?: string): void {
   const focus = (): void => {
-    const field = root?.querySelector("textarea");
+    const scope =
+      noteScope !== undefined && noteScope !== ""
+        ? (root?.querySelector(`[data-note-scope="${cssEscape(noteScope)}"]`) ?? null)
+        : root;
+    const field = scope?.querySelector("textarea[data-note-field]");
     if (field instanceof HTMLTextAreaElement) field.focus();
   };
   focus();
@@ -36,7 +45,7 @@ export function ruleItem(
   const note = draftNoteOf(surface);
   if (noteBlocksDispatch(item.ruling, surface?.draft.note ?? "", value)) {
     if (surface) surface.draft.noteError = NOTE_REQUIRED_MESSAGE;
-    focusNoteField(root);
+    focusNoteField(root, surface?.noteScope);
     return;
   }
   if (surface) surface.draft.noteError = "";

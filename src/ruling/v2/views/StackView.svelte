@@ -49,7 +49,7 @@
 
   function focusNoteField(): void {
     const focus = (): void => {
-      const field = cardEl?.querySelector("textarea");
+      const field = cardEl?.querySelector("textarea[data-note-field]");
       if (field instanceof HTMLTextAreaElement) field.focus();
     };
     focus();
@@ -180,6 +180,7 @@
     <div
       class="v2-stack-card"
       data-stack-card
+      data-note-scope={surface.noteScope}
       bind:this={cardEl}
       onpointerdown={onPointerDown}
       onpointerup={onPointerUp}

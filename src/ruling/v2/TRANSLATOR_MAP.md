@@ -49,7 +49,7 @@
 | triage_meta.disagreement | Text | queue chip |
 | triage_meta.pattern_cluster | Text | label, shape, n, clear/mild, share |
 | triage_meta.is_probe | Text | detail shows the word probe |
-| triage_meta.relayed_candidates | Text, and ruling.candidates on conflict_choice | card text of ruling_id, verdicts, rewrite; conflict_choice also copies valid entries onto ruling.candidates when answer.candidates is absent |
+| triage_meta.relayed_candidates | Text, and ruling.candidates on conflict_choice | card text of ruling_id, verdicts, rewrite; conflict_choice also copies valid entries onto ruling.candidates when answer.candidates is absent, keeping the first of a repeated ruling_id |
 | triage_meta.audit_trail | dropped | not shown in v1 |
 | triage_meta.editor_ref | dropped | v1 shows an Open in Editor button, not the ref strings |
 | triage_meta.feedback_kind | ruling.feedback_kind | copied onto ack when the answer omits it |
@@ -85,7 +85,7 @@
 | answer.needs_quote | ruling.needs_quote | ack |
 | answer.flow_lock | ruling.flow_lock | ack |
 | answer.require_note | ruling.note | true becomes required; the v1 flag is also kept |
-| answer.candidates | ruling.candidates | approve keeps figure_id candidates; conflict_choice copies entries with a string ruling_id and object verdicts, dropping the rest |
+| answer.candidates | ruling.candidates | approve keeps figure_id candidates; conflict_choice copies entries with a string ruling_id and object verdicts, dropping the rest and later repeats of a ruling_id |
 | answer.allow_dismiss | ruling.allow_dismiss | approve |
 | answer.options | ruling.options | kept so classify saves stay {classification}; omitted or empty v1 options write the same default list choicesFor uses |
 | answer.command | ruling.command | preview |

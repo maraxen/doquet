@@ -86,6 +86,7 @@ export type RulingState = {
   value: unknown;
   note?: string;
   ruled_at?: string;
+  promoted_from_ruling_id?: string;
 };
 
 export type A2uiComponent = {
