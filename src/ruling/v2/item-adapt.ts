@@ -223,13 +223,26 @@ export function facetOptionsOf(packet: PacketV2): {
 }
 
 /**
+ * A conflict ruling that requires a note cannot be bulk-promoted: the batch
+ * path has no per-card note. Used by the Promote relayed button and by
+ * batch selection.
+ */
+function refusesRequiredNoteConflictPromote(item: ItemV2): boolean {
+  return (
+    metaOf(item)?.batch_kind === "promote_relayed" &&
+    item.ruling.kind === "conflict" &&
+    item.ruling.note === "required"
+  );
+}
+
+/**
  * Promote-relayed button: translated v1 still requires workflow_status "relayed".
  * Native v2 counts ruling.batch_kind when workflow_status is absent or "relayed".
  */
 export function promoteRelayedEligible(item: ItemV2, translated = false): boolean {
   const meta = metaOf(item);
   if (meta?.batch_kind !== "promote_relayed") return false;
-  if (item.ruling.kind === "conflict" && item.ruling.note === "required") return false;
+  if (refusesRequiredNoteConflictPromote(item)) return false;
   if (translated) return meta.workflow_status === "relayed";
   return meta.workflow_status === undefined || meta.workflow_status === "relayed";
 }
@@ -240,9 +253,7 @@ export function batchEligible(
   translated = false,
 ): boolean {
   if (isBatchEligible(asTriageItem(item, statusOf(item, states)), answersFromStates(states))) {
-    if (metaOf(item)?.batch_kind === "promote_relayed" && !promoteRelayedEligible(item, translated)) {
-      return false;
-    }
+    if (refusesRequiredNoteConflictPromote(item)) return false;
     return true;
   }
   if (translated) return false;

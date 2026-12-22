@@ -5051,6 +5051,40 @@ test("bulk promote keeps a typed card note", async () => {
   channel.destroy();
 });
 
+test("an open ack item with batch kind promote_relayed can be selected and acknowledged", async () => {
+  const item: ItemV2 = {
+    item_id: "ack-open-relay",
+    inputs_sha256: "d".repeat(64),
+    ruling: { kind: "ack", actions: ["ack", "dismiss"], batch_kind: "promote_relayed" },
+    data: {
+      item: { title: "Ack open relay", text: "Ack open relay" },
+      agent: { triage_meta: { batch_kind: "promote_relayed", workflow_status: "open" } },
+    },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["answer"] },
+      { id: "answer", component: "Choices" },
+    ],
+  };
+  const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  const box = checkboxFor(mounted.target, "ack-open-relay");
+  expect(box).not.toBeNull();
+  box?.click();
+  mounted.flushSync();
+  expect(mounted.target.textContent).toContain("Acknowledge selected");
+  clickButton(mounted.target, "Acknowledge selected");
+  await waitFor(() => channel.snapshot?.answers["ack-open-relay"]?.answer !== undefined);
+  expect(channel.snapshot?.answers["ack-open-relay"]?.answer).toEqual({ action: "ack", note: null });
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
 test("a conflict card with a required note cannot be selected for bulk promote", async () => {
   const item = relayedConflictItem("rel-note", { note: "required", rulingId: "r-rel-note" });
   const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
