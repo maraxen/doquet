@@ -13,9 +13,11 @@
     /** Extra classes for the card. */
     class?: string;
     children: Snippet;
+    /** Any other attribute (a data-* attribute, say) goes on the card element. */
+    [attribute: `data-${string}`]: unknown;
   }
 
-  let { onSwipe, element = $bindable(null), class: extra = "", children }: Props = $props();
+  let { onSwipe, element = $bindable(null), class: extra = "", children, ...rest }: Props = $props();
 
   let startX: number | null = null;
 
@@ -38,6 +40,7 @@
 </script>
 
 <div
+  {...rest}
   class={`rl-stack-card ${extra}`.trim()}
   data-stack-card
   bind:this={element}

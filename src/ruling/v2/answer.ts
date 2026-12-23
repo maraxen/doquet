@@ -16,7 +16,13 @@ import type {
 export type AnswerInput =
   | { kind: "choice"; value: string }
   | { kind: "tags"; tags: Record<string, string>; fine?: boolean; rewrite?: string | null }
-  | { kind: "conflict"; tags: Record<string, string>; fine?: boolean; rewrite?: string | null }
+  | {
+      kind: "conflict";
+      tags: Record<string, string>;
+      fine?: boolean;
+      rewrite?: string | null;
+      promoted_from_ruling_id?: string;
+    }
   | {
       kind: "ack";
       action: string;
@@ -108,8 +114,14 @@ export function answerValue(spec: RulingSpecV2, input: AnswerInput): unknown {
       return input.kind === "choice" ? choicePayload(spec, input.value) : null;
     case "tags":
       return input.kind === "tags" ? tagsAnswer(input.fine, input.tags) : null;
-    case "conflict":
-      return input.kind === "conflict" ? tagsAnswer(input.fine, input.tags) : null;
+    case "conflict": {
+      if (input.kind !== "conflict") return null;
+      const answer: Record<string, unknown> = tagsAnswer(input.fine, input.tags);
+      if (typeof input.promoted_from_ruling_id === "string" && input.promoted_from_ruling_id !== "") {
+        answer.promoted_from_ruling_id = input.promoted_from_ruling_id;
+      }
+      return answer;
+    }
     case "ack": {
       if (input.kind !== "ack") return null;
       const choice = choicesFor(asAck(spec)).find((entry) => entry.value === input.action);
@@ -156,8 +168,37 @@ export function noteRequirementOf(spec: RulingSpecV2): NoteRequirement {
   return "none";
 }
 
-export function noteBlocksDispatch(spec: RulingSpecV2, note: string): boolean {
-  return noteRequirementOf(spec) === "required" && note.trim() === "";
+export function noteRequiredForOf(spec: RulingSpecV2): string[] {
+  if (spec.kind !== "ack" && spec.kind !== "approve" && spec.kind !== "choice") return [];
+  return Array.isArray(spec.note_required_for) ? spec.note_required_for : [];
+}
+
+export function noteFieldVisible(spec: RulingSpecV2): boolean {
+  return noteRequirementOf(spec) !== "none" || noteRequiredForOf(spec).length > 0;
+}
+
+export function noteFieldLabel(spec: RulingSpecV2): string {
+  const requirement = noteRequirementOf(spec);
+  if (requirement === "required") return "Note (required)";
+  const listed = noteRequiredForOf(spec);
+  if (listed.length > 0) {
+    const labels = asChoiceList(spec)
+      .filter((choice) => listed.includes(choice.value))
+      .map((choice) => choice.label);
+    return `Note (required for ${labels.join(", ")})`;
+  }
+  return "Note (optional)";
+}
+
+export function noteFieldPlaceholder(spec: RulingSpecV2): string {
+  return noteFieldLabel(spec) === "Note (optional)" ? "Optional note…" : "Note required…";
+}
+
+export function noteBlocksDispatch(spec: RulingSpecV2, note: string, chosen?: unknown): boolean {
+  if (note.trim() !== "") return false;
+  if (noteRequirementOf(spec) === "required") return true;
+  if (typeof chosen !== "string" || chosen === "") return false;
+  return noteRequiredForOf(spec).includes(chosen);
 }
 
 export function dispatchNote(note: string): string | null {

@@ -17,11 +17,11 @@ Fonts live in `public/assets/fonts/` (OFL, see `OFL.txt`). Fixtures for the test
 
 JavaScript:
 
-    bun add git+https://github.com/maraxen/doquet.git#v0.3.0
+    bun add git+https://github.com/maraxen/doquet.git#v0.3.1
 
 Python:
 
-    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.3.0#subdirectory=python"
+    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.3.1#subdirectory=python"
 
 ## Packet contract
 
@@ -66,6 +66,8 @@ The first button reads "Seen, no action". The second reads "Promote to spec", fr
 ## Packet v2
 
 A doquet/2 packet names `"schema": "doquet/2"` and carries one card tree per item. Bindings use `{"@path": "..."}`. v1 packets still load through the translator; the field map is in `src/ruling/v2/TRANSLATOR_MAP.md`.
+
+A ruling may set `note` to `"none"`, `"optional"` or `"required"`. Ack, approve and choice rulings may also set `note_required_for` to the action or choice values that need a non-blank note. The page shows the note field whenever that list is non-empty, labels it with the matching button text, and refuses to save a listed action until the note is filled. `note: "required"` still means every action. `note: "none"` with a non-empty list is refused. A conflict ruling may set `candidates` to earlier rulings (`ruling_id`, `verdicts`, optional `rewrite` or `owner_rewrite`). The conflict card lists each candidate with a Promote candidate button that saves `{tags, promoted_from_ruling_id}` and the candidate rewrite. Blind packets refuse a conflict ruling that carries candidates.
 
 ```json
 {
@@ -242,6 +244,12 @@ Python:
     uv run --directory python pytest tests/test_packet_v2.py
 
 ## Changes
+
+### 0.3.1
+
+- A conflict ruling may list `candidates`. The conflict card shows each earlier ruling and a Promote candidate button that saves `{tags, promoted_from_ruling_id}` with that candidate's rewrite.
+- Ack, approve and choice rulings may set `note_required_for`. A listed action with a blank note is not saved, on buttons, keys, swipe, list, board and batch.
+- v1 `conflict_choice` packets regain promote: the translator copies `answer.candidates`, or `triage_meta.relayed_candidates` when the answer has none.
 
 ### 0.3.0
 

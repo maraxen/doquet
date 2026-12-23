@@ -938,6 +938,127 @@ test("StackView plain u undoes on the All ruled end state", async () => {
   target.remove();
 });
 
+test("StackView note_required_for blocks a listed key and swipe without ruling", async () => {
+  const item = loadItems(
+    packetOf([
+      choiceItem("idea-1", {
+        answer: true,
+        choices: [
+          { value: "keep", label: "Keep", key: "y", swipe: "right" },
+          { value: "revise", label: "Revise", key: "n", swipe: "left" },
+        ],
+      }),
+    ]),
+  )[0]!;
+  item.ruling = {
+    ...item.ruling,
+    kind: "choice",
+    choices: [
+      { value: "keep", label: "Keep", key: "y", swipe: "right" },
+      { value: "revise", label: "Revise", key: "n", swipe: "left" },
+    ],
+    note_required_for: ["revise"],
+  } as ItemV2["ruling"];
+  const loaded = loadItems(packetOf([item]))[0]!;
+  const rules: unknown[] = [];
+  const skips: string[] = [];
+  const { target, instance, unmount, surfaces } = await mountStack({
+    item: loaded,
+    onRule: (_itemId, ruling) => {
+      rules.push(ruling);
+    },
+    onSkip: (itemId) => {
+      skips.push(itemId);
+    },
+  });
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "n", bubbles: true }));
+  await settle();
+  expect(rules).toEqual([]);
+  expect(skips).toEqual([]);
+  expect(target.textContent).toContain("A note is required.");
+  const textarea = target.querySelector("textarea") as HTMLTextAreaElement | null;
+  expect(textarea).not.toBeNull();
+  expect(document.activeElement === textarea).toBe(true);
+  const card = target.querySelector("[data-stack-card]");
+  card?.dispatchEvent(
+    new window.PointerEvent("pointerdown", { clientX: 40, clientY: 40, bubbles: true, pointerId: 1 }),
+  );
+  card?.dispatchEvent(
+    new window.PointerEvent("pointerup", { clientX: -40, clientY: 42, bubbles: true, pointerId: 1 }),
+  );
+  expect(rules).toEqual([]);
+  expect(skips).toEqual([]);
+  expect(surfaces.get("idea-1")?.draft.noteError).toBe("A note is required.");
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "y", bubbles: true }));
+  expect(rules).toEqual([{ value: "keep", note: undefined }]);
+  unmount(instance);
+  target.remove();
+});
+
+test("list and board keys obey note_required_for", async () => {
+  const item = choiceItem("idea-1", {
+    answer: true,
+    choices: [
+      { value: "keep", label: "Keep", key: "y", swipe: "right" },
+      { value: "revise", label: "Revise", key: "n", swipe: "left" },
+    ],
+  });
+  (item.ruling as { note_required_for?: string[] }).note_required_for = ["revise"];
+  const packet = packetOf([item], {
+    views: [
+      { id: "list", type: "list" },
+      { id: "board", type: "board" },
+    ],
+    default_view: "list",
+  });
+  const loaded = loadPacket(packet);
+  expect(loaded.ok).toBe(true);
+  if (!loaded.ok) return;
+  const { handleListBoardKey } = await import("../src/ruling/v2/views/view-keys");
+  const { createItemSurface } = await loadSurfaceApi();
+  installHappyDom();
+  const surface = createItemSurface(loaded.packet.items[0]!, { mode: "triage", onAction: () => {} });
+  const rules: unknown[] = [];
+  const root = document.createElement("div");
+  const field = document.createElement("textarea");
+  root.appendChild(field);
+  document.body.appendChild(root);
+  handleListBoardKey(
+    new window.KeyboardEvent("keydown", { key: "n", bubbles: true }),
+    {
+      current: loaded.packet.items[0]!,
+      surface,
+      root,
+      onRule: (_id, ruling) => {
+        rules.push(ruling);
+      },
+      onSkip: () => {},
+      onUndo: () => {},
+      onMove: () => {},
+      onOpen: () => {},
+    },
+  );
+  expect(rules).toEqual([]);
+  expect(surface.draft.noteError).toBe("A note is required.");
+  handleListBoardKey(
+    new window.KeyboardEvent("keydown", { key: "y", bubbles: true }),
+    {
+      current: loaded.packet.items[0]!,
+      surface,
+      root,
+      onRule: (_id, ruling) => {
+        rules.push(ruling);
+      },
+      onSkip: () => {},
+      onUndo: () => {},
+      onMove: () => {},
+      onOpen: () => {},
+    },
+  );
+  expect(rules).toEqual([{ value: "keep", note: undefined }]);
+  root.remove();
+});
+
 test("groupItems and sortItems ignore inherited facet:__proto__ and facet:constructor", async () => {
   const { groupItems, sortItems } = await loadViewModel();
   const items = loadItems(

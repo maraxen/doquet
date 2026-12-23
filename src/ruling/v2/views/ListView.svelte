@@ -5,7 +5,7 @@
   import type { ItemSurface } from "../surface";
   import type { ItemV2, RulingState } from "../types";
   import A2uiCard from "../components/A2uiCard.svelte";
-  import { asChoiceList } from "../answer";
+  import { asChoiceList, noteBlocksDispatch, noteFieldLabel } from "../answer";
   import { groupItems, itemTitle, nextUnruledAfter, sortItems } from "./view-model";
   import { handleListBoardKey } from "./view-keys";
 
@@ -28,6 +28,7 @@
       note?: string,
     ) => void | boolean | string[] | Promise<boolean | string[] | void>;
     onPromoteRelayed?: (itemIds: string[]) => void | boolean | Promise<boolean | void>;
+    onBatchNoteEdit?: () => void;
     onOpenEditor?: (itemId: string) => void;
     showEditor?: boolean;
     onCurrentItem?: (item: ItemV2 | null) => void;
@@ -48,6 +49,7 @@
     onUndo,
     onBatch,
     onPromoteRelayed,
+    onBatchNoteEdit,
     onOpenEditor,
     showEditor = false,
     onCurrentItem,
@@ -86,6 +88,11 @@
   const allPromoteRelayed = $derived(
     selectedItems.length > 0 && selectedItems.every((item) => promoteRelayedEligible(item, translated)),
   );
+  const batchNoteLabel = $derived.by(() => {
+    if (!allAck) return "Resolution note (optional)";
+    const needing = selectedItems.find((item) => noteBlocksDispatch(item.ruling, "", "ack"));
+    return needing ? noteFieldLabel(needing.ruling) : "Resolution note (optional)";
+  });
 
   function toggleBatchSelect(item: ItemV2, shiftKey = false): void {
     if (!batchEligible(item, states, translated)) return;
@@ -111,7 +118,7 @@
     if (ids.length === 0 || batchPending || actionsLocked) return;
     batchPending = true;
     try {
-      const ok = await onBatch?.(ids, value, batchNote);
+      const ok = await onBatch?.(ids, value, allAck ? batchNote : "");
       if (Array.isArray(ok)) {
         const next = new Set(batchSelected);
         for (const id of ok) next.delete(id);
@@ -176,6 +183,10 @@
   });
 
   $effect(() => {
+    if (!allAck) batchNote = "";
+  });
+
+  $effect(() => {
     const id = currentId;
     const status = id ? (states.get(id)?.status ?? "unruled") : "unruled";
     if (status === "unruled" && id) orderBeforeRule = displayOrder;
@@ -216,13 +227,22 @@
         </button>
       {/if}
       {#if allAck}
-        <label class="wb-pane-label" for="v2-batch-note">Resolution note (optional)</label>
+        <label class="wb-pane-label" for="v2-batch-note">{batchNoteLabel}</label>
         <textarea
           id="v2-batch-note"
           class="wb-textarea"
           rows="2"
           bind:value={batchNote}
-          placeholder="Optional resolution note…"
+          placeholder={batchNoteLabel === "Resolution note (optional)"
+            ? "Optional resolution note…"
+            : "Note required…"}
+          oninput={() => {
+            for (const item of selectedItems) {
+              const surface = surfaces.get(item.item_id);
+              if (surface) surface.draft.noteError = "";
+            }
+            onBatchNoteEdit?.();
+          }}
         ></textarea>
         <button
           type="button"
@@ -296,16 +316,18 @@
               <A2uiCard {surface} {actionsLocked} />
             {/if}
           {/snippet}
-          <FeedCard
-            current={currentRow}
-            identity={null}
-            index={i}
-            onSelect={() => (selectedId = item.item_id)}
-            {body}
-            action={eligible || showEditor ? action : undefined}
-            choices={verdicts}
-            buttonClass="wb-queue-item-btn"
-          />
+          <div data-note-scope={surface?.noteScope ?? ""}>
+            <FeedCard
+              current={currentRow}
+              identity={null}
+              index={i}
+              onSelect={() => (selectedId = item.item_id)}
+              {body}
+              action={eligible || showEditor ? action : undefined}
+              choices={verdicts}
+              buttonClass="wb-queue-item-btn"
+            />
+          </div>
         {/each}
       </div>
     </section>

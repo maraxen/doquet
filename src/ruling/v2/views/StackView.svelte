@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { noteRequirementOf } from "../answer";
+  import { NOTE_REQUIRED_MESSAGE, noteBlocksDispatch } from "../answer";
   import StackCard from "../../../ui/components/StackCard.svelte";
   import A2uiCard from "../components/A2uiCard.svelte";
   import type { ItemSurface } from "../surface";
@@ -37,7 +37,6 @@
     return null;
   });
   const surface = $derived(current ? surfaces.get(current.item_id) : undefined);
-  const noteReq = $derived(current ? noteRequirementOf(current.ruling) : "none");
 
   let cardEl = $state<HTMLElement | null>(null);
 
@@ -48,7 +47,7 @@
 
   function focusNoteField(): void {
     const focus = (): void => {
-      const field = cardEl?.querySelector("textarea");
+      const field = cardEl?.querySelector("textarea[data-note-field]");
       if (field instanceof HTMLTextAreaElement) field.focus();
     };
     focus();
@@ -59,10 +58,12 @@
     if (actionsLocked) return;
     if (!current) return;
     const note = draftNote();
-    if (noteReq === "required" && note === undefined) {
+    if (noteBlocksDispatch(current.ruling, surface?.draft.note ?? "", value)) {
+      if (surface) surface.draft.noteError = NOTE_REQUIRED_MESSAGE;
       focusNoteField();
       return;
     }
+    if (surface) surface.draft.noteError = "";
     onRule(current.item_id, { value, note });
   }
 
@@ -152,7 +153,12 @@
     {/if}
   </div>
   {#if current && surface}
-    <StackCard class="v2-stack-card" bind:element={cardEl} onSwipe={handleSwipe}>
+    <StackCard
+      class="v2-stack-card"
+      bind:element={cardEl}
+      onSwipe={handleSwipe}
+      data-note-scope={surface.noteScope}
+    >
       <A2uiCard {surface} {actionsLocked} />
     </StackCard>
   {:else}

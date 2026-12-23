@@ -1,0 +1,64 @@
+{
+  "name": "blind conflict ruling with non-empty candidates",
+  "expect": {
+    "refuse": "blind_leak"
+  },
+  "packet": {
+    "schema": "doquet/2",
+    "epistemic_mode": "blind",
+    "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+    "a2ui_version": "1.0",
+    "packet_id": "pkt-parity",
+    "items": [
+      {
+        "item_id": "item-1",
+        "inputs_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "facets": {
+          "deck": "review",
+          "surface": "card",
+          "adapter": "plain",
+          "feature": "tone"
+        },
+        "ruling": {
+          "kind": "conflict",
+          "tags": [
+            "tone"
+          ],
+          "severities": [
+            "medium"
+          ],
+          "candidates": [
+            {
+              "ruling_id": "r-prior",
+              "verdicts": {
+                "tone": "medium"
+              }
+            }
+          ]
+        },
+        "data": {
+          "item": {
+            "source_file": "src/example.ts",
+            "node_id": "node-12",
+            "gate": "lint",
+            "title": "A synthetic finding",
+            "body": "The helper name is unclear."
+          }
+        },
+        "card": [
+          {
+            "id": "root",
+            "component": "Card",
+            "children": [
+              "sides"
+            ]
+          },
+          {
+            "id": "sides",
+            "component": "ConflictSides"
+          }
+        ]
+      }
+    ]
+  }
+}

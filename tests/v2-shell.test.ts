@@ -3922,6 +3922,1227 @@ test("B4-5: stand-in fallback treats only an anchor with href as a link", () => 
   expect(listBoardControlKeepsEnterSpace(withoutHref as unknown as EventTarget)).toBe(false);
 });
 
+test("Promote candidate saves tags, promoted_from_ruling_id and rewrite; hand save clears the mark", async () => {
+  const item: ItemV2 = {
+    item_id: "conflict-1",
+    inputs_sha256: "a".repeat(64),
+    ruling: {
+      kind: "conflict",
+      tags: ["hype"],
+      severities: ["clear", "mild"],
+      candidates: [
+        {
+          ruling_id: "r-prior",
+          verdicts: { hype: "mild" },
+          rewrite: "Candidate rewrite.",
+        },
+      ],
+    },
+    data: { item: { title: "Conflict", body: "Conflict body" }, agent: {} },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["sides", "rewrite"] },
+      { id: "sides", component: "ConflictSides" },
+      { id: "rewrite", component: "ProseRewrite" },
+    ],
+  };
+  const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "Promote candidate");
+  await waitFor(() => channel.snapshot?.answers["conflict-1"]?.answer !== undefined);
+  expect(channel.snapshot?.answers["conflict-1"]?.answer).toEqual({
+    tags: { hype: "mild" },
+    promoted_from_ruling_id: "r-prior",
+  });
+  expect(channel.snapshot?.answers["conflict-1"]?.rewrite).toBe("Candidate rewrite.");
+  mounted.flushSync();
+  const promote = [...mounted.target.querySelectorAll("button")].find((entry) =>
+    (entry.getAttribute("aria-label") ?? "").includes("r-prior"),
+  );
+  expect(promote?.getAttribute("aria-pressed")).toBe("true");
+  clickButton(mounted.target, "Save");
+  await waitFor(
+    () =>
+      (channel.snapshot?.answers["conflict-1"]?.answer as { promoted_from_ruling_id?: string } | undefined)
+        ?.promoted_from_ruling_id === undefined,
+  );
+  expect(channel.snapshot?.answers["conflict-1"]?.answer).toEqual({ tags: { hype: "mild" } });
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("saved promote restores the chosen candidate mark after reload", async () => {
+  const item: ItemV2 = {
+    item_id: "conflict-1",
+    inputs_sha256: "a".repeat(64),
+    ruling: {
+      kind: "conflict",
+      tags: ["hype"],
+      severities: ["clear", "mild"],
+      candidates: [{ ruling_id: "r-prior", verdicts: { hype: "mild" } }],
+    },
+    data: { item: { title: "Conflict", body: "Conflict body" }, agent: {} },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["sides"] },
+      { id: "sides", component: "ConflictSides" },
+    ],
+  };
+  const packet = v2Packet([item], {
+    views: [{ id: "list", type: "list" }],
+    default_view: "list",
+    answers: {
+      "conflict-1": {
+        answer: { tags: { hype: "mild" }, promoted_from_ruling_id: "r-prior" },
+        rewrite: null,
+      },
+    },
+  });
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", { packet });
+  await settle();
+  mounted.flushSync();
+  const promote = [...mounted.target.querySelectorAll("button")].find((entry) =>
+    (entry.getAttribute("aria-label") ?? "").includes("r-prior"),
+  );
+  expect(promote?.getAttribute("aria-pressed")).toBe("true");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+});
+
+test("typed notes are saved for ack, approve and choice", async () => {
+  const ack: ItemV2 = {
+    item_id: "ack-1",
+    inputs_sha256: "b".repeat(64),
+    ruling: { kind: "ack", actions: ["ack"], note: "optional" },
+    data: { item: { title: "Ack", body: "Ack body" }, agent: {} },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["answer"] },
+      { id: "answer", component: "Choices" },
+    ],
+  };
+  const approve: ItemV2 = {
+    item_id: "approve-1",
+    inputs_sha256: "c".repeat(64),
+    ruling: { kind: "approve", actions: ["approve", "dismiss"], note: "optional" },
+    data: { item: { title: "Approve", body: "Approve body" }, agent: {} },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["answer"] },
+      { id: "answer", component: "Choices" },
+    ],
+  };
+  const choice = choiceItem("idea-1", { note: "optional" });
+  for (const [item, button, expected] of [
+    [ack, "Ack", { action: "ack", note: "typed ack" }],
+    [approve, "Approve", { action: "approve", note: "typed approve" }],
+    [choice, "Write a spec", { value: "promote_to_spec", note: "typed choice" }],
+  ] as const) {
+    const packet = v2Packet([item], { views: [{ id: "stack", type: "stack" }], default_view: "stack" });
+    const channel = await liveLocalChannel(channelPacketFromV2(packet));
+    const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+      packet,
+      channelFactory: () => channel,
+    });
+    await settle();
+    const field = mounted.target.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(field).not.toBeNull();
+    const note =
+      item.item_id === "ack-1" ? "typed ack" : item.item_id === "approve-1" ? "typed approve" : "typed choice";
+    typeField(field!, note, mounted.flushSync);
+    clickButton(mounted.target, button);
+    await waitFor(() => channel.snapshot?.answers[item.item_id]?.answer !== undefined);
+    expect(channel.snapshot?.answers[item.item_id]?.answer).toEqual(expected);
+    mounted.unmount(mounted.instance);
+    mounted.target.remove();
+    channel.destroy();
+  }
+});
+
+test("batch ack with note_required_for ack does not save without a note", async () => {
+  const item = ackBatchItem("ack-1");
+  (item.ruling as { note_required_for?: string[] }).note_required_for = ["ack"];
+  const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const loaded = loadPacket(packet);
+  expect(loaded.ok).toBe(true);
+  if (!loaded.ok) return;
+  const channel = await liveLocalChannel(channelPacketFromV2(loaded.packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet: loaded.packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  checkboxFor(mounted.target, "ack-1")?.click();
+  mounted.flushSync();
+  clickButton(mounted.target, "Acknowledge selected");
+  await settle();
+  expect(channel.snapshot?.answers["ack-1"]?.answer).toBeUndefined();
+  expect(mounted.target.textContent).toContain("A note is required.");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+function conflictShellItem(
+  itemId: string,
+  opts: {
+    tags?: string[];
+    candidates?: Array<{
+      ruling_id: string;
+      verdicts: Record<string, string>;
+      rewrite?: string | null;
+      owner_rewrite?: string | null;
+    }>;
+    note?: "none" | "optional" | "required";
+    rewrite?: boolean;
+  } = {},
+): ItemV2 {
+  const tags = opts.tags ?? ["hype"];
+  return {
+    item_id: itemId,
+    inputs_sha256: "a".repeat(64),
+    ruling: {
+      kind: "conflict",
+      tags,
+      severities: ["clear", "mild"],
+      ...(opts.candidates !== undefined ? { candidates: opts.candidates } : {}),
+      ...(opts.note !== undefined ? { note: opts.note } : {}),
+    },
+    data: { item: { title: itemId, body: `${itemId} body`, text: `${itemId} body` }, agent: {} },
+    card: [
+      {
+        id: "root",
+        component: "Card",
+        title: { "@path": "/item/title" },
+        children: opts.rewrite === false ? ["sides"] : ["sides", "rewrite"],
+      },
+      { id: "sides", component: "ConflictSides" },
+      ...(opts.rewrite === false ? [] : [{ id: "rewrite", component: "ProseRewrite" }]),
+    ],
+  };
+}
+
+function noteChoiceItem(itemId: string, key = "n"): ItemV2 {
+  return {
+    item_id: itemId,
+    inputs_sha256: "a".repeat(64),
+    ruling: {
+      kind: "choice",
+      choices: [
+        { value: "keep", label: "Keep", key: "y" },
+        { value: "reject", label: "Reject", key },
+      ],
+      note_required_for: ["reject"],
+    },
+    data: { item: { title: itemId, body: `${itemId} body` }, agent: {} },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["answer"] },
+      { id: "answer", component: "Choices" },
+    ],
+  };
+}
+
+function promoteButton(target: HTMLElement, rulingId: string): HTMLButtonElement | undefined {
+  return [...target.querySelectorAll("button")].find((entry) =>
+    (entry.getAttribute("aria-label") ?? "").includes(rulingId),
+  ) as HTMLButtonElement | undefined;
+}
+
+function cardNoteField(root: HTMLElement): HTMLTextAreaElement | null {
+  return (
+    ([...root.querySelectorAll("textarea")].find(
+      (entry) => entry.id !== "wb-rewrite-input" && entry.id !== "v2-batch-note",
+    ) as HTMLTextAreaElement | undefined) ?? null
+  );
+}
+
+function pressedTagLabels(root: HTMLElement): string[] {
+  return [...root.querySelectorAll("button")]
+    .filter((entry) => entry.getAttribute("aria-pressed") === "true")
+    .map((entry) => (entry.textContent ?? "").trim());
+}
+
+function rewriteField(root: HTMLElement): HTMLTextAreaElement | null {
+  return root.querySelector("#wb-rewrite-input") as HTMLTextAreaElement | null;
+}
+
+function channelWithoutBatch(inner: RulingChannel): RulingChannel {
+  return {
+    get status() {
+      return inner.status;
+    },
+    get epistemicMode() {
+      return inner.epistemicMode;
+    },
+    get readOnly() {
+      return inner.readOnly;
+    },
+    get canRule() {
+      return inner.canRule;
+    },
+    get accessNote() {
+      return inner.accessNote;
+    },
+    get lastError() {
+      return inner.lastError;
+    },
+    get snapshot() {
+      return inner.snapshot;
+    },
+    submitRule: (submission) => inner.submitRule(submission),
+    subscribe: (listener) => inner.subscribe(listener),
+    destroy: () => inner.destroy(),
+  };
+}
+
+function cardRoot(target: HTMLElement, itemId: string): HTMLElement | null {
+  const titled = [...target.querySelectorAll("article, .v2-board-card, .rl-card")].find((entry) =>
+    (entry.textContent ?? "").includes(itemId),
+  );
+  return (titled as HTMLElement | undefined) ?? null;
+}
+
+test("repeated candidate ids still render the conflict card", async () => {
+  const item = conflictShellItem("conflict-dup", {
+    candidates: [{ ruling_id: "r-dup", verdicts: { hype: "mild" }, rewrite: "First." }],
+    rewrite: false,
+  });
+  const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const ruling = packet.items[0]!.ruling;
+  if (ruling.kind !== "conflict") throw new Error("expected conflict");
+  ruling.candidates = [
+    { ruling_id: "r-dup", verdicts: { hype: "mild" }, rewrite: "First." },
+    { ruling_id: "r-dup", verdicts: { hype: "clear" }, rewrite: "Second." },
+  ];
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", { packet });
+  await settle();
+  mounted.flushSync();
+  expect(mounted.target.textContent).toContain("conflict-dup");
+  expect(mounted.target.textContent).toContain("Save");
+  expect(mounted.target.querySelectorAll("button").length).toBeGreaterThan(0);
+  expect(promoteButton(mounted.target, "r-dup")).toBeDefined();
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+});
+
+test("v1 conflict_choice with repeated candidate ids still loads and renders", async () => {
+  const raw = JSON.parse(readFileSync(join(fixtures, "producers/conflict-prose.json"), "utf8")) as RulingPacket;
+  const item = raw.items[0] as RulingPacket["items"][number] & {
+    triage_meta?: Record<string, unknown>;
+  };
+  item.triage_meta = {
+    ...(item.triage_meta ?? {}),
+    relayed_candidates: [
+      { ruling_id: "r-dup", verdicts: { claim_scope: "mild" }, rewrite: "First rewrite." },
+      { ruling_id: "r-dup", verdicts: { claim_scope: "clear" }, rewrite: "Second rewrite." },
+    ],
+  };
+  const loaded = loadPacket(raw);
+  expect(loaded.ok).toBe(true);
+  if (!loaded.ok) return;
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet: loaded.packet,
+    translated: loaded.translated,
+  });
+  await settle();
+  mounted.flushSync();
+  expect(mounted.target.textContent).toContain("Save");
+  expect(mounted.target.textContent).toContain("First rewrite.");
+  expect(mounted.target.textContent).toContain("Second rewrite.");
+  expect(promoteButton(mounted.target, "r-dup")).toBeDefined();
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+});
+
+test("hidden batch note is not saved and is cleared when the selection is not all ack", async () => {
+  const ack = ackBatchItem("ack-note");
+  const classify: ItemV2 = {
+    item_id: "cl-note",
+    inputs_sha256: "a".repeat(64),
+    ruling: {
+      kind: "choice",
+      choices: [
+        { value: "fixed", label: "Fixed" },
+        { value: "open", label: "Open" },
+      ],
+      options: ["fixed", "open"],
+      note_required_for: ["fixed"],
+    } as ItemV2["ruling"],
+    data: {
+      item: { title: "cl-note", text: "cl-note" },
+      agent: { triage_meta: { batch_kind: "classify" } },
+    },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["answer"] },
+      { id: "answer", component: "Choices" },
+    ],
+  };
+  const packet = v2Packet([ack, classify], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  checkboxFor(mounted.target, "ack-note")?.click();
+  mounted.flushSync();
+  const batchNote = mounted.target.querySelector("#v2-batch-note") as HTMLTextAreaElement | null;
+  expect(batchNote).not.toBeNull();
+  if (batchNote) typeField(batchNote, "note meant for ack", mounted.flushSync);
+  clickButton(mounted.target, "Clear selection");
+  mounted.flushSync();
+  checkboxFor(mounted.target, "cl-note")?.click();
+  mounted.flushSync();
+  expect(mounted.target.querySelector("#v2-batch-note")).toBeNull();
+  clickButton(mounted.target, "Classify selected (Fixed)");
+  await settle();
+  expect(channel.snapshot?.answers["cl-note"]?.answer).toBeUndefined();
+  expect(mounted.target.textContent).toContain("A note is required.");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("hidden batch note is ignored on a channel without submitBatch", async () => {
+  const classify: ItemV2 = {
+    item_id: "cl-local",
+    inputs_sha256: "a".repeat(64),
+    ruling: {
+      kind: "choice",
+      choices: [
+        { value: "fixed", label: "Fixed" },
+        { value: "open", label: "Open" },
+      ],
+      options: ["fixed", "open"],
+      note: "optional",
+    } as ItemV2["ruling"],
+    data: {
+      item: { title: "cl-local", text: "cl-local" },
+      agent: { triage_meta: { batch_kind: "classify" } },
+    },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["answer"] },
+      { id: "answer", component: "Choices" },
+    ],
+  };
+  const packet = v2Packet([ackBatchItem("ack-local"), classify], {
+    views: [{ id: "list", type: "list" }],
+    default_view: "list",
+  });
+  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel: RulingChannel = {
+    get status() {
+      return inner.status;
+    },
+    get epistemicMode() {
+      return inner.epistemicMode;
+    },
+    get readOnly() {
+      return inner.readOnly;
+    },
+    get canRule() {
+      return inner.canRule;
+    },
+    get accessNote() {
+      return inner.accessNote;
+    },
+    get lastError() {
+      return inner.lastError;
+    },
+    get snapshot() {
+      return inner.snapshot;
+    },
+    submitRule: (submission) => inner.submitRule(submission),
+    subscribe: (listener) => inner.subscribe(listener),
+    destroy: () => inner.destroy(),
+  };
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  checkboxFor(mounted.target, "ack-local")?.click();
+  mounted.flushSync();
+  const batchNote = mounted.target.querySelector("#v2-batch-note") as HTMLTextAreaElement | null;
+  if (batchNote) typeField(batchNote, "note meant for ack", mounted.flushSync);
+  clickButton(mounted.target, "Clear selection");
+  mounted.flushSync();
+  checkboxFor(mounted.target, "cl-local")?.click();
+  mounted.flushSync();
+  clickButton(mounted.target, "Classify selected (Fixed)");
+  await waitFor(() => channel.snapshot?.answers["cl-local"]?.answer !== undefined);
+  expect(channel.snapshot?.answers["cl-local"]?.answer).toEqual({ classification: "fixed" });
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  inner.destroy();
+});
+
+test("batch note label matches the card when the action needs a note, and typing clears the message", async () => {
+  const item = ackBatchItem("ack-req");
+  (item.ruling as { note_required_for?: string[] }).note_required_for = ["ack"];
+  const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const loaded = loadPacket(packet);
+  expect(loaded.ok).toBe(true);
+  if (!loaded.ok) return;
+  const channel = await liveLocalChannel(channelPacketFromV2(loaded.packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet: loaded.packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  checkboxFor(mounted.target, "ack-req")?.click();
+  mounted.flushSync();
+  expect(mounted.target.textContent).toContain("Note (required for Ack)");
+  clickButton(mounted.target, "Acknowledge selected");
+  await settle();
+  mounted.flushSync();
+  expect(mounted.target.textContent).toContain("A note is required.");
+  const batchNote = mounted.target.querySelector("#v2-batch-note") as HTMLTextAreaElement | null;
+  expect(batchNote).not.toBeNull();
+  if (batchNote) typeField(batchNote, "because", mounted.flushSync);
+  expect(mounted.target.textContent).not.toContain("A note is required.");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("failed promote leaves the chosen mark matching the saved answer", async () => {
+  const item = conflictShellItem("conflict-fail", {
+    candidates: [{ ruling_id: "r-prior", verdicts: { hype: "mild" }, rewrite: "Candidate rewrite." }],
+  });
+  const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = wrapChannel(inner, async () => ({ ok: false, reason: "rev_conflict", error: "stale revision" }));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "Promote candidate");
+  await waitFor(() => alertText(mounted.target).includes("stale revision"));
+  mounted.flushSync();
+  expect(channel.snapshot?.answers["conflict-fail"]?.answer).toBeUndefined();
+  expect(promoteButton(mounted.target, "r-prior")?.getAttribute("aria-pressed")).not.toBe("true");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  inner.destroy();
+});
+
+test("unsaved tag toggle and failed hand save keep the promoted mark on the saved answer", async () => {
+  const item = conflictShellItem("conflict-mark", {
+    candidates: [{ ruling_id: "r-prior", verdicts: { hype: "mild" } }],
+    rewrite: false,
+  });
+  const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  let submits = 0;
+  const channel = wrapChannel(inner, async (submission) => {
+    submits += 1;
+    if (submits > 1) return { ok: false, reason: "rev_conflict", error: "stale revision" };
+    return inner.submitRule(submission);
+  });
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "Promote candidate");
+  await waitFor(() => channel.snapshot?.answers["conflict-mark"]?.answer !== undefined);
+  mounted.flushSync();
+  expect(promoteButton(mounted.target, "r-prior")?.getAttribute("aria-pressed")).toBe("true");
+  clickButton(mounted.target, "clear");
+  mounted.flushSync();
+  expect(promoteButton(mounted.target, "r-prior")?.getAttribute("aria-pressed")).toBe("true");
+  clickButton(mounted.target, "Save");
+  await waitFor(() => alertText(mounted.target).includes("stale revision"));
+  mounted.flushSync();
+  expect(
+    (channel.snapshot?.answers["conflict-mark"]?.answer as { promoted_from_ruling_id?: string } | undefined)
+      ?.promoted_from_ruling_id,
+  ).toBe("r-prior");
+  expect(promoteButton(mounted.target, "r-prior")?.getAttribute("aria-pressed")).toBe("true");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  inner.destroy();
+});
+
+test("undo after promote clears the chosen mark with the saved answer", async () => {
+  const item = conflictShellItem("conflict-undo", {
+    candidates: [{ ruling_id: "r-prior", verdicts: { hype: "mild" } }],
+    rewrite: false,
+  });
+  const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "Promote candidate");
+  await waitFor(() => channel.snapshot?.answers["conflict-undo"]?.answer !== undefined);
+  mounted.flushSync();
+  expect(promoteButton(mounted.target, "r-prior")?.getAttribute("aria-pressed")).toBe("true");
+  clickButton(mounted.target, "Undo");
+  await waitFor(
+    () =>
+      (channel.snapshot?.answers["conflict-undo"]?.answer as { skipped?: boolean } | undefined)?.skipped ===
+        true || channel.snapshot?.answers["conflict-undo"]?.answer === undefined,
+  );
+  mounted.flushSync();
+  expect(promoteButton(mounted.target, "r-prior")?.getAttribute("aria-pressed")).not.toBe("true");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("successful promote restores tags and rewrite from the saved promotion", async () => {
+  const item = conflictShellItem("conflict-draft", {
+    tags: ["hype", "clear"],
+    candidates: [{ ruling_id: "r-prior", verdicts: { hype: "mild" }, rewrite: "Candidate rewrite." }],
+  });
+  const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  const tagButtons = [...mounted.target.querySelectorAll("button")].filter(
+    (entry) => (entry.textContent ?? "").trim() === "clear",
+  );
+  tagButtons[1]?.click();
+  mounted.flushSync();
+  clickButton(mounted.target, "Promote candidate");
+  await waitFor(() => channel.snapshot?.answers["conflict-draft"]?.answer !== undefined);
+  mounted.flushSync();
+  expect(channel.snapshot?.answers["conflict-draft"]?.answer).toEqual({
+    tags: { hype: "mild" },
+    promoted_from_ruling_id: "r-prior",
+  });
+  const pressed = [...mounted.target.querySelectorAll("button")]
+    .filter((entry) => entry.getAttribute("aria-pressed") === "true")
+    .map((entry) => (entry.textContent ?? "").trim());
+  expect(pressed).toContain("mild");
+  expect(pressed).not.toContain("clear");
+  const rewrite = mounted.target.querySelector("#wb-rewrite-input") as HTMLTextAreaElement | null;
+  expect(rewrite?.value).toBe("Candidate rewrite.");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("draft edits during a promote save stay, and a failed promote leaves drafts untouched", async () => {
+  const item = conflictShellItem("conflict-flight", {
+    candidates: [{ ruling_id: "r-prior", verdicts: { hype: "mild" }, rewrite: "Candidate rewrite." }],
+    rewrite: false,
+  });
+  const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  let release: (() => void) | undefined;
+  const channel = wrapChannel(inner, async (submission) => {
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return inner.submitRule(submission);
+  });
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "Promote candidate");
+  await waitFor(() => release !== undefined);
+  clickButton(mounted.target, "clear");
+  mounted.flushSync();
+  release?.();
+  await waitFor(() => channel.snapshot?.answers["conflict-flight"]?.answer !== undefined);
+  mounted.flushSync();
+  const clearBtn = [...mounted.target.querySelectorAll("button")].find(
+    (entry) => (entry.textContent ?? "").trim() === "clear",
+  );
+  expect(clearBtn?.getAttribute("aria-pressed")).toBe("true");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  inner.destroy();
+
+  const failItem = conflictShellItem("conflict-keep", {
+    candidates: [{ ruling_id: "r-prior", verdicts: { hype: "mild" } }],
+    rewrite: false,
+  });
+  const failPacket = v2Packet([failItem], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const failInner = await liveLocalChannel(channelPacketFromV2(failPacket));
+  const failChannel = wrapChannel(failInner, async () => ({
+    ok: false,
+    reason: "rev_conflict",
+    error: "stale revision",
+  }));
+  const failMounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet: failPacket,
+    channelFactory: () => failChannel,
+  });
+  await settle();
+  clickButton(failMounted.target, "clear");
+  failMounted.flushSync();
+  clickButton(failMounted.target, "Promote candidate");
+  await waitFor(() => alertText(failMounted.target).includes("stale revision"));
+  failMounted.flushSync();
+  const kept = [...failMounted.target.querySelectorAll("button")].find(
+    (entry) => (entry.textContent ?? "").trim() === "clear",
+  );
+  expect(kept?.getAttribute("aria-pressed")).toBe("true");
+  failMounted.unmount(failMounted.instance);
+  failMounted.target.remove();
+  failInner.destroy();
+});
+
+test("blocked actions focus the acted-on card note in stack, list and board", async () => {
+  const stackPacket = v2Packet(
+    [
+      conflictShellItem("conflict-stack", {
+        candidates: [{ ruling_id: "r-prior", verdicts: { hype: "mild" } }],
+        note: "required",
+      }),
+    ],
+    { views: [{ id: "stack", type: "stack" }], default_view: "stack" },
+  );
+  const stack = await mountClient("src/ruling/v2/V2Shell.svelte", { packet: stackPacket });
+  await settle();
+  clickButton(stack.target, "mild");
+  stack.flushSync();
+  clickButton(stack.target, "Save");
+  await settle();
+  stack.flushSync();
+  const stackNote = [...stack.target.querySelectorAll("textarea")].find(
+    (entry) => entry.id !== "wb-rewrite-input",
+  ) as HTMLTextAreaElement | undefined;
+  expect(stackNote).toBeDefined();
+  expect(document.activeElement === stackNote).toBe(true);
+  stack.unmount(stack.instance);
+  stack.target.remove();
+
+  const boardPacket = v2Packet([noteChoiceItem("choice-a"), noteChoiceItem("choice-b")], {
+    views: [{ id: "board", type: "board" }],
+    default_view: "board",
+  });
+  const board = await mountClient("src/ruling/v2/V2Shell.svelte", { packet: boardPacket });
+  await settle();
+  const cards = [...board.target.querySelectorAll(".v2-board-card")] as HTMLElement[];
+  expect(cards.length).toBe(2);
+  const second = cards.find((card) => (card.textContent ?? "").includes("choice-b"));
+  expect(second).toBeDefined();
+  second?.click();
+  board.flushSync();
+  const reject = [...(second?.querySelectorAll("button") ?? [])].find((entry) =>
+    (entry.textContent ?? "").includes("Reject"),
+  );
+  reject?.click();
+  await settle();
+  board.flushSync();
+  const secondNote = second?.querySelector("textarea") as HTMLTextAreaElement | null;
+  const firstNote = cards
+    .find((card) => (card.textContent ?? "").includes("choice-a"))
+    ?.querySelector("textarea") as HTMLTextAreaElement | null;
+  expect(secondNote).not.toBeNull();
+  expect(document.activeElement === secondNote).toBe(true);
+  expect(document.activeElement === firstNote).toBe(false);
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "n", bubbles: true }));
+  await settle();
+  board.flushSync();
+  expect(document.activeElement === secondNote).toBe(true);
+  board.unmount(board.instance);
+  board.target.remove();
+
+  const listPacket = v2Packet([ackBatchItem("ack-focus"), noteChoiceItem("choice-focus")], {
+    views: [{ id: "list", type: "list" }],
+    default_view: "list",
+  });
+  const list = await mountClient("src/ruling/v2/V2Shell.svelte", { packet: listPacket });
+  await settle();
+  checkboxFor(list.target, "ack-focus")?.click();
+  list.flushSync();
+  expect(list.target.querySelector("#v2-batch-note")).not.toBeNull();
+  const choiceCard = cardRoot(list.target, "choice-focus");
+  const choiceSelect = choiceCard?.querySelector("button.rl-card-btn") as HTMLButtonElement | null;
+  choiceSelect?.click();
+  list.flushSync();
+  const choiceNote = choiceCard?.querySelector("textarea") as HTMLTextAreaElement | null;
+  const rejectChoice = [...(choiceCard?.querySelectorAll("button") ?? [])].find((entry) =>
+    (entry.textContent ?? "").includes("Reject"),
+  );
+  rejectChoice?.click();
+  await settle();
+  list.flushSync();
+  expect(choiceNote).not.toBeNull();
+  expect(document.activeElement === choiceNote).toBe(true);
+  expect(document.activeElement === list.target.querySelector("#v2-batch-note")).toBe(false);
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "n", bubbles: true }));
+  await settle();
+  list.flushSync();
+  expect(document.activeElement === choiceNote).toBe(true);
+  list.unmount(list.instance);
+  list.target.remove();
+});
+
+test("after one promote, an outside update to the same item updates the toggles and the mark", async () => {
+  const item = conflictShellItem("conflict-out", {
+    candidates: [{ ruling_id: "r-prior", verdicts: { hype: "mild" }, rewrite: "Candidate rewrite." }],
+  });
+  const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "Promote candidate");
+  await waitFor(() => channel.snapshot?.answers["conflict-out"]?.answer !== undefined);
+  mounted.flushSync();
+  expect(promoteButton(mounted.target, "r-prior")?.getAttribute("aria-pressed")).toBe("true");
+  expect(pressedTagLabels(mounted.target)).toContain("mild");
+  const snap = channel.snapshot;
+  expect(snap).not.toBeNull();
+  await channel.submitRule({
+    client_id: "conflict-out",
+    packet_id: snap!.packet_id,
+    inputs_sha256: item.inputs_sha256,
+    expected_rev: snap!.revs["conflict-out"] ?? 1,
+    answer: { tags: { hype: "clear" } },
+    rewrite: "Outside rewrite.",
+  });
+  await waitFor(
+    () =>
+      (channel.snapshot?.answers["conflict-out"]?.answer as { tags?: { hype?: string } } | undefined)?.tags
+        ?.hype === "clear",
+  );
+  await settle();
+  mounted.flushSync();
+  expect(pressedTagLabels(mounted.target)).toContain("clear");
+  expect(pressedTagLabels(mounted.target)).not.toContain("mild");
+  expect(promoteButton(mounted.target, "r-prior")?.getAttribute("aria-pressed")).not.toBe("true");
+  expect(rewriteField(mounted.target)?.value).toBe("Outside rewrite.");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("promote A then B while A is in flight shows B in toggles, rewrite and mark", async () => {
+  const item = conflictShellItem("conflict-ab", {
+    candidates: [
+      { ruling_id: "r-a", verdicts: { hype: "mild" }, rewrite: "Rewrite A." },
+      { ruling_id: "r-b", verdicts: { hype: "clear" }, rewrite: "Rewrite B." },
+    ],
+  });
+  const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  let calls = 0;
+  let release: (() => void) | undefined;
+  const channel = wrapChannel(inner, async (submission) => {
+    calls += 1;
+    if (calls === 1) {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    }
+    return inner.submitRule(submission);
+  });
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  promoteButton(mounted.target, "r-a")?.click();
+  await waitFor(() => release !== undefined);
+  promoteButton(mounted.target, "r-b")?.click();
+  mounted.flushSync();
+  release?.();
+  await waitFor(
+    () =>
+      (channel.snapshot?.answers["conflict-ab"]?.answer as { promoted_from_ruling_id?: string } | undefined)
+        ?.promoted_from_ruling_id === "r-b",
+  );
+  await settle();
+  mounted.flushSync();
+  expect(channel.snapshot?.answers["conflict-ab"]?.answer).toEqual({
+    tags: { hype: "clear" },
+    promoted_from_ruling_id: "r-b",
+  });
+  expect(channel.snapshot?.answers["conflict-ab"]?.rewrite).toBe("Rewrite B.");
+  expect(pressedTagLabels(mounted.target)).toContain("clear");
+  expect(pressedTagLabels(mounted.target)).not.toContain("mild");
+  expect(rewriteField(mounted.target)?.value).toBe("Rewrite B.");
+  expect(promoteButton(mounted.target, "r-b")?.getAttribute("aria-pressed")).toBe("true");
+  expect(promoteButton(mounted.target, "r-a")?.getAttribute("aria-pressed")).not.toBe("true");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  inner.destroy();
+});
+
+test("promote with earlier unsaved toggles shows the promotion on the card", async () => {
+  const item = conflictShellItem("conflict-unsaved", {
+    tags: ["hype", "tone"],
+    candidates: [{ ruling_id: "r-prior", verdicts: { hype: "mild" }, rewrite: "Candidate rewrite." }],
+  });
+  const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  const toneClear = [...mounted.target.querySelectorAll("button")].filter(
+    (entry) => (entry.textContent ?? "").trim() === "clear",
+  );
+  toneClear[1]?.click();
+  mounted.flushSync();
+  clickButton(mounted.target, "Promote candidate");
+  await waitFor(() => channel.snapshot?.answers["conflict-unsaved"]?.answer !== undefined);
+  mounted.flushSync();
+  expect(pressedTagLabels(mounted.target)).toContain("mild");
+  expect(pressedTagLabels(mounted.target)).not.toContain("clear");
+  expect(rewriteField(mounted.target)?.value).toBe("Candidate rewrite.");
+  expect(promoteButton(mounted.target, "r-prior")?.getAttribute("aria-pressed")).toBe("true");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("an edit made while a promote is in flight is kept", async () => {
+  const item = conflictShellItem("conflict-edit", {
+    candidates: [{ ruling_id: "r-prior", verdicts: { hype: "mild" }, rewrite: "Candidate rewrite." }],
+    note: "optional",
+  });
+  const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  let release: (() => void) | undefined;
+  const channel = wrapChannel(inner, async (submission) => {
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return inner.submitRule(submission);
+  });
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "Promote candidate");
+  await waitFor(() => release !== undefined);
+  clickButton(mounted.target, "clear");
+  mounted.flushSync();
+  const note = cardNoteField(mounted.target);
+  expect(note).not.toBeNull();
+  if (note) typeField(note, "typed during promote", mounted.flushSync);
+  release?.();
+  await waitFor(() => channel.snapshot?.answers["conflict-edit"]?.answer !== undefined);
+  mounted.flushSync();
+  expect(pressedTagLabels(mounted.target)).toContain("clear");
+  expect(cardNoteField(mounted.target)?.value).toBe("typed during promote");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  inner.destroy();
+});
+
+test("Decide later keeps a typed note, rewrite and toggles", async () => {
+  const item = tagsItem("tags-later");
+  (item.ruling as { note?: string }).note = "optional";
+  const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  clickButton(mounted.target, "mild");
+  mounted.flushSync();
+  const rewrite = rewriteField(mounted.target);
+  expect(rewrite).not.toBeNull();
+  if (rewrite) typeField(rewrite, "typed rewrite", mounted.flushSync);
+  const note = cardNoteField(mounted.target);
+  expect(note).not.toBeNull();
+  if (note) typeField(note, "typed note", mounted.flushSync);
+  clickButton(mounted.target, "Decide later");
+  await waitFor(() => skipShaped(channel.snapshot?.answers["tags-later"]));
+  mounted.flushSync();
+  expect(pressedTagLabels(mounted.target)).toContain("mild");
+  expect(rewriteField(mounted.target)?.value).toBe("typed rewrite");
+  expect(cardNoteField(mounted.target)?.value).toBe("typed note");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("undo keeps edits made after the save, for a first ruling and for a changed one", async () => {
+  const first = tagsItem("tags-undo-first");
+  (first.ruling as { note?: string }).note = "optional";
+  const firstPacket = v2Packet([first], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const firstChannel = await liveLocalChannel(channelPacketFromV2(firstPacket));
+  const firstMounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet: firstPacket,
+    channelFactory: () => firstChannel,
+  });
+  await settle();
+  clickButton(firstMounted.target, "mild");
+  firstMounted.flushSync();
+  clickButton(firstMounted.target, "Save");
+  await waitFor(() => firstChannel.snapshot?.answers["tags-undo-first"]?.answer !== undefined);
+  firstMounted.flushSync();
+  const firstNote = cardNoteField(firstMounted.target);
+  expect(firstNote).not.toBeNull();
+  if (firstNote) typeField(firstNote, "note after first save", firstMounted.flushSync);
+  clickButton(firstMounted.target, "clear");
+  firstMounted.flushSync();
+  clickButton(firstMounted.target, "Undo");
+  await waitFor(() => skipShaped(firstChannel.snapshot?.answers["tags-undo-first"]));
+  firstMounted.flushSync();
+  expect(cardNoteField(firstMounted.target)?.value).toBe("note after first save");
+  expect(pressedTagLabels(firstMounted.target)).toContain("clear");
+  firstMounted.unmount(firstMounted.instance);
+  firstMounted.target.remove();
+  firstChannel.destroy();
+
+  const changed = tagsItem("tags-undo-changed");
+  (changed.ruling as { note?: string }).note = "optional";
+  const changedPacket = v2Packet([changed], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const changedChannel = await liveLocalChannel(channelPacketFromV2(changedPacket));
+  const changedMounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet: changedPacket,
+    channelFactory: () => changedChannel,
+  });
+  await settle();
+  clickButton(changedMounted.target, "mild");
+  changedMounted.flushSync();
+  clickButton(changedMounted.target, "Save");
+  await waitFor(() => changedChannel.snapshot?.answers["tags-undo-changed"]?.answer !== undefined);
+  changedMounted.flushSync();
+  clickButton(changedMounted.target, "clear");
+  changedMounted.flushSync();
+  clickButton(changedMounted.target, "Save");
+  await waitFor(
+    () =>
+      (changedChannel.snapshot?.answers["tags-undo-changed"]?.answer as { tags?: { claim_scope?: string } } | undefined)
+        ?.tags?.claim_scope === "clear",
+  );
+  changedMounted.flushSync();
+  const changedNote = cardNoteField(changedMounted.target);
+  expect(changedNote).not.toBeNull();
+  if (changedNote) typeField(changedNote, "note after changed save", changedMounted.flushSync);
+  clickButton(changedMounted.target, "mild");
+  changedMounted.flushSync();
+  clickButton(changedMounted.target, "Undo");
+  await waitFor(
+    () =>
+      (changedChannel.snapshot?.answers["tags-undo-changed"]?.answer as { tags?: { claim_scope?: string } } | undefined)
+        ?.tags?.claim_scope === "mild",
+  );
+  changedMounted.flushSync();
+  expect(cardNoteField(changedMounted.target)?.value).toBe("note after changed save");
+  expect(pressedTagLabels(changedMounted.target)).toContain("mild");
+  changedMounted.unmount(changedMounted.instance);
+  changedMounted.target.remove();
+  changedChannel.destroy();
+});
+
+async function assertBatchAckKeepsTypedQuoteAndNote(withBatch: boolean): Promise<void> {
+  const item: ItemV2 = {
+    item_id: withBatch ? "ack-keep-batch" : "ack-keep-local",
+    inputs_sha256: "d".repeat(64),
+    ruling: {
+      kind: "ack",
+      actions: ["ack", "dismiss"],
+      batch_kind: "ack",
+      needs_quote: true,
+      note: "optional",
+    },
+    data: {
+      item: { title: "Ack keep", text: "Ack keep" },
+      agent: { triage_meta: { batch_kind: "ack", workflow_status: "open" } },
+    },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["answer"] },
+      { id: "answer", component: "Choices" },
+    ],
+  };
+  const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = withBatch ? inner : channelWithoutBatch(inner);
+  if (!withBatch) expect(channel.submitBatch).toBeUndefined();
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  const quote = mounted.target.querySelector("input.wb-input") as HTMLInputElement | null;
+  expect(quote).not.toBeNull();
+  if (quote) typeField(quote, "typed quote", mounted.flushSync);
+  const note = cardNoteField(mounted.target);
+  expect(note).not.toBeNull();
+  if (note) typeField(note, "typed card note", mounted.flushSync);
+  checkboxFor(mounted.target, item.item_id)?.click();
+  mounted.flushSync();
+  clickButton(mounted.target, "Acknowledge selected");
+  await waitFor(() => channel.snapshot?.answers[item.item_id]?.answer !== undefined);
+  mounted.flushSync();
+  expect((mounted.target.querySelector("input.wb-input") as HTMLInputElement | null)?.value).toBe("typed quote");
+  expect(cardNoteField(mounted.target)?.value).toBe("typed card note");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  inner.destroy();
+}
+
+test("batch ack keeps a typed card quote and note, with and without submitBatch", async () => {
+  await assertBatchAckKeepsTypedQuoteAndNote(true);
+  await assertBatchAckKeepsTypedQuoteAndNote(false);
+});
+
+function relayedConflictItem(
+  itemId: string,
+  opts: { note?: "none" | "optional" | "required"; rulingId?: string } = {},
+): ItemV2 {
+  const rulingId = opts.rulingId ?? `r-${itemId}`;
+  return {
+    item_id: itemId,
+    inputs_sha256: "e".repeat(64),
+    ruling: {
+      kind: "conflict",
+      tags: ["claim_scope"],
+      severities: ["clear", "mild"],
+      ...(opts.note !== undefined ? { note: opts.note } : {}),
+      candidates: [{ ruling_id: rulingId, verdicts: { claim_scope: "clear" } }],
+    },
+    data: {
+      item: { title: itemId, text: itemId },
+      agent: {
+        triage_meta: {
+          batch_kind: "promote_relayed",
+          workflow_status: "relayed",
+          relayed_candidates: [{ ruling_id: rulingId, verdicts: { claim_scope: "clear" } }],
+        },
+      },
+    },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["sides"] },
+      { id: "sides", component: "ConflictSides" },
+    ],
+  };
+}
+
+test("bulk promote keeps a typed card note", async () => {
+  const item = relayedConflictItem("rel-keep", { note: "optional", rulingId: "r-rel-keep" });
+  const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  const note = cardNoteField(mounted.target);
+  expect(note).not.toBeNull();
+  if (note) typeField(note, "typed bulk note", mounted.flushSync);
+  checkboxFor(mounted.target, "rel-keep")?.click();
+  mounted.flushSync();
+  clickButton(mounted.target, "Promote relayed");
+  await waitFor(() => channel.snapshot?.answers["rel-keep"]?.answer !== undefined);
+  mounted.flushSync();
+  expect(cardNoteField(mounted.target)?.value).toBe("typed bulk note");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("an open ack item with batch kind promote_relayed can be selected and acknowledged", async () => {
+  const item: ItemV2 = {
+    item_id: "ack-open-relay",
+    inputs_sha256: "d".repeat(64),
+    ruling: { kind: "ack", actions: ["ack", "dismiss"], batch_kind: "promote_relayed" },
+    data: {
+      item: { title: "Ack open relay", text: "Ack open relay" },
+      agent: { triage_meta: { batch_kind: "promote_relayed", workflow_status: "open" } },
+    },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["answer"] },
+      { id: "answer", component: "Choices" },
+    ],
+  };
+  const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  const box = checkboxFor(mounted.target, "ack-open-relay");
+  expect(box).not.toBeNull();
+  box?.click();
+  mounted.flushSync();
+  expect(mounted.target.textContent).toContain("Acknowledge selected");
+  clickButton(mounted.target, "Acknowledge selected");
+  await waitFor(() => channel.snapshot?.answers["ack-open-relay"]?.answer !== undefined);
+  expect(channel.snapshot?.answers["ack-open-relay"]?.answer).toEqual({ action: "ack", note: null });
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("a conflict card with a required note cannot be selected for bulk promote", async () => {
+  const item = relayedConflictItem("rel-note", { note: "required", rulingId: "r-rel-note" });
+  const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  expect(checkboxFor(mounted.target, "rel-note") === null).toBe(true);
+  expect(mounted.target.textContent).not.toContain("Promote relayed");
+  expect(channel.snapshot?.answers["rel-note"]?.answer).toBeUndefined();
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("a blocked tags Save focuses its own note", async () => {
+  const first: ItemV2 = {
+    ...tagsItem("tags-focus-a"),
+    ruling: { kind: "tags", tags: ["claim_scope"], severities: ["clear", "mild"], note: "required" },
+    data: { item: { title: "tags-focus-a", body: "tags-focus-a" }, agent: {} },
+  };
+  const second: ItemV2 = {
+    ...tagsItem("tags-focus-b"),
+    ruling: { kind: "tags", tags: ["claim_scope"], severities: ["clear", "mild"], note: "required" },
+    data: { item: { title: "tags-focus-b", body: "tags-focus-b" }, agent: {} },
+  };
+  const packet = v2Packet([first, second], { views: [{ id: "list", type: "list" }], default_view: "list" });
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", { packet });
+  await settle();
+  const cardB = cardRoot(mounted.target, "tags-focus-b");
+  expect(cardB).not.toBeNull();
+  const selectB = cardB?.querySelector("button.rl-card-btn") as HTMLButtonElement | null;
+  selectB?.click();
+  mounted.flushSync();
+  const openB = cardRoot(mounted.target, "tags-focus-b");
+  const mildB = [...(openB?.querySelectorAll("button") ?? [])].find(
+    (entry) => (entry.textContent ?? "").trim() === "mild",
+  );
+  mildB?.click();
+  mounted.flushSync();
+  const saveB = [...(openB?.querySelectorAll("button") ?? [])].find(
+    (entry) => (entry.textContent ?? "").trim() === "Save",
+  );
+  saveB?.click();
+  await settle();
+  mounted.flushSync();
+  const noteB = cardNoteField(openB ?? mounted.target);
+  const cardA = cardRoot(mounted.target, "tags-focus-a");
+  const noteA = cardNoteField(cardA ?? mounted.target);
+  expect(noteB).not.toBeNull();
+  expect(document.activeElement === noteB).toBe(true);
+  expect(document.activeElement === noteA).toBe(false);
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+});
+
 test("RulingShell boots from onMount and routes every packet through loadPacket", async () => {
   const source = readFileSync(join(import.meta.dir, "../src/ruling/components/RulingShell.svelte"), "utf8");
   expect(source).toContain("onMount");

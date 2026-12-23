@@ -253,3 +253,36 @@ def test_optional_none_fields_are_omitted() -> None:
     assert "read_only" not in preview()
     assert "swipe" not in binary("yes", "no")
     assert "labels" not in classify(["x"])
+    assert "candidates" not in conflict()
+    assert "note_required_for" not in ack(["a"])
+    assert "note_required_for" not in approve()
+    assert "note_required_for" not in choice(["keep"])
+    assert "note_required_for" not in binary("yes", "no")
+    assert "note_required_for" not in classify(["x"])
+
+
+def test_helpers_emit_candidates_and_note_required_for() -> None:
+    built = conflict(
+        tags=["claim_scope"],
+        severities=["clear", "mild"],
+        candidates=[{"ruling_id": "r-prior", "verdicts": {"claim_scope": "clear"}}],
+    )
+    assert built["candidates"] == [{"ruling_id": "r-prior", "verdicts": {"claim_scope": "clear"}}]
+    assert ack(["ack", "reject"], note_required_for=["reject"])["note_required_for"] == ["reject"]
+    assert approve(["approve", "dismiss"], note_required_for=["dismiss"])["note_required_for"] == [
+        "dismiss"
+    ]
+    assert choice(["keep", "revise"], note_required_for=["revise"])["note_required_for"] == ["revise"]
+    assert binary("yes", "no", note_required_for=["no"])["note_required_for"] == ["no"]
+    assert classify(["x"], note_required_for=["x"])["note_required_for"] == ["x"]
+
+
+def test_new_helper_fixtures_validate() -> None:
+    for name in (
+        "conflict-candidates",
+        "ack-note-required-for",
+        "approve-note-required-for",
+        "choice-note-required-for",
+    ):
+        loaded = json.loads((FIXTURE_DIR / f"{name}.json").read_text(encoding="utf-8"))
+        assert validate(loaded["packet"]) == [], name
