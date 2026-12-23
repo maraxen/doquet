@@ -120,6 +120,7 @@
               <div
                 class="v2-board-card"
                 class:v2-board-card-current={currentId === item.item_id}
+                data-note-scope={surface.noteScope}
                 onclick={() => (selectedId = item.item_id)}
               >
                 <A2uiCard {surface} {actionsLocked} />

@@ -121,18 +121,11 @@
         "needs_quote": { "type": "boolean" },
         "flow_lock": { "type": "boolean" },
         "require_note": { "type": "boolean" },
-        "candidates": {
+        "note_required_for": {
           "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["figure_id"],
-            "properties": {
-              "figure_id": { "type": "string" },
-              "path": { "type": "string" },
-              "title": { "type": "string" }
-            }
-          }
+          "items": { "type": "string" }
         },
+        "candidates": { "type": "array" },
         "allow_dismiss": { "type": "boolean" },
         "command": { "type": "string" }
       },
@@ -144,6 +137,49 @@
         {
           "if": { "properties": { "kind": { "const": "tags" } }, "required": ["kind"] },
           "then": { "required": ["tags", "severities"] }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "approve" } }, "required": ["kind"] },
+          "then": {
+            "properties": {
+              "candidates": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["figure_id"],
+                  "properties": {
+                    "figure_id": { "type": "string" },
+                    "path": { "type": "string" },
+                    "title": { "type": "string" }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "conflict" } }, "required": ["kind"] },
+          "then": {
+            "properties": {
+              "candidates": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["ruling_id", "verdicts"],
+                  "properties": {
+                    "ruling_id": { "type": "string", "minLength": 1 },
+                    "verdicts": {
+                      "type": "object",
+                      "additionalProperties": { "type": "string" }
+                    },
+                    "rewrite": { "type": ["string", "null"] },
+                    "owner_rewrite": { "type": ["string", "null"] },
+                    "made_at": { "type": "string" }
+                  }
+                }
+              }
+            }
+          }
         }
       ]
     },

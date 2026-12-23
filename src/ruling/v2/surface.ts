@@ -13,6 +13,8 @@ export type SurfaceAction = {
 
 export type ItemSurface = {
   surfaceId: string;
+  /** Unique DOM token that is not the item id, so blind pages can keep ids out of attributes. */
+  noteScope: string;
   model: DataModel;
   components: ReadonlyMap<string, A2uiComponent>;
   readonly ruling: RulingSpecV2;
@@ -20,6 +22,8 @@ export type ItemSurface = {
   setRuling(state: RulingState): void;
   dispatch(componentId: string, action: unknown): void;
 };
+
+let nextNoteScope = 0;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -71,8 +75,10 @@ export function createItemSurface(
   for (const component of item.card) {
     components.set(component.id, component);
   }
+  nextNoteScope += 1;
   return {
     surfaceId: item.item_id,
+    noteScope: `ns${nextNoteScope}`,
     model,
     components,
     ruling: item.ruling,

@@ -82,12 +82,22 @@ export function rulingStateFromEntry(entry: SavedAnswerEntry): RulingState {
     };
   }
   const note = typeof entry.answer?.note === "string" ? entry.answer.note : undefined;
+  const promoted =
+    typeof entry.answer?.promoted_from_ruling_id === "string" ? entry.answer.promoted_from_ruling_id : undefined;
   return {
     status: "ruled",
     value: chosenValue(entry) ?? rulingValueOf(entry.answer),
     ...(note !== undefined ? { note } : {}),
     ...(typeof entry.ruled_at === "string" ? { ruled_at: entry.ruled_at } : {}),
+    ...(promoted !== undefined && promoted !== "" ? { promoted_from_ruling_id: promoted } : {}),
   };
+}
+
+export function promotedFromAnswer(answer: unknown): string | undefined {
+  if (!isRecord(answer)) return undefined;
+  return typeof answer.promoted_from_ruling_id === "string" && answer.promoted_from_ruling_id !== ""
+    ? answer.promoted_from_ruling_id
+    : undefined;
 }
 
 /**

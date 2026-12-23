@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { noteRequirementOf } from "../answer";
+  import { NOTE_REQUIRED_MESSAGE, noteBlocksDispatch } from "../answer";
   import A2uiCard from "../components/A2uiCard.svelte";
   import type { ItemSurface } from "../surface";
   import type { ItemV2, RulingState } from "../types";
@@ -36,7 +36,6 @@
     return null;
   });
   const surface = $derived(current ? surfaces.get(current.item_id) : undefined);
-  const noteReq = $derived(current ? noteRequirementOf(current.ruling) : "none");
 
   let pointerStartX = $state<number | null>(null);
   let cardEl = $state<HTMLElement | null>(null);
@@ -50,7 +49,7 @@
 
   function focusNoteField(): void {
     const focus = (): void => {
-      const field = cardEl?.querySelector("textarea");
+      const field = cardEl?.querySelector("textarea[data-note-field]");
       if (field instanceof HTMLTextAreaElement) field.focus();
     };
     focus();
@@ -61,10 +60,12 @@
     if (actionsLocked) return;
     if (!current) return;
     const note = draftNote();
-    if (noteReq === "required" && note === undefined) {
+    if (noteBlocksDispatch(current.ruling, surface?.draft.note ?? "", value)) {
+      if (surface) surface.draft.noteError = NOTE_REQUIRED_MESSAGE;
       focusNoteField();
       return;
     }
+    if (surface) surface.draft.noteError = "";
     onRule(current.item_id, { value, note });
   }
 
@@ -179,6 +180,7 @@
     <div
       class="v2-stack-card"
       data-stack-card
+      data-note-scope={surface.noteScope}
       bind:this={cardEl}
       onpointerdown={onPointerDown}
       onpointerup={onPointerUp}

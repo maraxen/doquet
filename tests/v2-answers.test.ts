@@ -1034,3 +1034,236 @@ test("answerRewrite matches v1 when allow_rewrite is false with a default_rewrit
   ).toBe("abc");
 });
 
+test("noteBlocksDispatch takes the chosen value and blocks only listed actions", async () => {
+  const { noteBlocksDispatch } = await loadAnswerApi();
+  const spec = {
+    kind: "choice" as const,
+    choices: [
+      { value: "keep", label: "Keep" },
+      { value: "revise", label: "Revise" },
+    ],
+    note_required_for: ["revise"],
+  };
+  expect(noteBlocksDispatch(spec, "", "revise")).toBe(true);
+  expect(noteBlocksDispatch(spec, "because", "revise")).toBe(false);
+  expect(noteBlocksDispatch(spec, "", "keep")).toBe(false);
+});
+
+test("conflict card lists candidates and Promote candidate saves tags plus promoted_from_ruling_id", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const spec: ConflictRulingSpec = {
+    kind: "conflict",
+    tags: ["hype", "jargon"],
+    severities: ["clear", "mild"],
+    candidates: [
+      {
+        ruling_id: "r-prior",
+        verdicts: { hype: "mild", jargon: "clear" },
+        rewrite: "Candidate rewrite.",
+        owner_rewrite: "Owner rewrite.",
+      },
+      {
+        ruling_id: "r-empty",
+        verdicts: {},
+      },
+    ],
+  };
+  const item = v2Item(spec, [
+    { id: "root", component: "Card", children: ["conflict", "rewrite"] },
+    { id: "conflict", component: "ConflictSides" },
+    { id: "rewrite", component: "ProseRewrite" },
+  ]);
+  const actions: Array<{ name: string; context: Record<string, unknown> }> = [];
+  const surface = createItemSurface(item, {
+    mode: "triage",
+    onAction: (action) => {
+      actions.push(action);
+    },
+  });
+  surface.draft.tags = { hype: "clear" };
+  surface.draft.rewrite = "Unsaved draft rewrite";
+  const { target, instance, unmount, flushSync } = await mountCard(surface);
+  expect(target.textContent).toContain("r-prior");
+  expect(target.textContent).toMatch(/hype:\s*mild/);
+  expect(target.textContent).toMatch(/jargon:\s*clear/);
+  expect(target.textContent).toContain("Candidate rewrite.");
+  expect(target.textContent).toMatch(/no defects/i);
+  const promote = [...target.querySelectorAll("button")].find((entry) =>
+    (entry.getAttribute("aria-label") ?? entry.textContent ?? "").includes("r-prior"),
+  );
+  expect(promote).toBeDefined();
+  expect((promote?.getAttribute("aria-label") ?? promote?.textContent ?? "")).toMatch(/Promote candidate/i);
+  promote?.click();
+  await settle();
+  flushSync();
+  const rules = actions.filter((action) => action.name === "rule");
+  expect(rules).toHaveLength(1);
+  expect(rules[0]?.context.value).toEqual({
+    tags: { hype: "mild", jargon: "clear" },
+    promoted_from_ruling_id: "r-prior",
+  });
+  expect(rules[0]?.context.rewrite).toBe("Candidate rewrite.");
+  unmount(instance);
+  target.remove();
+});
+
+test("Promote candidate saves the candidate rewrite unchanged", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const spec: ConflictRulingSpec = {
+    kind: "conflict",
+    tags: ["hype"],
+    severities: ["clear", "mild"],
+    candidates: [
+      {
+        ruling_id: "r-prior",
+        verdicts: { hype: "mild" },
+        rewrite: "  keep spaces  ",
+      },
+    ],
+  };
+  const item = v2Item(spec, [
+    { id: "root", component: "Card", children: ["conflict"] },
+    { id: "conflict", component: "ConflictSides" },
+  ]);
+  const actions: Array<{ name: string; context: Record<string, unknown> }> = [];
+  const surface = createItemSurface(item, {
+    mode: "triage",
+    onAction: (action) => {
+      actions.push(action);
+    },
+  });
+  const { target, instance, unmount, flushSync } = await mountCard(surface);
+  const promote = [...target.querySelectorAll("button")].find((entry) =>
+    (entry.getAttribute("aria-label") ?? "").includes("r-prior"),
+  );
+  promote?.click();
+  await settle();
+  flushSync();
+  const rules = actions.filter((action) => action.name === "rule");
+  expect(rules).toHaveLength(1);
+  expect(rules[0]?.context.rewrite).toBe("  keep spaces  ");
+  unmount(instance);
+  target.remove();
+});
+
+test("note placeholder does not say Optional when some actions need a note", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const spec = {
+    kind: "choice" as const,
+    choices: [
+      { value: "accept", label: "Accept" },
+      { value: "reject", label: "Reject" },
+    ],
+    note_required_for: ["reject"],
+  };
+  const item = v2Item(spec, [
+    { id: "root", component: "Card", children: ["choices"] },
+    { id: "choices", component: "Choices" },
+  ]);
+  const surface = createItemSurface(item, { mode: "triage", onAction: () => {} });
+  const { target, instance, unmount } = await mountCard(surface);
+  expect(target.textContent).toContain("Note (required for Reject)");
+  const note = target.querySelector("textarea") as HTMLTextAreaElement | null;
+  expect(note).not.toBeNull();
+  expect(note?.placeholder ?? "").not.toMatch(/optional/i);
+  unmount(instance);
+  target.remove();
+});
+
+test("conflict card with no candidates is unchanged", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const spec: ConflictRulingSpec = {
+    kind: "conflict",
+    tags: ["tone"],
+    severities: ["clear", "mild"],
+  };
+  const item = v2Item(spec, [
+    { id: "root", component: "Card", children: ["conflict"] },
+    { id: "conflict", component: "ConflictSides" },
+  ]);
+  const surface = createItemSurface(item, { mode: "triage", onAction: () => {} });
+  const { target, instance, unmount } = await mountCard(surface);
+  expect(target.textContent).not.toMatch(/Promote candidate/i);
+  unmount(instance);
+  target.remove();
+});
+
+test("note_required_for shows the note field and blocks a listed action with a blank note", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const spec = {
+    kind: "choice" as const,
+    choices: [
+      { value: "accept", label: "Accept" },
+      { value: "reject", label: "Reject" },
+      { value: "revise", label: "Revise" },
+    ],
+    note_required_for: ["reject", "revise"],
+  };
+  const item = v2Item(spec, [
+    { id: "root", component: "Card", children: ["choices"] },
+    { id: "choices", component: "Choices" },
+  ]);
+  const actions: Array<{ name: string; context: Record<string, unknown> }> = [];
+  const surface = createItemSurface(item, {
+    mode: "triage",
+    onAction: (action) => {
+      actions.push(action);
+    },
+  });
+  const { target, instance, unmount, flushSync } = await mountCard(surface);
+  const note = target.querySelector("textarea") as HTMLTextAreaElement | null;
+  expect(note).not.toBeNull();
+  expect(target.textContent).toContain("Note (required for Reject, Revise)");
+  const reject = [...target.querySelectorAll("button")].find((entry) =>
+    (entry.textContent ?? "").includes("Reject"),
+  );
+  reject?.click();
+  await settle();
+  flushSync();
+  expect(actions.filter((action) => action.name === "rule")).toHaveLength(0);
+  expect(target.textContent).toContain("A note is required.");
+  expect(document.activeElement === note).toBe(true);
+  const accept = [...target.querySelectorAll("button")].find((entry) =>
+    (entry.textContent ?? "").includes("Accept"),
+  );
+  accept?.click();
+  await settle();
+  flushSync();
+  expect(actions.filter((action) => action.name === "rule")).toHaveLength(1);
+  unmount(instance);
+  target.remove();
+});
+
+test("editing the note or choosing another action clears the note-required message", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const spec = {
+    kind: "ack" as const,
+    actions: ["ack", "reject"],
+    labels: { ack: "Accept", reject: "Reject" },
+    note_required_for: ["reject"],
+  };
+  const item = v2Item(spec, [
+    { id: "root", component: "Card", children: ["choices"] },
+    { id: "choices", component: "Choices" },
+  ]);
+  const surface = createItemSurface(item, { mode: "triage", onAction: () => {} });
+  const { target, instance, unmount, flushSync } = await mountCard(surface);
+  const reject = [...target.querySelectorAll("button")].find((entry) =>
+    (entry.textContent ?? "").includes("Reject"),
+  );
+  reject?.click();
+  await settle();
+  flushSync();
+  expect(target.textContent).toContain("A note is required.");
+  const note = target.querySelector("textarea") as HTMLTextAreaElement | null;
+  expect(note).not.toBeNull();
+  if (note) {
+    note.value = "because";
+    note.dispatchEvent(new window.Event("input", { bubbles: true }));
+    flushSync();
+  }
+  expect(target.textContent).not.toContain("A note is required.");
+  unmount(instance);
+  target.remove();
+});
+

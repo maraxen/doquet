@@ -5,7 +5,8 @@
     answerValue,
     dispatchNote,
     noteBlocksDispatch,
-    noteRequirementOf,
+    noteFieldLabel,
+    noteFieldVisible,
   } from "../answer";
   import type { ItemSurface } from "../surface";
 
@@ -19,7 +20,8 @@
 
   const spec = $derived(surface.ruling);
   const draft = $derived(surface.draft);
-  const noteReq = $derived(noteRequirementOf(spec));
+  const showNote = $derived(noteFieldVisible(spec));
+  const noteId = $derived(`${surface.noteScope}-${id}-note`);
   const tags = $derived(spec.kind === "tags" ? spec.tags : []);
   const severities = $derived(
     spec.kind === "tags" ? spec.severities : ["clear", "mild"],
@@ -42,12 +44,18 @@
     }
   }
 
+  function focusNote(): void {
+    const field = document.getElementById(noteId);
+    if (field instanceof HTMLTextAreaElement) field.focus();
+  }
+
   function save(): void {
     if (actionsLocked) return;
     if (spec.kind !== "tags") return;
     if (!canSave) return;
     if (noteBlocksDispatch(spec, draft.note)) {
       draft.noteError = NOTE_REQUIRED_MESSAGE;
+      focusNote();
       return;
     }
     draft.noteError = "";
@@ -101,13 +109,14 @@
         </div>
       {/each}
     </div>
-    {#if noteReq !== "none"}
-      <label class="wb-pane-label" for={`${id}-note`}>
-        {noteReq === "required" ? "Note (required)" : "Note (optional)"}
+    {#if showNote}
+      <label class="wb-pane-label" for={noteId}>
+        {noteFieldLabel(spec)}
       </label>
       <textarea
-        id={`${id}-note`}
+        id={noteId}
         class="wb-textarea"
+        data-note-field=""
         rows="2"
         bind:value={draft.note}
       ></textarea>

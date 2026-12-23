@@ -1,0 +1,56 @@
+{
+  "name": "approve ruling with note_required_for",
+  "expect": "accept",
+  "packet": {
+    "schema": "doquet/2",
+    "epistemic_mode": "triage",
+    "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+    "a2ui_version": "1.0",
+    "packet_id": "pkt-parity",
+    "items": [
+      {
+        "item_id": "item-1",
+        "inputs_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "facets": {
+          "deck": "review",
+          "surface": "card"
+        },
+        "ruling": {
+          "kind": "approve",
+          "actions": [
+            "approve",
+            "dismiss"
+          ],
+          "note_required_for": [
+            "dismiss"
+          ]
+        },
+        "data": {
+          "item": {
+            "source_file": "src/example.ts",
+            "finding_id": "find-001",
+            "suggested_fix": "Rename the helper.",
+            "node_id": "node-12",
+            "gate": "lint",
+            "title": "A synthetic finding",
+            "body": "The helper name is unclear.",
+            "url": "https://example.com/docs"
+          }
+        },
+        "card": [
+          {
+            "id": "root",
+            "component": "Card",
+            "children": [
+              "choices"
+            ]
+          },
+          {
+            "id": "choices",
+            "component": "Choices"
+          }
+        ]
+      }
+    ]
+  }
+}
