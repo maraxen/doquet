@@ -14,7 +14,9 @@ import {
 } from "../src/ruling/blind-filter";
 import { severityForKey } from "../src/ruling/severity-keys";
 import type { BlindRulingItem } from "../src/ruling/types";
+import { findBlindLeaks } from "../src/ruling/v2/blind";
 import { CATALOG_ID } from "../src/ruling/v2/catalog";
+import { loadPacket } from "../src/ruling/v2/load";
 import type { ItemV2, PacketV2, RulingSpecV2 } from "../src/ruling/v2/types";
 
 plugin({
@@ -447,9 +449,12 @@ test("H1: blind answers entries allow only the saved-answer keys", () => {
 
 test("H1: clean blind fixture passes", () => {
   const fixture = JSON.parse(
-    readFileSync(join(root, "fixtures/ruling/blind-prose.json"), "utf8"),
+    readFileSync(join(root, "fixtures/ruling/producers-v2/blind-prose.json"), "utf8"),
   );
-  expect(() => assertBlindSafePacket(fixture)).not.toThrow();
+  const loaded = loadPacket(fixture);
+  expect(loaded.ok).toBe(true);
+  if (!loaded.ok) return;
+  expect(findBlindLeaks(loaded.packet)).toEqual([]);
 });
 
 test("H1: shell shows banner on bad blind item", async () => {
@@ -662,96 +667,100 @@ test("A4: the v2 blind shell takes nothing triage-side", () => {
   expect(src).not.toContain("Open in Editor");
 });
 
-test("M2: v1 blind gate refuses a fullwidth forbidden show key", () => {
-  expect(() =>
-    assertBlindSafePacket(
-      blindPacket({
-        items: [
-          {
-            ...makeBlindItem(),
-            show: { text: "hello", "ｖｅｒｄｉｃｔ": "LEAKED" },
-          },
-        ],
-      }),
-    ),
-  ).toThrow(BlindIsolationError);
+test("M2: v2 blind gate refuses a fullwidth forbidden key", () => {
+  const packet = v2BlindPacket({
+    items: [
+      {
+        ...v2BlindItem(),
+        data: { item: { text: "hello", "ｖｅｒｄｉｃｔ": "LEAKED" } },
+      },
+    ],
+  });
+  expect(findBlindLeaks(packet).length).toBeGreaterThan(0);
+  expect(loadPacket(packet).ok).toBe(false);
 });
 
-test("L1: v1 blind gate refuses a zero-width forbidden show key", () => {
-  expect(() =>
-    assertBlindSafePacket(
-      blindPacket({
-        items: [
-          {
-            ...makeBlindItem(),
-            show: { text: "hello", "verdict\u200b": "LEAKED" },
-          },
-        ],
-      }),
-    ),
-  ).toThrow(BlindIsolationError);
+test("L1: v2 blind gate refuses a zero-width forbidden key", () => {
+  const packet = v2BlindPacket({
+    items: [
+      {
+        ...v2BlindItem(),
+        data: { item: { text: "hello", "verdict\u200b": "LEAKED" } },
+      },
+    ],
+  });
+  expect(findBlindLeaks(packet).length).toBeGreaterThan(0);
+  expect(loadPacket(packet).ok).toBe(false);
 });
 
-test("H2: v1 blind gate allows a reviewer's quote inside a saved answer", () => {
-  expect(() =>
-    assertBlindSafePacket(
-      blindPacket({
-        answers: { c1: { answer: { action: "ack", quote: "verbatim", note: "ok" }, rev: 1 } },
-      }),
-    ),
-  ).not.toThrow();
-  expect(() =>
-    assertBlindSafePacket(
-      blindPacket({
-        items: [{ ...makeBlindItem(), show: { text: "hello", quote: "judge quote" } }],
-      }),
-    ),
-  ).toThrow(BlindIsolationError);
+test("H2: v2 blind gate allows a reviewer's quote inside a saved answer", () => {
+  const allowed = v2BlindPacket({
+    answers: { "blind_0123456789abcdef": { answer: { value: "keep", quote: "verbatim", note: "ok" }, rev: 1 } },
+  });
+  expect(findBlindLeaks(allowed)).toEqual([]);
+  expect(loadPacket(allowed).ok).toBe(true);
+  const leaked = v2BlindPacket({
+    items: [
+      {
+        ...v2BlindItem(),
+        data: { item: { text: "hello", quote: "judge quote" } },
+      },
+    ],
+  });
+  expect(findBlindLeaks(leaked).length).toBeGreaterThan(0);
+  expect(loadPacket(leaked).ok).toBe(false);
 });
 
-test("M3: v1 blind gate refuses show.suggested", () => {
-  expect(() =>
-    assertBlindSafePacket(
-      blindPacket({
-        items: [{ ...makeBlindItem(), show: { text: "hello", suggested: "promote" } }],
-      }),
-    ),
-  ).toThrow(BlindIsolationError);
+test("M3: v2 blind gate refuses data.item.suggested", () => {
+  const packet = v2BlindPacket({
+    items: [
+      {
+        ...v2BlindItem(),
+        data: { item: { text: "hello", suggested: "promote" } },
+      },
+    ],
+  });
+  expect(findBlindLeaks(packet).length).toBeGreaterThan(0);
+  expect(loadPacket(packet).ok).toBe(false);
 });
 
-test("A2-1: v1 blind gate refuses a non-text quote or note inside a saved answer", () => {
-  expect(() =>
-    assertBlindSafePacket(
-      blindPacket({
-        answers: { c1: { answer: { action: "ack", quote: { judge_quote: "LEAK" } }, rev: 1 } },
-      }),
-    ),
-  ).toThrow(BlindIsolationError);
-  expect(() =>
-    assertBlindSafePacket(
-      blindPacket({
-        answers: { c1: { answer: { action: "ack", note: { verdict: "LEAK" } }, rev: 1 } },
-      }),
-    ),
-  ).toThrow(BlindIsolationError);
-  expect(() =>
-    assertBlindSafePacket(
-      blindPacket({
-        saved_answers: [{ item_id: "c1", answer: { action: "ack", quote: { suggested: "x" } }, rev: 1 }],
-      }),
-    ),
-  ).toThrow(BlindIsolationError);
-  expect(() =>
-    assertBlindSafePacket(
-      blindPacket({
-        answers: { c1: { answer: { action: "ack", quote: "verbatim", note: "ok" }, rev: 1 } },
-      }),
-    ),
-  ).not.toThrow();
+test("A2-1: v2 blind gate refuses a non-text quote or note inside a saved answer", () => {
+  const quoteObject = v2BlindPacket({
+    answers: {
+      "blind_0123456789abcdef": { answer: { value: "keep", quote: { judge_quote: "LEAK" } }, rev: 1 },
+    },
+  });
+  expect(findBlindLeaks(quoteObject).length).toBeGreaterThan(0);
+  expect(loadPacket(quoteObject).ok).toBe(false);
+  const noteObject = v2BlindPacket({
+    answers: {
+      "blind_0123456789abcdef": { answer: { value: "keep", note: { verdict: "LEAK" } }, rev: 1 },
+    },
+  });
+  expect(findBlindLeaks(noteObject).length).toBeGreaterThan(0);
+  expect(loadPacket(noteObject).ok).toBe(false);
+  const savedQuoteObject = v2BlindPacket({
+    saved_answers: [
+      {
+        item_id: "blind_0123456789abcdef",
+        answer: { value: "keep", quote: { suggested: "x" } },
+        rev: 1,
+      },
+    ],
+  });
+  expect(findBlindLeaks(savedQuoteObject).length).toBeGreaterThan(0);
+  expect(loadPacket(savedQuoteObject).ok).toBe(false);
+  const textOk = v2BlindPacket({
+    answers: {
+      "blind_0123456789abcdef": { answer: { value: "keep", quote: "verbatim", note: "ok" }, rev: 1 },
+    },
+  });
+  expect(findBlindLeaks(textOk)).toEqual([]);
+  expect(loadPacket(textOk).ok).toBe(true);
 });
 
-test("A2-4: v1 blind gate refuses identity keys at any depth of every top-level key except items", () => {
-  expect(() =>
-    assertBlindSafePacket(blindPacket({ meta: { subject_key: "SECRET-SUBJECT" } })),
-  ).toThrow(BlindIsolationError);
+test("A2-4: v2 blind gate refuses identity keys at any depth of every top-level key except items", () => {
+  const packet = v2BlindPacket({ meta: { subject_key: "SECRET-SUBJECT" } });
+  expect(findBlindLeaks(packet).length).toBeGreaterThan(0);
+  expect(loadPacket(packet).ok).toBe(false);
 });

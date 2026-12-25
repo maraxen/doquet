@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { isSafeUrl, loadPacket } from "../src/ruling/v2/load";
+import { isSafeUrl, loadPacket, packetFromReply } from "../src/ruling/v2/load";
 import type { PacketV2 } from "../src/ruling/v2/types";
 
 const CATALOG = "https://github.com/maraxen/doquet/catalogs/ruling/v1";
@@ -108,12 +108,11 @@ function expectLoadError(
   expect(match?.message).toContain(offender);
 }
 
-test("a valid choice packet loads with translated === false", () => {
+test("a valid choice packet loads", () => {
   const packet = validChoicePacket();
   const result = loadPacket(packet);
   expect(result.ok).toBe(true);
   if (!result.ok) return;
-  expect(result.translated).toBe(false);
   expect(result.packet.schema).toBe("doquet/2");
   expect(result.packet.items[0]?.ruling.kind).toBe("choice");
 });
@@ -941,50 +940,46 @@ test("a native v2 packet may carry sheet_items", () => {
   ]);
 });
 
-test("M1: loadPacket refuses a leaky v1 blind packet", () => {
-  const v1 = {
-    packet_id: "pkt-v1-leaky",
-    created_at: "2026-01-01T00:00:00Z",
-    epistemic_mode: "blind",
-    origin: { host: "h", store_kind: "s", store_path: "p", session_id: "sid", task_id: "t" },
+test("M1: loadPacket refuses a leaky v2 blind packet", () => {
+  const packet = validChoicePacket();
+  const raw = {
+    ...packet,
+    epistemic_mode: "blind" as const,
     items: [
       {
-        client_id: "c1",
-        item_id: "c1",
-        feature: "f",
-        adapter: "a",
-        inputs_sha256: "abc",
-        answer: { kind: "binary", positive: "present", negative: "absent" },
-        show: { text: "hello", verdict: "LEAKED-VERDICT", prediction: "present" },
-        subject_key: "SECRET-SUBJECT",
+        ...packet.items[0]!,
+        facets: { deck: "review", surface: "card" },
+        data: {
+          item: {
+            title: "hello",
+            verdict: "LEAKED-VERDICT",
+            prediction: "present",
+            subject_key: "SECRET-SUBJECT",
+          },
+        },
       },
     ],
   };
-  const result = loadPacket(v1);
+  const result = loadPacket(raw);
   expect(result.ok).toBe(false);
   if (result.ok) return;
   expect(result.errors.some((error) => error.code === "blind_leak")).toBe(true);
 });
 
-test("M2: loadPacket refuses a v1 blind packet with a fullwidth forbidden key", () => {
-  const v1 = {
-    packet_id: "pkt-v1-fullwidth",
-    created_at: "2026-01-01T00:00:00Z",
-    epistemic_mode: "blind",
-    origin: { host: "h", store_kind: "s", store_path: "p", session_id: "sid", task_id: "t" },
+test("M2: loadPacket refuses a v2 blind packet with a fullwidth forbidden key", () => {
+  const packet = validChoicePacket();
+  const raw = {
+    ...packet,
+    epistemic_mode: "blind" as const,
     items: [
       {
-        client_id: "c1",
-        item_id: "c1",
-        feature: "f",
-        adapter: "a",
-        inputs_sha256: "abc",
-        answer: { kind: "binary", positive: "present", negative: "absent" },
-        show: { text: "hello", "ｖｅｒｄｉｃｔ": "LEAKED" },
+        ...packet.items[0]!,
+        facets: { deck: "review", surface: "card" },
+        data: { item: { title: "hello", "ｖｅｒｄｉｃｔ": "LEAKED" } },
       },
     ],
   };
-  const result = loadPacket(v1);
+  const result = loadPacket(raw);
   expect(result.ok).toBe(false);
   if (result.ok) return;
   expect(result.errors.some((error) => error.code === "blind_leak")).toBe(true);
@@ -1351,4 +1346,105 @@ test("bad_ruling: note_required_for values must be the ruling's own actions", ()
     "note_required_for",
     "$.items[0].ruling.note_required_for",
   );
+});
+
+test("packetFromReply unwraps a doquet/2 packet and copies reply fields", () => {
+  const packet = validChoicePacket();
+  const reply = {
+    items: [{ item_id: "old-1", show: { text: "OLD-SHAPED-ITEM" }, answer: { kind: "binary" } }],
+    packet,
+    answers: { "item-1": { answer: { value: "promote" }, rev: 2 } },
+    revs: { "item-1": 2 },
+    packet_id: "reply-pkt",
+    epistemic_mode: "triage",
+  };
+  const out = packetFromReply(reply) as Record<string, unknown>;
+  expect(out.schema).toBe("doquet/2");
+  expect(out.packet_id).toBe("reply-pkt");
+  expect(out.epistemic_mode).toBe("triage");
+  expect(out.answers).toEqual(reply.answers);
+  expect(out.revs).toEqual(reply.revs);
+  expect(Array.isArray(out.items)).toBe(true);
+  expect((out.items as Array<{ item_id: string }>)[0]?.item_id).toBe("item-1");
+});
+
+test("packetFromReply returns the raw reply when packet is not doquet/2", () => {
+  const raw = {
+    items: [{ item_id: "old-1", show: { text: "OLD-SHAPED-ITEM" } }],
+    packet_id: "reply-pkt",
+    epistemic_mode: "blind",
+  };
+  expect(packetFromReply(raw)).toBe(raw);
+  const other = { packet: { schema: "doquet/3", items: [] }, items: [] };
+  expect(packetFromReply(other)).toBe(other);
+});
+
+const OLD_PACKET_REFUSAL =
+  "ruling.v1 packets are no longer supported; doquet 0.3.x is the last release that reads them. See https://github.com/maraxen/doquet#moving-from-rulingv1";
+
+function oldPacket(mode: "blind" | "triage", extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    schema_version: "ruling.v1",
+    packet_id: "pkt-old",
+    created_at: "2026-12-18T00:00:00Z",
+    epistemic_mode: mode,
+    origin: {
+      host: "local",
+      store_kind: "rubric_store",
+      store_path: "",
+      session_id: "s",
+      task_id: "t",
+    },
+    items: [
+      {
+        item_id: "old-item",
+        client_id: "old-item",
+        feature: "ideas",
+        adapter: "ideas.triage",
+        inputs_sha256: "a".repeat(64),
+        answer: { kind: "binary", positive: "yes", negative: "no" },
+        show: { text: "SECRET-OLD-ITEM-TEXT" },
+      },
+    ],
+    ...extra,
+  };
+}
+
+test("an old blind packet is refused with unsupported_schema and the exact text", () => {
+  const result = loadPacket(oldPacket("blind"));
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors[0]?.code).toBe("unsupported_schema");
+  expect(result.errors[0]?.path).toBe("$.schema");
+  expect(result.errors[0]?.message).toBe(OLD_PACKET_REFUSAL);
+  expect(result.errors[0]?.message).not.toContain("SECRET-OLD-ITEM-TEXT");
+});
+
+test("an old triage packet is refused with unsupported_schema and the exact text", () => {
+  const result = loadPacket(oldPacket("triage"));
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors[0]?.code).toBe("unsupported_schema");
+  expect(result.errors[0]?.path).toBe("$.schema");
+  expect(result.errors[0]?.message).toBe(OLD_PACKET_REFUSAL);
+});
+
+test("a packet with no schema and an items list is refused as old", () => {
+  const raw = oldPacket("triage");
+  delete raw.schema_version;
+  const result = loadPacket(raw);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors[0]?.code).toBe("unsupported_schema");
+  expect(result.errors[0]?.path).toBe("$.schema");
+  expect(result.errors[0]?.message).toBe(OLD_PACKET_REFUSAL);
+});
+
+test("an unknown schema that is not old keeps the existing unsupported_schema message", () => {
+  const raw = { ...validChoicePacket(), schema: "doquet/3" };
+  expectLoadError(raw, "unsupported_schema", "doquet/3", "$.schema");
+  const result = loadPacket(raw);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors[0]?.message).toBe('Unsupported schema "doquet/3"; expected "doquet/2"');
 });

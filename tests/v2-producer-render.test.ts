@@ -233,7 +233,6 @@ test("each saved v2 producer fixture loads as doquet/2 without translation", () 
     const loaded = loadPacket(readV2(name));
     expect(loaded.ok).toBe(true);
     if (!loaded.ok) continue;
-    expect(loaded.translated).toBe(false);
     expect(loaded.packet.schema).toBe("doquet/2");
   }
 });

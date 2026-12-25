@@ -13,14 +13,13 @@
     BatchSubmission,
     RuleResult,
     RulingChannel,
-    RulingPacket,
     SavedAnswerEntry,
     WorkbenchSnapshot,
   } from "../types";
   import { NOTE_REQUIRED_MESSAGE, answerValue, asChoiceList, noteBlocksDispatch } from "./answer";
   import { registerAnswerSurfaces } from "./components/answers";
   import { sheetCountOf, sheetItemsOf } from "./item-adapt";
-  import { isSafeUrl, loadPacket } from "./load";
+  import { isSafeUrl, loadPacket, packetFromReply } from "./load";
   import {
     channelPacketFromV2,
     itemById,
@@ -39,7 +38,6 @@
     packet: PacketV2;
     channelFactory?: () => RulingChannel;
     touch?: boolean;
-    translated?: boolean;
   }
 
   type SaveJob = {
@@ -61,10 +59,9 @@
     | { kind: "batch"; jobs: SaveJob[]; batch?: BatchSubmission; resolve?: (ok: boolean | string[]) => void }
     | { kind: "promote"; itemIds: string[]; resolve?: (ok: boolean) => void };
 
-  let { packet: packetProp, channelFactory, touch: touchProp, translated: translatedProp = false }: Props = $props();
+  let { packet: packetProp, channelFactory, touch: touchProp }: Props = $props();
 
   let packet = $state.raw(JSON.parse(JSON.stringify(packetProp)) as PacketV2);
-  let translated = $state(translatedProp);
 
   registerAnswerSurfaces();
 
@@ -283,32 +280,7 @@
   });
 
   function rawFromSnapshot(snap: WorkbenchSnapshot): unknown {
-    const embedded = snap.packet as (RulingPacket & { schema?: string }) | undefined;
-    if (embedded && embedded.schema === "doquet/2") {
-      return {
-        ...embedded,
-        answers: snap.answers,
-        revs: snap.revs,
-        packet_id: snap.packet_id,
-        epistemic_mode: snap.epistemic_mode,
-      };
-    }
-    return {
-      ...(embedded ?? {}),
-      packet_id: snap.packet_id,
-      created_at: embedded?.created_at ?? "",
-      epistemic_mode: snap.epistemic_mode,
-      origin: embedded?.origin ?? {
-        host: "",
-        store_kind: "",
-        store_path: "",
-        session_id: "",
-        task_id: "",
-      },
-      items: snap.items,
-      answers: snap.answers,
-      revs: snap.revs,
-    };
+    return packetFromReply(snap);
   }
 
   function applySnapshotCounts(snap: WorkbenchSnapshot | null): void {
@@ -337,7 +309,6 @@
       return;
     }
     packet = loaded.packet;
-    translated = loaded.translated;
     undoStack.length = 0;
     // abandonQueue is a guard: the queue is empty when nextPage starts.
     // If anything is queued anyway, drop save/undo entries and resolve batch/promote as false.
@@ -962,7 +933,6 @@
   {surfaces}
   {states}
   {touch}
-  {translated}
   {pageEpoch}
   actionsLocked={paging}
   {onRule}

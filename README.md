@@ -63,7 +63,7 @@ The first button reads "Seen, no action". The second reads "Promote to spec", fr
 
 ## Packet v2
 
-A doquet/2 packet names `"schema": "doquet/2"` and carries one card tree per item. Bindings use `{"@path": "..."}`. v1 packets still load through the translator; the field map is in `src/ruling/v2/TRANSLATOR_MAP.md`.
+A doquet/2 packet names `"schema": "doquet/2"` and carries one card tree per item. Bindings use `{"@path": "..."}`.
 
 A ruling may set `note` to `"none"`, `"optional"` or `"required"`. Ack, approve and choice rulings may also set `note_required_for` to the action or choice values that need a non-blank note. The page shows the note field whenever that list is non-empty, labels it with the matching button text, and refuses to save a listed action until the note is filled. `note: "required"` still means every action. `note: "none"` with a non-empty list is refused. A conflict ruling may set `candidates` to earlier rulings (`ruling_id`, `verdicts`, optional `rewrite` or `owner_rewrite`). The conflict card lists each candidate with a Promote candidate button that saves `{tags, promoted_from_ruling_id}` and the candidate rewrite. Blind packets refuse a conflict ruling that carries candidates.
 
@@ -204,7 +204,6 @@ Run each file once; do not run a whole suite at once.
     bun test tests/v2-shell.test.ts
     bun test tests/v2-views.test.ts
     bun test tests/v2-answers.test.ts
-    bun test tests/v2-translate.test.ts
     bun test tests/v2-reveal-after.test.ts
     bun test tests/v2-readme-packet.test.ts
     bun test tests/v2-size-gate.test.ts
@@ -239,7 +238,7 @@ Python:
 ### 0.2.0
 
 - Packet v2: a `doquet/2` packet carries `packet_id` and one card tree per item, built from A2UI components in the ruling catalog (`Card`, `Text`, `Reveal`, `Suggestion` and others), with values bound by `{"@path": "..."}`. See "Packet v2".
-- v1 packets still load: a translator maps them to v2 and keeps the packet-derived text the v1 page showed (`src/ruling/v2/TRANSLATOR_MAP.md`). A malformed packet reports an error instead of throwing.
+- A malformed packet reports an error instead of throwing.
 - Views: stack (one card at a time), list and board. Undo and saves apply only after the channel accepts them.
 - The triage and blind workbenches are retired. Carried over: the sheet list, batch rulings, filters and search, the editor link, the key legend, paging, and the offline `labels.json` download.
 - `inject_packet` and `standalone_page` accept v1 and v2. A blind packet that would show agent data is refused with `PacketError` before any page is built.

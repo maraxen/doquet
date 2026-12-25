@@ -154,8 +154,8 @@ def binary(
 ) -> dict[str, Any]:
     """Return a choice ruling that carries ``positive`` and ``negative``.
 
-    Keeping those two fields is what makes the page save the v1 binary payload
-    ``{value}``, matching ``translate.ts`` ``choiceRuling``.
+    Keeping those two fields is what makes the page save the binary payload
+    ``{value}``.
     """
     present_absent = positive == "present" and negative == "absent"
     choices = [

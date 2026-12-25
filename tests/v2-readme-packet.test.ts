@@ -62,8 +62,7 @@ test("B2-11: README says identity keys are refused anywhere in a blind packet", 
 test("README Packet v2 example loads with ok:true", () => {
   const markdown = readFileSync(README, "utf8");
   const section = packetV2Section(markdown);
-  expect(section).toContain("translator");
-  expect(section).toContain("src/ruling/v2/TRANSLATOR_MAP.md");
+  expect(section).toContain("doquet/2");
 
   const raw = JSON.parse(firstJsonFence(section));
   expect(raw.schema).toBe("doquet/2");

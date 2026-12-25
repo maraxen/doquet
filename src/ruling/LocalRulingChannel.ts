@@ -1,4 +1,4 @@
-import { assertBlindSafePacket, BlindIsolationError, refusalText } from "./blind-filter";
+import { assertBlindSafePacket, BlindIsolationError, BLIND_REFUSAL_TEXT, refusalText } from "./blind-filter";
 import type {
   BatchResult,
   BatchSubmission,
@@ -12,7 +12,7 @@ import type {
   SavedAnswerEntry,
   WorkbenchSnapshot,
 } from "./types";
-import { loadPacket } from "./v2/load";
+import { isChannelAdapterPacket, loadPacket } from "./v2/load";
 
 export interface LocalEventSource {
   addEventListener(type: string, listener: (ev: { data: string }) => void): void;
@@ -129,6 +129,22 @@ function sanitizeSnapshotForMode(
         packet: packet as unknown as RulingPacket,
         waivers: undefined,
       };
+    }
+    const adapterPacket = snap.packet ?? {
+      packet_id: snap.packet_id,
+      created_at: "",
+      epistemic_mode: "blind" as const,
+      origin: {
+        host: "",
+        store_kind: "",
+        store_path: "",
+        session_id: "",
+        task_id: "",
+      },
+      items: snap.items,
+    };
+    if (!isChannelAdapterPacket(snap.packet) && !isChannelAdapterPacket(adapterPacket)) {
+      throw new BlindIsolationError("blind_mode_leakage", BLIND_REFUSAL_TEXT);
     }
     const safePacket = assertBlindSafePacket({
       packet_v: snap.packet_v,

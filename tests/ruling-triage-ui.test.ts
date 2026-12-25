@@ -42,10 +42,124 @@ plugin({
 const root = import.meta.dir + "/..";
 
 function makeTriageItems(): TriageRulingItem[] {
-  const raw = JSON.parse(
-    readFileSync(root + "/fixtures/ruling/triage-mixed.json", "utf8"),
-  ) as { items: TriageRulingItem[] };
-  return raw.items;
+  return [
+    {
+      client_id: "triage_item_001",
+      item_id: "prose.rubric|run1-f1",
+      feature: "prose.rubric",
+      subject_key: "run1-f1",
+      adapter: "prose.triage",
+      inputs_sha256: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      is_probe: false,
+      answer_status: "unruled",
+      answer: {
+        kind: "conflict_choice",
+        tags: ["claim_scope", "evidence_gap"],
+        severities: ["clear", "mild"],
+        allow_rewrite: true,
+      },
+      show: {
+        text: "The benchmark proves 10x speedup on every hardware target.",
+        context: "Deck: demo-deck. Surface: slide_text.",
+      },
+      facets: {
+        deck: "demo-deck",
+        surface: "slide_text",
+        adapter: "prose.triage",
+        severity: "clear",
+        tag: "claim_scope",
+        source: "session_relayed",
+        disagreement: "conflict",
+      },
+      triage_meta: {
+        batch_kind: "promote_relayed",
+        workflow_status: "conflict",
+        source: "session_relayed",
+        tag: "claim_scope",
+        severity: "clear",
+        quote: "proves 10x speedup on every hardware target",
+        reason: "Generalizes beyond tested A100 hardware.",
+        suggestion: "Scope to A100 measurements.",
+        detector_rules: ["R_UNIVERSAL_QUANTIFIER"],
+        disagreement: "conflict",
+        is_probe: false,
+        pattern_cluster: {
+          cluster_id: "cl_scope_1",
+          label: "Universal hardware claim",
+          tag: "claim_scope",
+          surface: "slide_text",
+          sentence_shape: "proves <X> on every <Y>",
+          n: 4,
+          n_clear: 3,
+          n_mild: 1,
+          cohort_share: 0.25,
+        },
+        relayed_candidates: [
+          {
+            ruling_id: "rel-1",
+            verdicts: { claim_scope: "clear" },
+            rewrite: "The benchmark achieves 10x speedup on A100 GPUs.",
+          },
+          {
+            ruling_id: "rel-2",
+            verdicts: { claim_scope: "mild" },
+            rewrite: "The benchmark shows up to 10x speedup on A100 GPUs.",
+          },
+        ],
+        editor_ref: {
+          deck_dir: "presentation/demo-deck",
+          slide_id: "slide-04",
+        },
+      },
+    },
+    {
+      client_id: "triage_item_002",
+      item_id: "prose.rubric|run1-f2",
+      feature: "prose.rubric",
+      subject_key: "run1-f2",
+      adapter: "prose.triage",
+      inputs_sha256: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      is_probe: false,
+      answer_status: "unruled",
+      answer: {
+        kind: "tags",
+        tags: ["hedge_discipline"],
+        severities: ["clear", "mild"],
+        allow_rewrite: true,
+      },
+      show: {
+        text: "Latency drops noticeably after quantization.",
+        context: "Deck: demo-deck. Surface: speaker_notes.",
+      },
+      facets: {
+        deck: "demo-deck",
+        surface: "speaker_notes",
+        adapter: "prose.triage",
+        severity: "mild",
+        tag: "hedge_discipline",
+        source: "session_relayed",
+        disagreement: "tp",
+      },
+      triage_meta: {
+        batch_kind: "promote_relayed",
+        workflow_status: "relayed",
+        source: "session_relayed",
+        tag: "hedge_discipline",
+        severity: "mild",
+        quote: "drops noticeably",
+        reason: "Vague qualifier without percentage.",
+        disagreement: "tp",
+        is_probe: false,
+        relayed_candidates: [
+          {
+            ruling_id: "rel-3",
+            verdicts: { hedge_discipline: "mild" },
+            rewrite: "Latency drops by 34% after INT8 quantization.",
+          },
+        ],
+      },
+    },
+  ] as unknown as TriageRulingItem[];
 }
 
 function loadTriageFixture(name: string): PacketV2 {
@@ -165,7 +279,6 @@ test("a blind v2 packet loads onto the v2 shell", () => {
   );
   expect(loaded.ok).toBe(true);
   if (loaded.ok) {
-    expect(loaded.translated).toBe(false);
     expect(loaded.packet.epistemic_mode).toBe("blind");
   }
 });

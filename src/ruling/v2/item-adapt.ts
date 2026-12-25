@@ -236,29 +236,23 @@ function refusesRequiredNoteConflictPromote(item: ItemV2): boolean {
 }
 
 /**
- * Promote-relayed button: translated v1 still requires workflow_status "relayed".
- * Native v2 counts ruling.batch_kind when workflow_status is absent or "relayed".
+ * Promote-relayed button: counts ruling.batch_kind when workflow_status is
+ * absent or "relayed".
  */
-export function promoteRelayedEligible(item: ItemV2, translated = false): boolean {
+export function promoteRelayedEligible(item: ItemV2): boolean {
   const meta = metaOf(item);
   if (meta?.batch_kind !== "promote_relayed") return false;
   if (refusesRequiredNoteConflictPromote(item)) return false;
-  if (translated) return meta.workflow_status === "relayed";
   return meta.workflow_status === undefined || meta.workflow_status === "relayed";
 }
 
-export function batchEligible(
-  item: ItemV2,
-  states: Map<string, RulingState>,
-  translated = false,
-): boolean {
+export function batchEligible(item: ItemV2, states: Map<string, RulingState>): boolean {
   if (isBatchEligible(asTriageItem(item, statusOf(item, states)), answersFromStates(states))) {
     if (refusesRequiredNoteConflictPromote(item)) return false;
     return true;
   }
-  if (translated) return false;
   if (statusOf(item, states) === "ruled") return false;
-  return promoteRelayedEligible(item, false);
+  return promoteRelayedEligible(item);
 }
 
 export function sheetItemsOf(packet: PacketV2): Array<{ item_id: string; text: string }> {

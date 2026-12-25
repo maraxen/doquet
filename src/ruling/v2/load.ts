@@ -1,10 +1,42 @@
-import { assertBlindSafePacket, BlindIsolationError } from "../blind-filter";
-import type { RulingPacket } from "../types";
 import { isCall } from "./a2ui/resolve";
 import { findBlindLeaks } from "./blind";
 import { CATALOG_ID, rulingCatalog, validateProps } from "./catalog";
-import { isV1Packet, translateV1 } from "./translate";
 import type { A2uiComponent, LoadError, PacketV2 } from "./types";
+
+export const OLD_PACKET_REFUSAL =
+  "ruling.v1 packets are no longer supported; doquet 0.3.x is the last release that reads them. See https://github.com/maraxen/doquet#moving-from-rulingv1";
+
+/** Old means schema_version == "ruling.v1", or no schema and an items list. */
+export function isOldPacket(raw: unknown): boolean {
+  if (!isRecord(raw)) return false;
+  if (raw.schema_version === "ruling.v1") return true;
+  if (!("schema" in raw) || raw.schema === undefined || raw.schema === "") {
+    return Array.isArray(raw.items);
+  }
+  return false;
+}
+
+/**
+ * The internal packet `channelPacketFromV2` builds for the channels: no schema,
+ * and every item is a preview stub with empty `show` and `client_id === item_id`.
+ * Outside packets are never this shape.
+ */
+export function isChannelAdapterPacket(raw: unknown): boolean {
+  if (!isRecord(raw)) return false;
+  if ("schema" in raw && raw.schema !== undefined && raw.schema !== "") return false;
+  if (typeof raw.schema_version === "string" && raw.schema_version !== "") return false;
+  if (!Array.isArray(raw.items) || raw.items.length === 0) {
+    return Array.isArray(raw.items);
+  }
+  return raw.items.every((item) => {
+    if (!isRecord(item)) return false;
+    if (typeof item.item_id !== "string" || item.item_id === "") return false;
+    if (item.client_id !== item.item_id) return false;
+    if (!isRecord(item.answer) || item.answer.kind !== "preview") return false;
+    if (!isRecord(item.show) || Object.keys(item.show).length !== 0) return false;
+    return true;
+  });
+}
 
 export { CATALOG_ID };
 
@@ -1025,53 +1057,34 @@ function validateV2(
 }
 
 /**
- * Loads a ruling packet. v2 packets (`schema: "doquet/2"`) are validated in
- * place. A v1 packet is passed through `translateV1` and then validated.
+ * When a server reply carries a doquet/2 packet, return that packet with the
+ * reply's answers, revs, packet_id and epistemic_mode. Otherwise return `raw`.
+ */
+export function packetFromReply(raw: unknown): unknown {
+  if (!isRecord(raw)) return raw;
+  const packet = raw.packet;
+  if (!isRecord(packet) || packet.schema !== "doquet/2") return raw;
+  return {
+    ...packet,
+    answers: raw.answers,
+    revs: raw.revs,
+    packet_id: raw.packet_id,
+    epistemic_mode: raw.epistemic_mode,
+  };
+}
+
+/**
+ * Loads a ruling packet. Only `schema: "doquet/2"` is accepted.
  */
 export function loadPacket(
   raw: unknown,
-): { ok: true; packet: PacketV2; translated: boolean } | { ok: false; errors: LoadError[] } {
+): { ok: true; packet: PacketV2 } | { ok: false; errors: LoadError[] } {
   if (!isRecord(raw) || raw.schema !== "doquet/2") {
-    if (isV1Packet(raw)) {
-      try {
-        if (raw.epistemic_mode === "blind") {
-          try {
-            assertBlindSafePacket(raw);
-          } catch (err) {
-            const path = err instanceof BlindIsolationError && err.path ? err.path : "$";
-            const msg = err instanceof Error ? err.message : String(err);
-            return { ok: false, errors: [error("blind_leak", path, msg)] };
-          }
-        }
-        if (Array.isArray(raw.items) && raw.items.length > MAX_PACKET_ITEMS) {
-          return {
-            ok: false,
-            errors: [
-              error(
-                "too_many_items",
-                "$.items",
-                `Packet has ${raw.items.length} items; at most ${MAX_PACKET_ITEMS} are allowed`,
-              ),
-            ],
-          };
-        }
-        const translated = translateV1(raw as RulingPacket);
-        const loaded = validateV2(translated as unknown as Record<string, unknown>);
-        if (!loaded.ok) return loaded;
-        return { ok: true, packet: loaded.packet, translated: true };
-      } catch (err) {
-        if (err instanceof RangeError) {
-          return {
-            ok: false,
-            errors: [error("nesting_too_deep", "$", "nesting too deep")],
-          };
-        }
-        const msg = err instanceof Error ? err.message : String(err);
-        return {
-          ok: false,
-          errors: [error("unsupported_schema", "$", `could not translate v1 packet: ${msg}`)],
-        };
-      }
+    if (isOldPacket(raw)) {
+      return {
+        ok: false,
+        errors: [error("unsupported_schema", "$.schema", OLD_PACKET_REFUSAL)],
+      };
     }
     return {
       ok: false,
@@ -1088,7 +1101,7 @@ export function loadPacket(
   try {
     const loaded = validateV2(raw);
     if (!loaded.ok) return loaded;
-    return { ok: true, packet: loaded.packet, translated: false };
+    return { ok: true, packet: loaded.packet };
   } catch (err) {
     if (err instanceof RangeError) {
       return {
