@@ -1446,3 +1446,182 @@ test("after a second finger's up is lost, the next single-finger swipe still wor
   unmount(instance);
   target.remove();
 });
+
+test("finger down then pen drag saves nothing", async () => {
+  const item = loadItems(packetOf([choiceItem("idea-1")]))[0]!;
+  const rules: unknown[] = [];
+  const skips: string[] = [];
+  const { target, instance, unmount } = await mountStack({
+    item,
+    onRule: (_itemId, ruling) => {
+      rules.push(ruling);
+    },
+    onSkip: (itemId) => {
+      skips.push(itemId);
+    },
+  });
+  const card = target.querySelector("[data-stack-card]") as HTMLElement | null;
+  expect(card).not.toBeNull();
+  firePointer(card!, "pointerdown", { clientX: 40, pointerId: 1, pointerType: "touch", isPrimary: true });
+  firePointer(card!, "pointerdown", { clientX: 40, pointerId: 2, pointerType: "pen", isPrimary: true });
+  firePointer(card!, "pointerup", { clientX: 180, pointerId: 2, pointerType: "pen", isPrimary: true });
+  expect(rules).toEqual([]);
+  expect(skips).toEqual([]);
+  firePointer(card!, "pointerup", { clientX: 40, pointerId: 1, pointerType: "touch", isPrimary: true });
+  expect(rules).toEqual([]);
+  expect(skips).toEqual([]);
+  firePointer(card!, "pointerdown", { clientX: 40, pointerId: 3, pointerType: "touch", isPrimary: true });
+  firePointer(card!, "pointerup", { clientX: 180, pointerId: 3, pointerType: "touch", isPrimary: true });
+  expect(rules).toEqual([{ value: "promote_to_spec", note: undefined }]);
+  unmount(instance);
+  target.remove();
+});
+
+test("pen down then finger drag saves nothing", async () => {
+  const item = loadItems(packetOf([choiceItem("idea-1")]))[0]!;
+  const rules: unknown[] = [];
+  const skips: string[] = [];
+  const { target, instance, unmount } = await mountStack({
+    item,
+    onRule: (_itemId, ruling) => {
+      rules.push(ruling);
+    },
+    onSkip: (itemId) => {
+      skips.push(itemId);
+    },
+  });
+  const card = target.querySelector("[data-stack-card]") as HTMLElement | null;
+  expect(card).not.toBeNull();
+  firePointer(card!, "pointerdown", { clientX: 40, pointerId: 1, pointerType: "pen", isPrimary: true });
+  firePointer(card!, "pointerdown", { clientX: 40, pointerId: 2, pointerType: "touch", isPrimary: true });
+  firePointer(card!, "pointerup", { clientX: 180, pointerId: 2, pointerType: "touch", isPrimary: true });
+  expect(rules).toEqual([]);
+  expect(skips).toEqual([]);
+  firePointer(card!, "pointerup", { clientX: 40, pointerId: 1, pointerType: "pen", isPrimary: true });
+  expect(rules).toEqual([]);
+  expect(skips).toEqual([]);
+  firePointer(card!, "pointerdown", { clientX: 180, pointerId: 3, pointerType: "touch", isPrimary: true });
+  firePointer(card!, "pointerup", { clientX: 40, pointerId: 3, pointerType: "touch", isPrimary: true });
+  expect(skips).toEqual(["idea-1"]);
+  expect(rules).toEqual([]);
+  unmount(instance);
+  target.remove();
+});
+
+test("a second finger landing in the note field drops the swipe", async () => {
+  const item = loadItems(packetOf([choiceItem("idea-1", { note: "optional", answer: true })]))[0]!;
+  const rules: unknown[] = [];
+  const skips: string[] = [];
+  const { target, instance, unmount } = await mountStack({
+    item,
+    onRule: (_itemId, ruling) => {
+      rules.push(ruling);
+    },
+    onSkip: (itemId) => {
+      skips.push(itemId);
+    },
+  });
+  const card = target.querySelector("[data-stack-card]") as HTMLElement | null;
+  const textarea = target.querySelector("textarea") as HTMLTextAreaElement | null;
+  expect(card).not.toBeNull();
+  expect(textarea).not.toBeNull();
+  firePointer(card!, "pointerdown", { clientX: 180, pointerId: 1, pointerType: "touch", isPrimary: true });
+  firePointer(textarea!, "pointerdown", { clientX: 180, pointerId: 2, pointerType: "touch", isPrimary: false });
+  firePointer(card!, "pointerup", { clientX: 40, pointerId: 1, pointerType: "touch", isPrimary: true });
+  expect(skips).toEqual([]);
+  expect(rules).toEqual([]);
+  firePointer(textarea!, "pointerup", { clientX: 40, pointerId: 2, pointerType: "touch", isPrimary: false });
+  expect(skips).toEqual([]);
+  expect(rules).toEqual([]);
+  firePointer(card!, "pointerdown", { clientX: 40, pointerId: 3, pointerType: "touch", isPrimary: true });
+  firePointer(card!, "pointerup", { clientX: 180, pointerId: 3, pointerType: "touch", isPrimary: true });
+  expect(rules).toEqual([{ value: "promote_to_spec", note: undefined }]);
+  unmount(instance);
+  target.remove();
+});
+
+test("a single pointer starting in the note field does not block the next swipe", async () => {
+  const item = loadItems(packetOf([choiceItem("idea-1", { note: "optional", answer: true })]))[0]!;
+  const rules: unknown[] = [];
+  const { target, instance, unmount } = await mountStack({
+    item,
+    onRule: (_itemId, ruling) => {
+      rules.push(ruling);
+    },
+    onSkip: () => {},
+  });
+  const card = target.querySelector("[data-stack-card]") as HTMLElement | null;
+  const textarea = target.querySelector("textarea") as HTMLTextAreaElement | null;
+  expect(card).not.toBeNull();
+  expect(textarea).not.toBeNull();
+  firePointer(textarea!, "pointerdown", { clientX: 180, pointerId: 1, pointerType: "touch", isPrimary: true });
+  firePointer(textarea!, "pointerup", { clientX: 40, pointerId: 1, pointerType: "touch", isPrimary: true });
+  expect(rules).toEqual([]);
+  firePointer(card!, "pointerdown", { clientX: 40, pointerId: 2, pointerType: "touch", isPrimary: true });
+  firePointer(card!, "pointerup", { clientX: 180, pointerId: 2, pointerType: "touch", isPrimary: true });
+  expect(rules).toEqual([{ value: "promote_to_spec", note: undefined }]);
+  unmount(instance);
+  target.remove();
+});
+
+test("a swipe that began on the previous card does not apply to the next one", async () => {
+  const items = loadItems(packetOf([choiceItem("idea-1"), choiceItem("idea-2")]));
+  const { SvelteMap } = (await import(
+    pathToFileURL(join(import.meta.dir, "../node_modules/svelte/src/reactivity/index-client.js")).href
+  )) as {
+    SvelteMap: new <K, V>() => Map<K, V>;
+  };
+  type States = NonNullable<Parameters<typeof mountStack>[0]["states"]>;
+  const states = new SvelteMap<string, { status: string }>() as unknown as States;
+  const rules: Array<{ itemId: string; value: unknown }> = [];
+  const { target, instance, unmount, flushSync } = await mountStack({
+    items,
+    states,
+    onRule: (itemId, ruling) => {
+      rules.push({ itemId, value: ruling.value });
+      (states as unknown as Map<string, { status: string }>).set(itemId, { status: "ruled" });
+    },
+    onSkip: () => {},
+  });
+  const card = target.querySelector("[data-stack-card]") as HTMLElement | null;
+  expect(card).not.toBeNull();
+  firePointer(card!, "pointerdown", { clientX: 40, pointerId: 1, pointerType: "touch", isPrimary: true });
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "y", bubbles: true }));
+  flushSync();
+  expect(rules).toEqual([{ itemId: "idea-1", value: "promote_to_spec" }]);
+  expect(target.textContent).toContain("idea-2 body");
+  expect(target.querySelector("[data-stack-card]")).toBe(card);
+  firePointer(card!, "pointerup", { clientX: 180, pointerId: 1, pointerType: "touch", isPrimary: true });
+  expect(rules).toEqual([{ itemId: "idea-1", value: "promote_to_spec" }]);
+  unmount(instance);
+  target.remove();
+});
+
+test("pointercancel from another pointer does not finish or restart a swipe", async () => {
+  const item = loadItems(packetOf([choiceItem("idea-1")]))[0]!;
+  const rules: unknown[] = [];
+  const skips: string[] = [];
+  const { target, instance, unmount } = await mountStack({
+    item,
+    onRule: (_itemId, ruling) => {
+      rules.push(ruling);
+    },
+    onSkip: (itemId) => {
+      skips.push(itemId);
+    },
+  });
+  const card = target.querySelector("[data-stack-card]") as HTMLElement | null;
+  expect(card).not.toBeNull();
+  firePointer(card!, "pointerdown", { clientX: 180, pointerId: 1, pointerType: "touch", isPrimary: true });
+  firePointer(card!, "pointerdown", { clientX: 180, pointerId: 2, pointerType: "touch", isPrimary: false });
+  firePointer(card!, "pointercancel", { clientX: 40, pointerId: 2, pointerType: "touch", isPrimary: false });
+  firePointer(card!, "pointerup", { clientX: 40, pointerId: 1, pointerType: "touch", isPrimary: true });
+  expect(skips).toEqual([]);
+  expect(rules).toEqual([]);
+  firePointer(card!, "pointerdown", { clientX: 180, pointerId: 3, pointerType: "touch", isPrimary: true });
+  firePointer(card!, "pointerup", { clientX: 40, pointerId: 3, pointerType: "touch", isPrimary: true });
+  expect(skips).toEqual(["idea-1"]);
+  expect(rules).toEqual([]);
+  unmount(instance);
+  target.remove();
+});

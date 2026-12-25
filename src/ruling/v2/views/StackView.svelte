@@ -47,7 +47,9 @@
 
   let pointerStartX = $state<number | null>(null);
   let swipePointerId: number | null = null;
-  const activePointers = new Set<number>();
+  let swipeItemId: string | null = null;
+  /** Touch and pen pointers still down: pointerId to pointerType. */
+  const activePointers = new Map<number, string>();
   let pinchBlocked = false;
   let cardEl = $state<HTMLElement | null>(null);
 
@@ -148,6 +150,7 @@
   function dropSwipe(): void {
     pointerStartX = null;
     swipePointerId = null;
+    swipeItemId = null;
   }
 
   function releasePointer(pointerId: number): void {
@@ -158,23 +161,27 @@
   function onPointerDown(ev: PointerEvent): void {
     if (!isSwipePointerType(ev.pointerType)) return;
     if (ev.isPrimary) {
-      activePointers.clear();
-      dropSwipe();
-      pinchBlocked = false;
+      // A new primary pointer clears only leftovers of its own type (an "up" never seen).
+      // A pointer of the other type that is still down keeps the block in place.
+      for (const [pointerId, pointerType] of activePointers) {
+        if (pointerType === ev.pointerType) activePointers.delete(pointerId);
+      }
+      if (activePointers.size === 0) pinchBlocked = false;
     }
-    activePointers.add(ev.pointerId);
-    if (keysBlockedByTarget(ev.target)) {
-      dropSwipe();
-      return;
-    }
+    activePointers.set(ev.pointerId, ev.pointerType);
     if (activePointers.size > 1) {
       dropSwipe();
       pinchBlocked = true;
       return;
     }
+    if (keysBlockedByTarget(ev.target)) {
+      dropSwipe();
+      return;
+    }
     if (pinchBlocked) return;
     pointerStartX = ev.clientX;
     swipePointerId = ev.pointerId;
+    swipeItemId = current?.item_id ?? null;
   }
 
   function onPointerCancel(ev: PointerEvent): void {
@@ -193,9 +200,11 @@
     if (pointerStartX === null || swipePointerId === null) return;
     if (ev.pointerId !== swipePointerId) return;
     const startX = pointerStartX;
+    const startItemId = swipeItemId;
     dropSwipe();
     if (!isSwipePointerType(ev.pointerType)) return;
-    if (!current) return;
+    // The swipe belongs to the card it started on; a card change in between saves nothing.
+    if (!current || current.item_id !== startItemId) return;
     if (keysBlockedByTarget(ev.target)) return;
     if (!selectionAllowsSwipe(window.getSelection())) return;
     const dx = ev.clientX - startX;
