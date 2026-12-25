@@ -1228,3 +1228,225 @@ test("ArtifactRulingChannel throws BlindIsolationError for a blind packet that i
     expect(message).not.toContain(SECRET_ITEM_TEXT);
   }
 });
+
+function leakyBlindV2Packet(): PacketV2 {
+  const packet = makePacket("blind") as unknown as PacketV2;
+  packet.items[0] = {
+    ...packet.items[0]!,
+    data: {
+      ...(packet.items[0]!.data as Record<string, unknown>),
+      agent: { suggested: "SECRET-SUGGESTION-TEXT" },
+    },
+  };
+  return packet;
+}
+
+async function waitForChannel(ch: { status: string }, ms = 500): Promise<void> {
+  const start = Date.now();
+  while (ch.status !== "live" && ch.status !== "error" && ch.status !== "read-only" && Date.now() - start < ms) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+function channelOpts(fetchImpl: typeof fetch, expectedMode?: "blind" | "triage") {
+  return {
+    ...(expectedMode !== undefined ? { expectedMode } : {}),
+    fetchImpl,
+    EventSourceImpl: class {
+      onerror = null;
+      addEventListener() {}
+      close() {}
+    } as unknown as new () => LocalEventSource,
+    locationObj: { origin: "http://127.0.0.1:4123", pathname: "/", search: "", hash: "#mrx_token=tok" },
+    historyObj: { replaceState() {} },
+    storageObj: { getItem: () => null, setItem() {} },
+  };
+}
+
+test("LocalRulingChannel refuses a triage reply over a blind packet", async () => {
+  const packet = leakyBlindV2Packet();
+  const fakeFetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/session")) {
+      return new Response(JSON.stringify({ ok: true, epistemic_mode: "blind", read_only: false }), { status: 200 });
+    }
+    if (url.endsWith("/packet")) {
+      return new Response(
+        JSON.stringify({
+          packet_v: 2,
+          packet_id: packet.packet_id,
+          epistemic_mode: "triage",
+          read_only: false,
+          total_open_count: 1,
+          remaining_count: 0,
+          items: [{ item_id: packet.items[0]!.item_id, show: { text: "SECRET-SUGGESTION-TEXT" } }],
+          revs: {},
+          answers: { [packet.items[0]!.item_id]: { answer: { value: "keep" }, rev: 1 } },
+          packet,
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+  const ch = createLocalRulingChannel(channelOpts(fakeFetch));
+  await waitForChannel(ch);
+  expect(ch.status).not.toBe("live");
+  expect(ch.canRule).toBe(false);
+  const snapText = JSON.stringify(ch.snapshot ?? {});
+  expect(snapText).not.toContain("SECRET-SUGGESTION-TEXT");
+  ch.destroy();
+});
+
+test("LocalRulingChannel refuses a blind fetch whose packet is {items: []} with old-shaped items", async () => {
+  const fakeFetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/session")) {
+      return new Response(JSON.stringify({ ok: true, epistemic_mode: "blind", read_only: false }), { status: 200 });
+    }
+    if (url.endsWith("/packet")) {
+      return new Response(
+        JSON.stringify({
+          packet_v: 2,
+          packet_id: "pkt-empty-adapter",
+          epistemic_mode: "blind",
+          read_only: false,
+          total_open_count: 1,
+          remaining_count: 0,
+          items: [
+            {
+              item_id: "old-1",
+              client_id: "old-1",
+              show: { text: "SECRET-ITEM-TEXT" },
+              answer: { kind: "binary" },
+            },
+          ],
+          revs: {},
+          answers: { "old-1": { answer: { value: "yes" }, rev: 1 } },
+          packet: { items: [], title: "SECRET-TITLE" },
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+  const ch = createLocalRulingChannel(channelOpts(fakeFetch));
+  await waitForChannel(ch);
+  expect(ch.status).not.toBe("live");
+  expect(ch.canRule).toBe(false);
+  const snapText = JSON.stringify(ch.snapshot ?? {});
+  expect(snapText).not.toContain("SECRET-ITEM-TEXT");
+  expect(snapText).not.toContain("SECRET-TITLE");
+  expect(ch.snapshot?.answers?.["old-1"]).toBeUndefined();
+  ch.destroy();
+});
+
+test("LocalRulingChannel refuses a blind fetch with no packet", async () => {
+  const fakeFetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/session")) {
+      return new Response(JSON.stringify({ ok: true, epistemic_mode: "blind", read_only: false }), { status: 200 });
+    }
+    if (url.endsWith("/packet")) {
+      return new Response(
+        JSON.stringify({
+          packet_v: 2,
+          packet_id: "pkt-no-packet",
+          epistemic_mode: "blind",
+          read_only: false,
+          total_open_count: 1,
+          remaining_count: 0,
+          items: [
+            {
+              item_id: "old-1",
+              client_id: "old-1",
+              feature: "",
+              adapter: "",
+              inputs_sha256: "a".repeat(64),
+              show: {},
+              answer: { kind: "preview" },
+              title: "SECRET-ITEM-TEXT",
+            },
+          ],
+          revs: {},
+          answers: { "old-1": { answer: { value: "yes" }, rev: 1 } },
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+  const ch = createLocalRulingChannel(channelOpts(fakeFetch));
+  await waitForChannel(ch);
+  expect(ch.status).not.toBe("live");
+  expect(ch.canRule).toBe(false);
+  const snapText = JSON.stringify(ch.snapshot ?? {});
+  expect(snapText).not.toContain("SECRET-ITEM-TEXT");
+  expect(ch.snapshot?.answers?.["old-1"]).toBeUndefined();
+  ch.destroy();
+});
+
+test("LocalRulingChannel refuses a blind fetch with an adapter-shaped packet that has a title and waivers", async () => {
+  const fakeFetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/session")) {
+      return new Response(JSON.stringify({ ok: true, epistemic_mode: "blind", read_only: false }), { status: 200 });
+    }
+    if (url.endsWith("/packet")) {
+      return new Response(
+        JSON.stringify({
+          packet_v: 2,
+          packet_id: "pkt-adapter-fetch",
+          epistemic_mode: "blind",
+          read_only: false,
+          total_open_count: 1,
+          remaining_count: 0,
+          items: [
+            {
+              item_id: "adapt-1",
+              client_id: "adapt-1",
+              feature: "",
+              adapter: "",
+              inputs_sha256: "a".repeat(64),
+              answer: { kind: "preview" },
+              show: {},
+            },
+          ],
+          revs: {},
+          answers: { "adapt-1": { answer: { value: "yes" }, rev: 1 } },
+          waivers: [{ code: "W1", reason: "SECRET-WAIVER" }],
+          packet: {
+            packet_id: "pkt-adapter-fetch",
+            created_at: "",
+            epistemic_mode: "blind",
+            origin: { host: "", store_kind: "", store_path: "", session_id: "", task_id: "" },
+            title: "SECRET-TITLE",
+            waivers: [{ code: "W1", reason: "SECRET-WAIVER" }],
+            items: [
+              {
+                item_id: "adapt-1",
+                client_id: "adapt-1",
+                feature: "",
+                adapter: "",
+                inputs_sha256: "a".repeat(64),
+                answer: { kind: "preview" },
+                show: {},
+              },
+            ],
+          },
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+  const ch = createLocalRulingChannel(channelOpts(fakeFetch));
+  await waitForChannel(ch);
+  expect(ch.status).not.toBe("live");
+  expect(ch.canRule).toBe(false);
+  const snapText = JSON.stringify(ch.snapshot ?? {});
+  expect(snapText).not.toContain("SECRET-TITLE");
+  expect(snapText).not.toContain("SECRET-WAIVER");
+  expect(ch.snapshot?.answers?.["adapt-1"]).toBeUndefined();
+  ch.destroy();
+});

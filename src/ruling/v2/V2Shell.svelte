@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
+  import { refusalText } from "../blind-filter";
   import { createRulingChannelForRuntime } from "../channel-factory";
   import { isFirstSavedAnswerReport } from "../draft-state";
   import { restoreDraftFromSaved } from "./answer-draft.svelte";
@@ -19,7 +20,7 @@
   import { NOTE_REQUIRED_MESSAGE, answerValue, asChoiceList, noteBlocksDispatch } from "./answer";
   import { registerAnswerSurfaces } from "./components/answers";
   import { sheetCountOf, sheetItemsOf } from "./item-adapt";
-  import { isSafeUrl, loadPacket, packetFromReply } from "./load";
+  import { isSafeUrl, loadReply } from "./load";
   import {
     channelPacketFromV2,
     itemById,
@@ -280,7 +281,7 @@
   });
 
   function rawFromSnapshot(snap: WorkbenchSnapshot): unknown {
-    return packetFromReply(snap);
+    return snap;
   }
 
   function applySnapshotCounts(snap: WorkbenchSnapshot | null): void {
@@ -303,7 +304,7 @@
   }
 
   function reseedFromSnapshot(snap: WorkbenchSnapshot): void {
-    const loaded = loadPacket(rawFromSnapshot(snap));
+    const loaded = loadReply(rawFromSnapshot(snap));
     if (!loaded.ok) {
       saveError = loaded.errors[0]?.message ?? "Could not load the next page";
       return;
@@ -806,40 +807,51 @@
   }
 
   onMount(() => {
-    const ch = channelFactory
-      ? channelFactory()
-      : createRulingChannelForRuntime({
-          expectedMode: packet.epistemic_mode,
-          initialPacket: channelPacketFromV2(packet),
-        });
-    channel = ch;
-    channelStatus = ch.status;
-    accessNote = ch.accessNote;
-    lastError = ch.lastError;
-    conflictCount = ch.conflicts?.size ?? 0;
-    applySnapshotCounts(ch.snapshot);
-
-    const syncFromChannel = () => {
+    let ch: RulingChannel | null = null;
+    let unsub = () => {};
+    let stopWatching = () => {};
+    try {
+      ch = channelFactory
+        ? channelFactory()
+        : createRulingChannelForRuntime({
+            expectedMode: packet.epistemic_mode,
+            initialPacket: channelPacketFromV2(packet),
+          });
+      channel = ch;
       channelStatus = ch.status;
       accessNote = ch.accessNote;
       lastError = ch.lastError;
       conflictCount = ch.conflicts?.size ?? 0;
       applySnapshotCounts(ch.snapshot);
-      if (!ch.snapshot) return;
-      if (isFirstSavedAnswerReport(savedAnswersLoaded, ch.status, true)) {
-        savedAnswersLoaded = true;
-      }
-      applyChannelAnswers(ch.snapshot.answers);
-    };
 
-    syncFromChannel();
-    const unsub = ch.subscribe(syncFromChannel);
-    if (touchProp === undefined) detectedTouch = initialNarrow(browserMatchMedia());
-    const stopWatching = touchProp === undefined ? watchNarrow((v) => (detectedTouch = v)) : () => {};
+      const syncFromChannel = () => {
+        if (!ch) return;
+        channelStatus = ch.status;
+        accessNote = ch.accessNote;
+        lastError = ch.lastError;
+        conflictCount = ch.conflicts?.size ?? 0;
+        applySnapshotCounts(ch.snapshot);
+        if (!ch.snapshot) return;
+        if (isFirstSavedAnswerReport(savedAnswersLoaded, ch.status, true)) {
+          savedAnswersLoaded = true;
+        }
+        applyChannelAnswers(ch.snapshot.answers);
+      };
+
+      syncFromChannel();
+      unsub = ch.subscribe(syncFromChannel);
+      if (touchProp === undefined) detectedTouch = initialNarrow(browserMatchMedia());
+      stopWatching = touchProp === undefined ? watchNarrow((v) => (detectedTouch = v)) : () => {};
+    } catch (err) {
+      channel = null;
+      channelStatus = "error";
+      lastError = refusalText(err);
+      accessNote = lastError;
+    }
     return () => {
       stopWatching();
       unsub();
-      ch.destroy();
+      ch?.destroy();
       channel = null;
     };
   });

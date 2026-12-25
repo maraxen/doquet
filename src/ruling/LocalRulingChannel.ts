@@ -12,7 +12,7 @@ import type {
   SavedAnswerEntry,
   WorkbenchSnapshot,
 } from "./types";
-import { isChannelAdapterPacket, loadPacket } from "./v2/load";
+import { isChannelAdapterPacket, loadReply } from "./v2/load";
 
 export interface LocalEventSource {
   addEventListener(type: string, listener: (ev: { data: string }) => void): void;
@@ -92,44 +92,43 @@ function selectV2Slice<T>(loadedItems: readonly T[], slice: readonly unknown[]):
   return selected;
 }
 
+function snapshotPacketMode(snap: WorkbenchSnapshot): unknown {
+  const embedded = snap.packet as (RulingPacket & { epistemic_mode?: unknown }) | undefined;
+  return embedded && typeof embedded === "object" ? embedded.epistemic_mode : undefined;
+}
+
+function snapshotEmbedsDoquet2(snap: WorkbenchSnapshot): boolean {
+  const embedded = snap.packet as (RulingPacket & { schema?: unknown }) | undefined;
+  return Boolean(embedded && typeof embedded === "object" && embedded.schema === "doquet/2");
+}
+
 function sanitizeSnapshotForMode(
   snap: WorkbenchSnapshot,
   expectedMode?: EpistemicMode,
+  allowAdapter = false,
 ): WorkbenchSnapshot {
-  if (expectedMode && snap.epistemic_mode !== expectedMode) {
+  if (expectedMode && snap.epistemic_mode != null && snap.epistemic_mode !== expectedMode) {
     throw new Error(
       `epistemic_mode_mismatch: expected ${expectedMode}, received ${snap.epistemic_mode}`,
     );
   }
-  if (snap.epistemic_mode === "blind") {
-    const embedded = snap.packet as (RulingPacket & { schema?: string }) | undefined;
-    if (embedded && embedded.schema === "doquet/2") {
-      const loaded = loadPacket({
-        ...embedded,
-        answers: snap.answers,
-        revs: snap.revs,
-        packet_id: snap.packet_id,
-        epistemic_mode: snap.epistemic_mode,
-      });
-      if (!loaded.ok) {
-        const first = loaded.errors[0];
-        throw new BlindIsolationError(
-          first?.code === "blind_leak" ? "forbidden_key" : "blind_mode_leakage",
-          first?.message ?? "Blind Mode refuses a leaky v2 snapshot",
-          first?.path,
-        );
-      }
-      const currentItems = Array.isArray(snap.items)
-        ? selectV2Slice(loaded.packet.items, snap.items)
-        : loaded.packet.items;
-      const packet = { ...loaded.packet, items: currentItems };
-      return {
-        ...snap,
-        items: currentItems as unknown as RulingPacket["items"],
-        packet: packet as unknown as RulingPacket,
-        waivers: undefined,
-      };
+  const packetMode = snapshotPacketMode(snap);
+  const blind =
+    expectedMode === "blind" || snap.epistemic_mode === "blind" || packetMode === "blind";
+  if (!blind) {
+    if (
+      snapshotEmbedsDoquet2(snap) &&
+      snap.epistemic_mode !== undefined &&
+      packetMode !== undefined &&
+      snap.epistemic_mode !== packetMode
+    ) {
+      throw new Error(
+        `epistemic_mode_mismatch: ${String(snap.epistemic_mode)} and ${String(packetMode)}`,
+      );
     }
+    return snap;
+  }
+  if (allowAdapter) {
     const adapterPacket = snap.packet ?? {
       packet_id: snap.packet_id,
       created_at: "",
@@ -143,41 +142,69 @@ function sanitizeSnapshotForMode(
       },
       items: snap.items,
     };
-    if (!isChannelAdapterPacket(snap.packet) && !isChannelAdapterPacket(adapterPacket)) {
-      throw new BlindIsolationError("blind_mode_leakage", BLIND_REFUSAL_TEXT);
+    if (isChannelAdapterPacket(snap.packet) || (!snapshotEmbedsDoquet2(snap) && isChannelAdapterPacket(adapterPacket))) {
+      const safePacket = assertBlindSafePacket({
+        packet_v: snap.packet_v,
+        packet_id: snap.packet_id,
+        created_at: snap.packet?.created_at ?? "",
+        epistemic_mode: "blind",
+        read_only: snap.read_only,
+        origin: snap.packet?.origin ?? {
+          host: "",
+          store_kind: "",
+          store_path: "",
+          session_id: "",
+          task_id: "",
+        },
+        items: snap.items,
+        sheet_only: snap.packet?.sheet_only ?? [],
+        sheet_items: snap.packet?.sheet_items ?? [],
+        total_open_count: snap.total_open_count,
+        remaining_count: snap.remaining_count,
+        answers: snap.answers,
+        revs: snap.revs,
+      });
+      return {
+        ...snap,
+        items: safePacket.items,
+        packet: {
+          ...safePacket,
+          ...(typeof snap.packet?.title === "string" ? { title: snap.packet.title } : {}),
+        },
+        waivers: undefined,
+      };
     }
-    const safePacket = assertBlindSafePacket({
-      packet_v: snap.packet_v,
-      packet_id: snap.packet_id,
-      created_at: snap.packet?.created_at ?? "",
-      epistemic_mode: "blind",
-      read_only: snap.read_only,
-      origin: snap.packet?.origin ?? {
-        host: "",
-        store_kind: "",
-        store_path: "",
-        session_id: "",
-        task_id: "",
-      },
-      items: snap.items,
-      sheet_only: snap.packet?.sheet_only ?? [],
-      sheet_items: snap.packet?.sheet_items ?? [],
-      total_open_count: snap.total_open_count,
-      remaining_count: snap.remaining_count,
-      answers: snap.answers,
-      revs: snap.revs,
-    });
-    return {
-      ...snap,
-      items: safePacket.items,
-      packet: {
-        ...safePacket,
-        ...(typeof snap.packet?.title === "string" ? { title: snap.packet.title } : {}),
-      },
-      waivers: undefined,
-    };
   }
-  return snap;
+  if (!snapshotEmbedsDoquet2(snap)) {
+    throw new BlindIsolationError("blind_mode_leakage", BLIND_REFUSAL_TEXT);
+  }
+  const loaded = loadReply(snap);
+  if (!loaded.ok) {
+    const first = loaded.errors[0];
+    throw new BlindIsolationError(
+      first?.code === "blind_leak" ? "forbidden_key" : "blind_mode_leakage",
+      first?.message ?? "Blind Mode refuses a leaky v2 snapshot",
+      first?.path,
+    );
+  }
+  if (expectedMode && loaded.packet.epistemic_mode !== expectedMode) {
+    throw new Error(
+      `epistemic_mode_mismatch: expected ${expectedMode}, received ${loaded.packet.epistemic_mode}`,
+    );
+  }
+  const currentItems = Array.isArray(snap.items)
+    ? selectV2Slice(loaded.packet.items, snap.items)
+    : loaded.packet.items;
+  const packet = { ...loaded.packet, items: currentItems };
+  return {
+    ...snap,
+    epistemic_mode: loaded.packet.epistemic_mode,
+    items: currentItems as unknown as RulingPacket["items"],
+    packet: packet as unknown as RulingPacket,
+    answers: loaded.packet.answers ?? snap.answers,
+    revs: loaded.packet.revs ?? snap.revs,
+    waivers: undefined,
+  };
 }
 
 function snapshotFromPacket(packet: RulingPacket): WorkbenchSnapshot {
@@ -258,7 +285,7 @@ export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}
   let accessNote = "Connecting to local workbench…";
   let lastError: string | null = null;
   let snapshot: WorkbenchSnapshot | null = options.initialPacket
-    ? sanitizeSnapshotForMode(snapshotFromPacket(options.initialPacket), expectedMode)
+    ? sanitizeSnapshotForMode(snapshotFromPacket(options.initialPacket), expectedMode, true)
     : null;
   let destroyed = false;
   let es: LocalEventSource | null = null;

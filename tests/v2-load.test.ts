@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { isSafeUrl, loadPacket, packetFromReply } from "../src/ruling/v2/load";
+import { isSafeUrl, loadPacket, loadReply, packetFromReply } from "../src/ruling/v2/load";
 import type { PacketV2 } from "../src/ruling/v2/types";
 
 const CATALOG = "https://github.com/maraxen/doquet/catalogs/ruling/v1";
@@ -1447,4 +1447,123 @@ test("an unknown schema that is not old keeps the existing unsupported_schema me
   expect(result.ok).toBe(false);
   if (result.ok) return;
   expect(result.errors[0]?.message).toBe('Unsupported schema "doquet/3"; expected "doquet/2"');
+});
+
+test("schema null with an items list is refused as old", () => {
+  const raw = oldPacket("triage");
+  delete raw.schema_version;
+  raw.schema = null;
+  const result = loadPacket(raw);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors[0]?.code).toBe("unsupported_schema");
+  expect(result.errors[0]?.path).toBe("$.schema");
+  expect(result.errors[0]?.message).toBe(OLD_PACKET_REFUSAL);
+});
+
+function leakyBlindPacket(): PacketV2 {
+  const packet = validChoicePacket();
+  packet.epistemic_mode = "blind";
+  packet.packet_id = "pkt-blind-reply";
+  packet.items[0] = {
+    ...packet.items[0]!,
+    data: {
+      item: { title: "A card" },
+      agent: { suggested: "SECRET-SUGGESTION-TEXT" },
+    },
+  };
+  return packet;
+}
+
+test("loadReply refuses a triage reply over a blind packet", () => {
+  const packet = leakyBlindPacket();
+  const reply = {
+    packet,
+    answers: {},
+    revs: {},
+    packet_id: packet.packet_id,
+    epistemic_mode: "triage",
+  };
+  const result = loadReply(reply);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors[0]?.code).toBe("unsupported_schema");
+  expect(result.errors[0]?.path).toBe("$.epistemic_mode");
+  expect(result.errors[0]?.message).toContain("triage");
+  expect(result.errors[0]?.message).toContain("blind");
+  expect(result.errors[0]?.message).not.toContain("SECRET-SUGGESTION-TEXT");
+});
+
+test("loadReply refuses a blind reply over a triage packet", () => {
+  const packet = validChoicePacket();
+  const reply = {
+    packet,
+    packet_id: packet.packet_id,
+    epistemic_mode: "blind",
+  };
+  const result = loadReply(reply);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.errors[0]?.code).toBe("unsupported_schema");
+  expect(result.errors[0]?.path).toBe("$.epistemic_mode");
+  expect(result.errors[0]?.message).toContain("blind");
+  expect(result.errors[0]?.message).toContain("triage");
+});
+
+test("a reply without answers keeps the packet answers", () => {
+  const packet = validChoicePacket();
+  packet.answers = { "item-1": { answer: { value: "promote" }, rev: 3 } };
+  const reply = {
+    packet,
+    revs: { "item-1": 3 },
+    packet_id: "reply-pkt",
+    epistemic_mode: "triage",
+  };
+  const result = loadReply(reply);
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  expect(result.packet.answers).toEqual(packet.answers);
+});
+
+test("a reply without revs keeps the packet revs", () => {
+  const packet = validChoicePacket();
+  packet.revs = { "item-1": 4 };
+  const reply = {
+    packet,
+    answers: {},
+    packet_id: "reply-pkt",
+    epistemic_mode: "triage",
+  };
+  const result = loadReply(reply);
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  expect(result.packet.revs).toEqual({ "item-1": 4 });
+});
+
+test("a reply without packet_id keeps the packet packet_id", () => {
+  const packet = validChoicePacket();
+  const reply = {
+    packet,
+    answers: {},
+    revs: {},
+    epistemic_mode: "triage",
+  };
+  const result = loadReply(reply);
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  expect(result.packet.packet_id).toBe("pkt-v2-load");
+});
+
+test("a reply without epistemic_mode keeps the packet epistemic_mode", () => {
+  const packet = validChoicePacket();
+  const reply = {
+    packet,
+    answers: {},
+    revs: {},
+    packet_id: packet.packet_id,
+  };
+  const result = loadReply(reply);
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  expect(result.packet.epistemic_mode).toBe("triage");
 });

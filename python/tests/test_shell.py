@@ -144,6 +144,11 @@ def test_blind_waivers_none_or_empty_allowed():
 @pytest.mark.parametrize("bad", [None, "x", 3, []])
 def test_blind_non_object_item_refused(key, bad):
     packet = _v2_packet(mode="blind")
+    if key == "sheet_items":
+        packet[key] = [{"item_id": "s1", "text": "offline figure"}, bad]
+        with pytest.raises(PacketError, match=r"\$\.sheet_items\[1\]"):
+            assert_blind_safe(packet)
+        return
     packet[key] = [_v2_item(), bad]
     with pytest.raises(PacketError):
         assert_blind_safe(packet)
@@ -309,6 +314,16 @@ def test_v1_packet_is_refused(entry):
 def test_packet_with_no_schema_and_items_is_refused_as_old():
     packet = _old_packet(mode="blind")
     del packet["schema_version"]
+    with pytest.raises(PacketError) as raised:
+        assert_blind_safe(packet)
+    assert str(raised.value) == OLD_PACKET_REFUSAL
+    assert "SECRET-OLD-ITEM-TEXT" not in str(raised.value)
+
+
+def test_schema_null_with_items_is_refused_as_old():
+    packet = _old_packet(mode="blind")
+    del packet["schema_version"]
+    packet["schema"] = None
     with pytest.raises(PacketError) as raised:
         assert_blind_safe(packet)
     assert str(raised.value) == OLD_PACKET_REFUSAL

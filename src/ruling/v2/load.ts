@@ -10,7 +10,7 @@ export const OLD_PACKET_REFUSAL =
 export function isOldPacket(raw: unknown): boolean {
   if (!isRecord(raw)) return false;
   if (raw.schema_version === "ruling.v1") return true;
-  if (!("schema" in raw) || raw.schema === undefined || raw.schema === "") {
+  if (!("schema" in raw) || raw.schema === undefined || raw.schema === "" || raw.schema === null) {
     return Array.isArray(raw.items);
   }
   return false;
@@ -19,7 +19,7 @@ export function isOldPacket(raw: unknown): boolean {
 /**
  * The internal packet `channelPacketFromV2` builds for the channels: no schema,
  * and every item is a preview stub with empty `show` and `client_id === item_id`.
- * Outside packets are never this shape.
+ * Only the channel constructor's initial packet may use this shape.
  */
 export function isChannelAdapterPacket(raw: unknown): boolean {
   if (!isRecord(raw)) return false;
@@ -1058,19 +1058,45 @@ function validateV2(
 
 /**
  * When a server reply carries a doquet/2 packet, return that packet with the
- * reply's answers, revs, packet_id and epistemic_mode. Otherwise return `raw`.
+ * reply's answers, revs, packet_id and epistemic_mode when those fields are
+ * present. Otherwise return `raw`.
  */
 export function packetFromReply(raw: unknown): unknown {
   if (!isRecord(raw)) return raw;
   const packet = raw.packet;
   if (!isRecord(packet) || packet.schema !== "doquet/2") return raw;
-  return {
-    ...packet,
-    answers: raw.answers,
-    revs: raw.revs,
-    packet_id: raw.packet_id,
-    epistemic_mode: raw.epistemic_mode,
-  };
+  const out: Record<string, unknown> = { ...packet };
+  if (raw.answers !== undefined) out.answers = raw.answers;
+  if (raw.revs !== undefined) out.revs = raw.revs;
+  if (raw.packet_id !== undefined) out.packet_id = raw.packet_id;
+  if (raw.epistemic_mode !== undefined) out.epistemic_mode = raw.epistemic_mode;
+  return out;
+}
+
+/**
+ * Load a server reply. A reply whose epistemic_mode differs from the embedded
+ * doquet/2 packet is refused; otherwise this is loadPacket(packetFromReply(raw)).
+ */
+export function loadReply(
+  raw: unknown,
+): { ok: true; packet: PacketV2 } | { ok: false; errors: LoadError[] } {
+  if (isRecord(raw) && isRecord(raw.packet) && raw.packet.schema === "doquet/2") {
+    const replyMode = raw.epistemic_mode;
+    const packetMode = raw.packet.epistemic_mode;
+    if (replyMode !== undefined && packetMode !== undefined && replyMode !== packetMode) {
+      return {
+        ok: false,
+        errors: [
+          error(
+            "unsupported_schema",
+            "$.epistemic_mode",
+            `epistemic_mode "${String(replyMode)}" and "${String(packetMode)}"`,
+          ),
+        ],
+      };
+    }
+  }
+  return loadPacket(packetFromReply(raw));
 }
 
 /**

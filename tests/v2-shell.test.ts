@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { compile, compileModule } from "svelte/compiler";
 import { render } from "svelte/server";
 import { createOfflineSheetChannel } from "../src/ruling/ArtifactRulingChannel";
+import { BlindIsolationError, BLIND_REFUSAL_TEXT } from "../src/ruling/blind-filter";
 import {
   createLocalRulingChannel,
   type LocalEventSource,
@@ -13,6 +14,7 @@ import {
 import type { RulingChannel, RulingPacket, SavedAnswerEntry } from "../src/ruling/types";
 import { CATALOG_ID } from "../src/ruling/v2/catalog";
 import { loadPacket } from "../src/ruling/v2/load";
+import { channelPacketFromV2 } from "../src/ruling/v2/shell-save";
 import type { ItemV2, PacketV2 } from "../src/ruling/v2/types";
 import { listBoardControlKeepsEnterSpace } from "../src/ruling/v2/views/view-keys";
 import { installHappyDom } from "./helpers/happy-dom";
@@ -214,40 +216,6 @@ function v2TriagePacket(): PacketV2 {
 }
 
 
-function channelPacketFromV2(packet: PacketV2 & Record<string, unknown>): RulingPacket {
-  return {
-    packet_id: String(packet.packet_id ?? "pkt-v2-shell"),
-    created_at: String(packet.created_at ?? "2026-12-18T00:00:00Z"),
-    epistemic_mode: packet.epistemic_mode,
-    origin: (packet.origin as RulingPacket["origin"] | undefined) ?? origin(),
-    items: packet.items.map((item) => ({
-      item_id: item.item_id,
-      client_id: item.item_id,
-      feature: "",
-      adapter: "",
-      inputs_sha256: item.inputs_sha256,
-      answer: { kind: "preview" as const },
-      show: {},
-    })),
-    answers: answersRecord(packet),
-  };
-}
-
-function answersRecord(packet: PacketV2 & Record<string, unknown>): Record<string, SavedAnswerEntry> {
-  const fromPacket = packet.answers;
-  if (fromPacket && typeof fromPacket === "object" && !Array.isArray(fromPacket)) {
-    return fromPacket as Record<string, SavedAnswerEntry>;
-  }
-  const saved = packet.saved_answers;
-  if (!Array.isArray(saved)) return {};
-  const out: Record<string, SavedAnswerEntry> = {};
-  saved.forEach((entry, index) => {
-    const rec = entry as SavedAnswerEntry & { item_id?: string; client_id?: string };
-    const id = rec.item_id ?? rec.client_id ?? packet.items[index]?.item_id;
-    if (typeof id === "string") out[id] = rec;
-  });
-  return out;
-}
 
 class FakeEs implements LocalEventSource {
   onerror: ((ev: unknown) => void) | null = null;
@@ -272,6 +240,7 @@ async function liveLocalChannel(
       return json({ ok: true, epistemic_mode: packet.epistemic_mode, read_only: readOnly });
     }
     if (url.endsWith("/packet")) {
+      const v2 = (packet as RulingPacket & { schema?: string }).schema === "doquet/2";
       return json({
         packet_v: 2,
         packet_id: packet.packet_id,
@@ -282,6 +251,7 @@ async function liveLocalChannel(
         items: packet.items,
         revs,
         answers,
+        ...(v2 ? { packet } : {}),
       });
     }
     if (url.endsWith("/rule")) {
@@ -1679,7 +1649,7 @@ test("H2: blind ack with needs_quote reloads from packet answers and from a chan
   mountedPacket.target.remove();
   fromPacket.destroy();
 
-  const live = await liveLocalChannel(channelPacketFromV2({ ...packet, answers: saved }));
+  const live = await liveLocalChannel({ ...packet, answers: saved } as unknown as RulingPacket);
   expect(live.status).toBe("live");
   expect(live.snapshot?.answers["ack-1"]?.answer).toEqual({
     action: "ack",
@@ -5172,3 +5142,244 @@ test("RulingShell first load from a live blind reply shows the v2 card and saved
     mounted.restoreFetch();
   }
 }, 15_000);
+
+function leakyBlindChoicePacket(): PacketV2 {
+  const item = choiceItem("live-1", { title: "V2-CARD-TEXT-UNIQUE" });
+  return {
+    schema: "doquet/2",
+    epistemic_mode: "blind",
+    catalog: CATALOG_ID,
+    a2ui_version: "1.0",
+    packet_id: "pkt-live-reply",
+    created_at: "2026-12-18T00:00:00Z",
+    origin: origin(),
+    views: [{ id: "stack", type: "stack" }],
+    default_view: "stack",
+    items: [
+      {
+        ...item,
+        facets: { deck: "alpha" },
+        data: {
+          item: { title: "V2-CARD-TEXT-UNIQUE", body: "V2-CARD-TEXT-UNIQUE body" },
+          agent: { suggested: "SECRET-SUGGESTION-TEXT" },
+        },
+      },
+    ],
+  };
+}
+
+test("RulingShell refuses a triage reply over a blind packet and hides the suggestion", async () => {
+  const packet = leakyBlindChoicePacket();
+  const reply = {
+    packet_v: 2,
+    packet_id: packet.packet_id,
+    epistemic_mode: "triage",
+    read_only: false,
+    total_open_count: 1,
+    remaining_count: 0,
+    items: [
+      {
+        item_id: "live-1",
+        client_id: "live-1",
+        show: { text: "OLD-SHAPED-ITEM-TEXT" },
+      },
+    ],
+    packet,
+    answers: {},
+    revs: {},
+  };
+  const prevFetch = globalThis.fetch;
+  if ((globalThis as { __v2ShellDom?: boolean }).__v2ShellDom === true) {
+    document.getElementById("mrx-ruling-packet")?.remove();
+  }
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/session")) {
+      return json({ ok: true, epistemic_mode: "triage", read_only: false });
+    }
+    if (url.endsWith("/packet") || url.endsWith("/next-page")) {
+      return json(reply);
+    }
+    return json({}, 404);
+  }) as typeof fetch;
+  const mounted = await mountClient("src/ruling/components/RulingShell.svelte", {});
+  try {
+    await settle();
+    await waitFor(
+      () =>
+        (mounted.target.textContent ?? "").includes("V2-CARD-TEXT-UNIQUE") ||
+        (mounted.target.textContent ?? "").includes("triage") ||
+        (mounted.target.textContent ?? "").includes("can't be shown"),
+      2000,
+    );
+    expect(mounted.target.textContent).not.toContain("SECRET-SUGGESTION-TEXT");
+    expect(mounted.target.textContent).not.toContain("OLD-SHAPED-ITEM-TEXT");
+    expect(mounted.target.textContent).not.toContain("V2-CARD-TEXT-UNIQUE");
+    expect(mounted.target.innerHTML).not.toContain("v2-host");
+  } finally {
+    mounted.unmount(mounted.instance);
+    mounted.target.remove();
+    globalThis.fetch = prevFetch;
+  }
+}, 15_000);
+
+test("next page refuses a triage reply over a blind packet and hides the suggestion", async () => {
+  const page1 = v2Packet(
+    [
+      {
+        ...choiceItem("page-1", { title: "First page item" }),
+        facets: { deck: "alpha" },
+        data: { item: { title: "First page item", body: "First page item body" } },
+      },
+    ],
+    {
+      epistemic_mode: "blind",
+      views: [{ id: "stack", type: "stack" }],
+      default_view: "stack",
+    },
+  );
+  const leakyPage2 = leakyBlindChoicePacket();
+  const listeners = new Set<() => void>();
+  const channel: RulingChannel = {
+    status: "live",
+    epistemicMode: "blind",
+    readOnly: false,
+    canRule: true,
+    accessNote: "",
+    lastError: null,
+    snapshot: {
+      packet_v: 2,
+      packet_id: page1.packet_id,
+      epistemic_mode: "blind",
+      read_only: false,
+      total_open_count: 2,
+      still_open_count: 2,
+      remaining_count: 1,
+      items: channelPacketFromV2(page1).items,
+      revs: {},
+      answers: {},
+      packet: { ...page1, items: page1.items } as unknown as RulingPacket,
+    },
+    async submitRule() {
+      return { ok: true, new_rev: 1 };
+    },
+    async nextPage() {
+      channel.snapshot = {
+        packet_v: 2,
+        packet_id: leakyPage2.packet_id,
+        epistemic_mode: "triage",
+        read_only: false,
+        total_open_count: 2,
+        still_open_count: 1,
+        remaining_count: 0,
+        items: channelPacketFromV2(leakyPage2).items,
+        revs: {},
+        answers: {},
+        packet: leakyPage2 as unknown as RulingPacket,
+      };
+      for (const listener of listeners) listener();
+      return true;
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    destroy() {},
+  };
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet: page1,
+    channelFactory: () => channel,
+  });
+  await settle();
+  mounted.flushSync();
+  expect(mounted.target.textContent).toContain("First page item");
+  clickButton(mounted.target, "Load next");
+  await waitFor(
+    () =>
+      (mounted.target.textContent ?? "").includes("SECRET-SUGGESTION-TEXT") ||
+      (mounted.target.textContent ?? "").includes("V2-CARD-TEXT-UNIQUE") ||
+      (mounted.target.textContent ?? "").includes("triage") ||
+      (mounted.target.textContent ?? "").includes("Could not load"),
+    2000,
+  );
+  mounted.flushSync();
+  expect(mounted.target.textContent).not.toContain("SECRET-SUGGESTION-TEXT");
+  expect(mounted.target.textContent).not.toContain("V2-CARD-TEXT-UNIQUE");
+  expect(mounted.target.textContent).toContain("First page item");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+});
+
+test("RulingShell with window.claude shows a blind packet and its saved answer", async () => {
+  const packet = v2Packet(
+    [
+      {
+        ...choiceItem("saved-1", { title: "Saved blind card" }),
+        facets: { deck: "alpha" },
+        data: { item: { title: "Saved blind card", body: "Saved blind body" } },
+      },
+    ],
+    {
+      epistemic_mode: "blind",
+      saved_answers: [
+        {
+          item_id: "saved-1",
+          answer: { value: "promote_to_spec" },
+          rewrite: null,
+          ruled_at: "2026-12-18T01:00:00Z",
+        },
+      ],
+    },
+  );
+  const prevClaude = (window as Window & { claude?: unknown }).claude;
+  (window as Window & { claude?: unknown }).claude = {
+    async use() {
+      return null;
+    },
+  };
+  let mounted: Awaited<ReturnType<typeof mountClient>> | undefined;
+  try {
+    mounted = await mountClient("src/ruling/components/RulingShell.svelte", {}, packet);
+    await settle();
+    await waitFor(() => (mounted?.target.textContent ?? "").includes("Saved blind card"), 2000);
+    expect(mounted.target.textContent).toContain("Saved blind card");
+    const saved = [...mounted.target.querySelectorAll("button")].find(
+      (entry) =>
+        (entry.textContent ?? "").includes("Write a spec") && entry.getAttribute("aria-pressed") === "true",
+    );
+    expect(saved).toBeDefined();
+    expect(mounted.target.textContent).not.toContain("calibration check");
+  } finally {
+    if (mounted) {
+      mounted.unmount(mounted.instance);
+      mounted.target.remove();
+    }
+    (window as Window & { claude?: unknown }).claude = prevClaude;
+    document.getElementById("mrx-ruling-packet")?.remove();
+  }
+}, 15_000);
+
+test("mounting V2Shell with a channelFactory that throws BlindIsolationError shows the safe text", async () => {
+  const packet = v2Packet(
+    [
+      {
+        ...choiceItem("idea-1", { title: "Mount card" }),
+        facets: { deck: "alpha" },
+        data: { item: { title: "Mount card", body: "Mount card body" } },
+      },
+    ],
+    { epistemic_mode: "blind" },
+  );
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => {
+      throw new BlindIsolationError("blind_mode_leakage", "hidden leak detail");
+    },
+  });
+  await settle();
+  mounted.flushSync();
+  expect(mounted.target.textContent).toContain(BLIND_REFUSAL_TEXT);
+  expect(mounted.target.textContent).not.toContain("hidden leak detail");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+});

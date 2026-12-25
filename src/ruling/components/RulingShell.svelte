@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { BLIND_REFUSAL_TEXT, refusalText } from "../blind-filter";
   import { readEmbeddedPacket, readWorkbenchApiMeta } from "../channel-factory";
-  import { loadPacket, packetFromReply } from "../v2/load";
+  import { loadPacket, loadReply } from "../v2/load";
   import type { LoadError, PacketV2 } from "../v2/types";
   import V2Shell from "../v2/V2Shell.svelte";
 
@@ -16,13 +16,16 @@
   }
 
   /** Every packet goes through loadPacket. Old packets are refused there. */
-  function acceptRaw(raw: unknown): void {
-    const loaded = loadPacket(raw);
+  function acceptLoaded(loaded: ReturnType<typeof loadPacket>): void {
     if (!loaded.ok) {
       loadErrors = loaded.errors;
       return;
     }
     v2Packet = loaded.packet;
+  }
+
+  function acceptRaw(raw: unknown): void {
+    acceptLoaded(loadPacket(raw));
   }
 
   /**
@@ -55,7 +58,7 @@
         if (!res.ok) {
           throw new Error(`Failed to fetch workbench packet (${res.status})`);
         }
-        acceptRaw(packetFromReply(await res.json()));
+        acceptLoaded(loadReply(await res.json()));
       }
     } catch (err) {
       errorMsg = refusalText(err);
