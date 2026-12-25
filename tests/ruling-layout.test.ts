@@ -229,16 +229,19 @@ test("the tools are not in the page until the search button opens them", async (
 });
 
 test("TabBar still exposes the search button; the v2 host leaves the sheet closed", () => {
-  const src = readFileSync(root + "/src/ruling/components/TabBar.svelte", "utf8");
+  const src = readFileSync(root + "/src/ui/components/TabBar.svelte", "utf8");
   expect(src).toContain('aria-label={searchLabel}');
   expect(src).toContain("Search and filters");
+  // The frame gives the tabs a search button only when the page passes its tools, and the v2 host does.
+  const frame = readFileSync(root + "/src/ui/components/FeedHost.svelte", "utf8");
+  expect(frame).not.toContain("onSearch={() => {}}");
+  expect(frame).toMatch(/onSearch=\{tools \? toggleTools : undefined\}/);
   const host = readFileSync(root + "/src/ruling/v2/views/ViewHost.svelte", "utf8");
-  expect(host).not.toContain("onSearch={() => {}}");
-  expect(host).toMatch(/onSearch=/);
+  expect(host).toMatch(/\{#snippet tools\(\)\}\s*<FilterPanel/);
 });
 
 test("the sheet is a labelled modal dialog with a close button, and it closes on Escape", () => {
-  const src = readFileSync(root + "/src/ruling/v2/views/ViewHost.svelte", "utf8");
+  const src = readFileSync(root + "/src/ui/components/FeedHost.svelte", "utf8");
   expect(src).toContain('role="dialog"');
   expect(src).toContain('aria-modal="true"');
   expect(src).toContain('aria-label="Search and filters"');
@@ -344,7 +347,7 @@ test("the search button is present while the tools are closed", async () => {
 });
 
 test("the active tab uses the accent, not the rose, and the search button the keep fill", () => {
-  const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
+  const css = (readFileSync(root + "/src/styles/ui.css", "utf8") + readFileSync(root + "/src/styles/ruling.css", "utf8"));
   expect(css).toMatch(/\.rl-tab\[aria-pressed="true"\]\s*\{\s*background:\s*var\(--accent\);\s*color:\s*var\(--on-accent\);/);
   expect(css).toMatch(/\.rl-search-btn\s*\{[^}]*background:\s*var\(--verdict-keep\);[^}]*color:\s*var\(--on-verdict-keep\)/);
   expect(css).toMatch(/\.rl-search-btn\s*\{[^}]*min-width:\s*48px;[^}]*min-height:\s*48px/);
@@ -352,7 +355,7 @@ test("the active tab uses the accent, not the rose, and the search button the ke
 });
 
 test("the toolbar tabs fit a narrow screen: nowrap, tight padding, count as a corner badge", () => {
-  const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
+  const css = (readFileSync(root + "/src/styles/ui.css", "utf8") + readFileSync(root + "/src/styles/ruling.css", "utf8"));
   const rule = (sel: string) => {
     const m = css.match(new RegExp(`${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`));
     expect(m).not.toBeNull();
@@ -376,12 +379,12 @@ test("the toolbar tabs fit a narrow screen: nowrap, tight padding, count as a co
 });
 
 test("the batch checkbox sits in a 44px label", () => {
-  const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
+  const css = (readFileSync(root + "/src/styles/ui.css", "utf8") + readFileSync(root + "/src/styles/ruling.css", "utf8"));
   expect(css).toMatch(/\.wb-checkbox-cell\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px/);
 });
 
 test("TabBar imports nothing from triage, blind or the editor link", () => {
-  const src = readFileSync(join(root, "src/ruling/components/TabBar.svelte"), "utf8");
+  const src = readFileSync(join(root, "src/ui/components/TabBar.svelte"), "utf8");
   expect(src).not.toContain("triage-filter");
   expect(src).not.toContain("blind-filter");
   expect(src).not.toContain("WaiversPreview");

@@ -5,7 +5,9 @@ Exports:
 
 - `doquet/ruling`: `src/ruling/index.ts` (types, blind and triage filters, word diff, channels, channel factory)
 - `doquet/ruling/components/*`: Svelte components in `src/ruling/components/`
-- `doquet/styles/*`: `src/styles/{tokens,fonts,ruling}.css`
+- `doquet/ui`: `src/ui/index.ts` (helpers for the card layout and the `FeedTab` type)
+- `doquet/ui/components/*`: `FeedHost`, `FeedCard`, `StackCard` and `TabBar` in `src/ui/components/`
+- `doquet/styles/*`: `src/styles/{tokens,fonts,ui,ruling}.css`
 
 The channel factory reads and writes the `cisternal_rulings` collection, which is the collection the cisternal ruling importer reads.
 
@@ -122,6 +124,31 @@ A ruling may set `note` to `"none"`, `"optional"` or `"required"`. Ack, approve 
   ]
 }
 ```
+
+## The card layout (`doquet/ui`)
+
+The ruling pages are built on a few pieces that know nothing about rulings, so other apps can use them:
+
+- `FeedHost`: the page frame. The content comes first, then the tabs. On a phone the tabs float at the bottom with a search button, and search opens as a bottom sheet. On a wider screen the tabs sit under the content, and search opens as a panel.
+- `FeedCard`: one card in a list. A select button wraps the row, and the current card shows its `choices` under it.
+- `StackCard`: the one card that is up now, in the stack view. It reports left and right swipes to `onSwipe`, and a swipe that starts in a text field does nothing.
+- `TabBar`: the tabs, used by `FeedHost`.
+
+```svelte
+<script lang="ts">
+  import FeedHost from "doquet/ui/components/FeedHost.svelte";
+  import StackCard from "doquet/ui/components/StackCard.svelte";
+  import "doquet/styles/fonts.css";
+  import "doquet/styles/tokens.css";
+  import "doquet/styles/ui.css";
+</script>
+
+<FeedHost tabs={[{ key: "now", label: "Now" }, { key: "done", label: "Done" }]} {activeTab} {onTab} {narrow}>
+  <StackCard onSwipe={(direction) => …}>…</StackCard>
+</FeedHost>
+```
+
+The page decides what is counted. A tab shows a count only when it is given one, and there is a search button only when a `tools` snippet is passed. `ui.css` styles these pieces. `ruling.css` adds only the ruling parts (progress, verdict buttons), so a page outside doquet imports `fonts.css`, `tokens.css` and `ui.css`. `fonts.css` loads the fonts from `/assets/fonts/`, so copy `public/assets/fonts/` there.
 
 ## Python API
 

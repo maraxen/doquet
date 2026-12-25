@@ -1,5 +1,5 @@
 <script lang="ts">
-  import FeedCard from "../../components/FeedCard.svelte";
+  import FeedCard from "../../../ui/components/FeedCard.svelte";
   import { rangeIds } from "../../queue-groups";
   import { batchEligible, promoteRelayedEligible } from "../item-adapt";
   import type { ItemSurface } from "../surface";
@@ -318,15 +318,14 @@
           {/snippet}
           <div data-note-scope={surface?.noteScope ?? ""}>
             <FeedCard
-              item={item}
               current={currentRow}
-              {blind}
               identity={null}
               index={i}
               onSelect={() => (selectedId = item.item_id)}
               {body}
               action={eligible || showEditor ? action : undefined}
-              {verdicts}
+              choices={verdicts}
+              buttonClass="wb-queue-item-btn"
             />
           </div>
         {/each}

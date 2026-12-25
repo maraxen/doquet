@@ -209,7 +209,7 @@ test("sourceLine: file and local id from the last segment; never repeats the ada
 });
 
 test("neutral choices on the current card sit on the surface", () => {
-  const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
+  const css = (readFileSync(root + "/src/styles/ui.css", "utf8") + readFileSync(root + "/src/styles/ruling.css", "utf8"));
   expect(css).toMatch(/\.rl-card-current \.rl-choice-neutral\s*\{\s*background:\s*var\(--surface\);\s*color:\s*var\(--on-verdict-neutral\);/);
 });
 
@@ -261,13 +261,13 @@ test("large binary verdicts show [y] and [n] by value; compact and non-binary do
 });
 
 test("disabled opacity is a token", () => {
-  const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
+  const css = (readFileSync(root + "/src/styles/ui.css", "utf8") + readFileSync(root + "/src/styles/ruling.css", "utf8"));
   expect(css).not.toMatch(/opacity:\s*0\.\d/);
   expect(readFileSync(root + "/src/styles/tokens.css", "utf8")).toContain("--opacity-disabled: 0.45;");
 });
 
 test("verdict styles use tokens only and keep a 44px minimum", () => {
-  const css = readFileSync(root + "/src/styles/ruling.css", "utf8");
+  const css = (readFileSync(root + "/src/styles/ui.css", "utf8") + readFileSync(root + "/src/styles/ruling.css", "utf8"));
   const rule = (sel: string) => {
     const m = css.match(new RegExp(`${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`));
     expect(m).not.toBeNull();
