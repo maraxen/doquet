@@ -618,14 +618,9 @@ test("A3: blind queue groups under headings, has the three regions, and labels s
 // --- A4: sheet-only items on the blind page: text only, no ids, nothing selectable -------
 
 test("A4: blind page lists sheet-only items as plain text with no ids and no tag words", async () => {
-  const packet = v2BlindPacket({
-    items: [v2BlindItem({ item_id: "blind_a4_main" })],
-    sheet_only: ["blind_a4_sheet_one", "blind_a4_sheet_two"],
-    sheet_items: [
-      { item_id: "blind_a4_sheet_one", text: "Sheet claim about scope." },
-      { item_id: "blind_a4_sheet_two", text: "(figure)" },
-    ],
-  });
+  const packet = JSON.parse(
+    readFileSync(join(root, "fixtures/ruling/blind-isolation-v2/a4-sheet.json"), "utf8"),
+  ) as PacketV2;
   const html = await renderBlindPacket(packet);
   expect(html).toContain("The method improves accuracy on every benchmark.");
   expect(html).toContain("2 items need the offline sheet");
@@ -640,14 +635,9 @@ test("A4: blind page lists sheet-only items as plain text with no ids and no tag
 });
 
 test("A4: blind sheet-only text is present in every view and ids stay out of text and attributes", async () => {
-  const packet = v2BlindPacket({
-    items: [v2BlindItem({ item_id: "blind_a4_main" })],
-    sheet_only: ["blind_a4_sheet_one", "blind_a4_sheet_two"],
-    sheet_items: [
-      { item_id: "blind_a4_sheet_one", text: "Sheet claim about scope." },
-      { item_id: "blind_a4_sheet_two", text: "(figure)" },
-    ],
-  });
+  const packet = JSON.parse(
+    readFileSync(join(root, "fixtures/ruling/blind-isolation-v2/a4-sheet.json"), "utf8"),
+  ) as PacketV2;
   const loaded = (await import("./helpers/v2-ssr")).loadOrThrow(packet);
   for (const view of ["list", "stack", "board"] as const) {
     const html = await (await import("./helpers/v2-ssr")).renderV2Shell({

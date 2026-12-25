@@ -1,0 +1,37 @@
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "triage",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "views": [
+    {
+      "id": "list",
+      "type": "list"
+    },
+    {
+      "id": "stack",
+      "type": "stack"
+    }
+  ],
+  "default_view": "list",
+  "items": [],
+  "origin": {
+    "host": "local",
+    "store_kind": "x",
+    "store_path": "y",
+    "session_id": "s",
+    "task_id": "t"
+  },
+  "packet_id": "p",
+  "created_at": "2026-12-18T00:00:00Z",
+  "sheet_items": [
+    {
+      "item_id": "sheet_id_a4_one",
+      "text": "First sheet figure"
+    }
+  ],
+  "sheet_only": [
+    "sheet_id_a4_one",
+    "sheet_id_a4_two"
+  ]
+}

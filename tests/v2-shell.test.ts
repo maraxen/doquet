@@ -4230,48 +4230,8 @@ test("repeated candidate ids still render the conflict card", async () => {
 
 test("conflict_choice with repeated candidate ids still loads and renders", async () => {
   const raw = JSON.parse(
-    readFileSync(join(fixtures, "producers-v2/conflict-prose.json"), "utf8"),
+    readFileSync(join(fixtures, "shell-v2/conflict-dup-candidates.json"), "utf8"),
   ) as PacketV2;
-  const item = raw.items[0]!;
-  const agent = (item.data.agent ?? {}) as Record<string, unknown>;
-  const meta = (agent.triage_meta ?? {}) as Record<string, unknown>;
-  item.data.agent = {
-    ...agent,
-    triage_meta: {
-      ...meta,
-      relayed_candidates: [
-        { ruling_id: "r-dup", verdicts: { claim_scope: "mild" }, rewrite: "First rewrite." },
-        { ruling_id: "r-dup", verdicts: { claim_scope: "clear" }, rewrite: "Second rewrite." },
-      ],
-    },
-  };
-  if (item.ruling.kind === "conflict") {
-    item.ruling.candidates = [
-      { ruling_id: "r-dup", verdicts: { claim_scope: "mild" }, rewrite: "First rewrite." },
-    ];
-  }
-  const root = item.card.find((node) => node.id === "root");
-  if (root && Array.isArray(root.children)) {
-    root.children = [
-      ...root.children.filter((id) => id !== "conflict" && id !== "rewrite"),
-      "relay-id-0",
-      "relay-verdicts-0",
-      "relay-rewrite-0",
-      "relay-id-1",
-      "relay-verdicts-1",
-      "relay-rewrite-1",
-      "conflict",
-      "rewrite",
-    ];
-  }
-  item.card.push(
-    { id: "relay-id-0", component: "Text", text: "r-dup" },
-    { id: "relay-verdicts-0", component: "Text", text: JSON.stringify({ claim_scope: "mild" }) },
-    { id: "relay-rewrite-0", component: "Text", text: "First rewrite." },
-    { id: "relay-id-1", component: "Text", text: "r-dup" },
-    { id: "relay-verdicts-1", component: "Text", text: JSON.stringify({ claim_scope: "clear" }) },
-    { id: "relay-rewrite-1", component: "Text", text: "Second rewrite." },
-  );
   const loaded = loadPacket(raw);
   expect(loaded.ok).toBe(true);
   if (!loaded.ok) return;

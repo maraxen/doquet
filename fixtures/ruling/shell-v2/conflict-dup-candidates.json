@@ -1,0 +1,269 @@
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "triage",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "views": [
+    {
+      "id": "list",
+      "type": "list"
+    },
+    {
+      "id": "stack",
+      "type": "stack"
+    }
+  ],
+  "default_view": "list",
+  "items": [
+    {
+      "item_id": "conflict_item_001",
+      "inputs_sha256": "abababababababababababababababababababababababababababababababab",
+      "ruling": {
+        "kind": "conflict",
+        "tags": [
+          "claim_scope"
+        ],
+        "severities": [
+          "clear",
+          "mild"
+        ],
+        "allow_rewrite": true,
+        "candidates": [
+          {
+            "ruling_id": "r-dup",
+            "verdicts": {
+              "claim_scope": "mild"
+            },
+            "rewrite": "First rewrite."
+          }
+        ]
+      },
+      "data": {
+        "item": {
+          "title": "The benchmark proves a tenfold speedup on every target.",
+          "text": "The benchmark proves a tenfold speedup on every target.",
+          "adapter": "prose.triage"
+        },
+        "agent": {
+          "triage_meta": {
+            "workflow_status": "conflict",
+            "source": "judge",
+            "disagreement": "conflict",
+            "is_probe": true,
+            "detector_rules": [
+              "R_UNIVERSAL_QUANTIFIER"
+            ],
+            "pattern_cluster": {
+              "cluster_id": "cl_speed_1",
+              "label": "Universal speed claim",
+              "tag": "claim_scope",
+              "detector_rules": [
+                "R_UNIVERSAL_QUANTIFIER"
+              ],
+              "surface": "slide_text",
+              "sentence_shape": "proves <N> on every <Y>",
+              "n": 4,
+              "n_clear": 3,
+              "n_mild": 1,
+              "cohort_share": 0.25,
+              "seeded_n": 2
+            },
+            "suggestion": "Scope the speedup to the measured target.",
+            "quote": "tenfold speedup on every target",
+            "reason": "Only one target was measured.",
+            "relayed_candidates": [
+              {
+                "ruling_id": "r-dup",
+                "verdicts": {
+                  "claim_scope": "mild"
+                },
+                "rewrite": "First rewrite."
+              },
+              {
+                "ruling_id": "r-dup",
+                "verdicts": {
+                  "claim_scope": "clear"
+                },
+                "rewrite": "Second rewrite."
+              }
+            ]
+          },
+          "suggested": "Scope the speedup to the measured target.",
+          "reason": "Scope the speedup to the measured target."
+        }
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": {
+            "@path": "/item/title"
+          },
+          "children": [
+            "text",
+            "adapter",
+            "workflow",
+            "source",
+            "disagreement",
+            "probe",
+            "quote",
+            "reason",
+            "rules",
+            "cluster-label",
+            "cluster-shape",
+            "cluster-n",
+            "cluster-clear",
+            "cluster-share",
+            "relay-id-0",
+            "relay-verdicts-0",
+            "relay-rewrite-0",
+            "relay-id-1",
+            "relay-verdicts-1",
+            "relay-rewrite-1",
+            "suggestion",
+            "conflict",
+            "rewrite"
+          ]
+        },
+        {
+          "id": "text",
+          "component": "Text",
+          "text": "The benchmark proves a tenfold speedup on every target."
+        },
+        {
+          "id": "adapter",
+          "component": "Text",
+          "text": "prose.triage"
+        },
+        {
+          "id": "workflow",
+          "component": "Text",
+          "text": "conflict"
+        },
+        {
+          "id": "source",
+          "component": "Text",
+          "text": "judge"
+        },
+        {
+          "id": "disagreement",
+          "component": "Text",
+          "text": "conflict"
+        },
+        {
+          "id": "probe",
+          "component": "Text",
+          "text": "probe"
+        },
+        {
+          "id": "quote",
+          "component": "Quote",
+          "text": "tenfold speedup on every target"
+        },
+        {
+          "id": "reason",
+          "component": "Text",
+          "text": "Only one target was measured."
+        },
+        {
+          "id": "rules",
+          "component": "Tags",
+          "values": [
+            "R_UNIVERSAL_QUANTIFIER"
+          ]
+        },
+        {
+          "id": "cluster-label",
+          "component": "Text",
+          "text": "Universal speed claim"
+        },
+        {
+          "id": "cluster-shape",
+          "component": "Text",
+          "text": "proves <N> on every <Y>"
+        },
+        {
+          "id": "cluster-n",
+          "component": "Text",
+          "text": "n=4"
+        },
+        {
+          "id": "cluster-clear",
+          "component": "Text",
+          "text": "clear=3, mild=1"
+        },
+        {
+          "id": "cluster-share",
+          "component": "Text",
+          "text": "share=25.0%"
+        },
+        {
+          "id": "relay-id-0",
+          "component": "Text",
+          "text": "r-dup"
+        },
+        {
+          "id": "relay-verdicts-0",
+          "component": "Text",
+          "text": "{\"claim_scope\":\"mild\"}"
+        },
+        {
+          "id": "relay-rewrite-0",
+          "component": "Text",
+          "text": "First rewrite."
+        },
+        {
+          "id": "relay-id-1",
+          "component": "Text",
+          "text": "r-dup"
+        },
+        {
+          "id": "relay-verdicts-1",
+          "component": "Text",
+          "text": "{\"claim_scope\":\"clear\"}"
+        },
+        {
+          "id": "relay-rewrite-1",
+          "component": "Text",
+          "text": "Second rewrite."
+        },
+        {
+          "id": "suggestion",
+          "component": "Suggestion",
+          "value": {
+            "@path": "/agent/suggested"
+          },
+          "text": {
+            "@path": "/agent/reason"
+          }
+        },
+        {
+          "id": "conflict",
+          "component": "ConflictSides"
+        },
+        {
+          "id": "rewrite",
+          "component": "ProseRewrite"
+        }
+      ],
+      "facets": {
+        "pattern_cluster": "cl_speed_1",
+        "is_probe": "probe",
+        "source": "judge"
+      }
+    }
+  ],
+  "origin": {
+    "host": "local",
+    "store_kind": "rubric_store",
+    "store_path": "store/conflict",
+    "session_id": "sess-conflict",
+    "task_id": "task-conflict"
+  },
+  "packet_id": "pkt-conflict-prose",
+  "created_at": "2026-12-18T00:00:00Z",
+  "title": "Conflict prose",
+  "sheet_only": [
+    "sheet-1"
+  ]
+}

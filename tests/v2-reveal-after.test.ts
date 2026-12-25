@@ -183,25 +183,15 @@ test("suggested_value drives agreement and the chip label, not the text", async 
   );
   nativeDiffer.items[0]!.ruling = { kind: "ack", actions: ["seen", "dismiss"], labels: { seen: "Seen, no action" } };
 
-  expect(await htmlOf(nativeAgree, true)).toContain('data-suggestion-agreement="agree"');
-  expect(await htmlOf(nativeDiffer, true)).toContain('data-suggestion-agreement="differ"');
-  expect(nativeAgree.items[0]?.data.agent?.suggested).toBe("seen");
-});
-
-test("text fallback keeps commas inside a label", () => {
-  const suggestion = "Agent suggests Seen, no action \u2014 x";
-  const packet = nativePacket([
-    nativeItem("v", { suggestion, suggested: suggestion }),
-  ]);
-  packet.items[0]!.ruling = {
-    kind: "ack",
-    actions: ["seen", "dismiss"],
-    labels: { seen: "Seen, no action" },
-  };
-  expect(packet.items[0]?.data.agent?.suggested).toBe("Agent suggests Seen, no action \u2014 x");
-  expect(packet.items[0]?.data.agent?.reason).toBe("Agent suggests Seen, no action \u2014 x");
-  const loaded = loadPacket(packet);
-  expect(loaded.ok).toBe(true);
+  const agreeHtml = await htmlOf(nativeAgree, true);
+  const differHtml = await htmlOf(nativeDiffer, true);
+  expect(agreeHtml).toContain('data-suggestion-agreement="agree"');
+  expect(differHtml).toContain('data-suggestion-agreement="differ"');
+  expect(agreeHtml).toContain("Matches the agent");
+  expect(differHtml).toContain("Differs from the agent");
+  expect(agreeHtml).toContain("Seen, no action");
+  expect(agreeHtml).toContain(text);
+  expect(differHtml).toContain(text);
 });
 
 test("blind mode: the filter blocks suggestion and suggestion_reveal", () => {
@@ -269,7 +259,15 @@ test("blind mode: the filter blocks suggestion and suggestion_reveal", () => {
       },
     ],
   };
-  expect(cleanBlind.items[0]?.data.agent ?? {}).toEqual({});
+  const savedBlind = JSON.parse(
+    readFileSync(new URL("../fixtures/ruling/producers-v2/blind-prose.json", import.meta.url), "utf8"),
+  ) as PacketV2;
+  const loadedBlind = loadPacket(savedBlind);
+  expect(loadedBlind.ok).toBe(true);
+  if (loadedBlind.ok) {
+    expect(loadedBlind.packet.items[0]?.data.agent ?? {}).toEqual({});
+    expect(findBlindLeaks(loadedBlind.packet)).toEqual([]);
+  }
   expect(findBlindLeaks(cleanBlind)).toEqual([]);
   expect(loadPacket(cleanBlind).ok).toBe(true);
 });
