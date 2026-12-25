@@ -3,7 +3,15 @@
   import A2uiCard from "../components/A2uiCard.svelte";
   import type { ItemSurface } from "../surface";
   import type { ItemV2, RulingState } from "../types";
-  import { keysBlockedByTarget, matchChoiceKey, keyMap, sortItems, swipeMap } from "./view-model";
+  import {
+    isSwipePointerType,
+    keysBlockedByTarget,
+    matchChoiceKey,
+    keyMap,
+    selectionAllowsSwipe,
+    sortItems,
+    swipeMap,
+  } from "./view-model";
 
   interface Props {
     items: ItemV2[];
@@ -38,6 +46,9 @@
   const surface = $derived(current ? surfaces.get(current.item_id) : undefined);
 
   let pointerStartX = $state<number | null>(null);
+  let swipePointerId: number | null = null;
+  const activePointers = new Set<number>();
+  let pinchBlocked = false;
   let cardEl = $state<HTMLElement | null>(null);
 
   const SWIPE_PX = 48;
@@ -134,24 +145,59 @@
     ruleCurrent(value);
   }
 
-  function onPointerDown(ev: PointerEvent): void {
-    if (keysBlockedByTarget(ev.target)) {
-      pointerStartX = null;
-      return;
-    }
-    pointerStartX = ev.clientX;
+  function dropSwipe(): void {
+    pointerStartX = null;
+    swipePointerId = null;
   }
 
-  function onPointerCancel(): void {
-    pointerStartX = null;
+  function releasePointer(pointerId: number): void {
+    activePointers.delete(pointerId);
+    if (pinchBlocked && activePointers.size === 0) pinchBlocked = false;
+  }
+
+  function onPointerDown(ev: PointerEvent): void {
+    if (!isSwipePointerType(ev.pointerType)) return;
+    if (ev.isPrimary) {
+      activePointers.clear();
+      dropSwipe();
+      pinchBlocked = false;
+    }
+    activePointers.add(ev.pointerId);
+    if (keysBlockedByTarget(ev.target)) {
+      dropSwipe();
+      return;
+    }
+    if (activePointers.size > 1) {
+      dropSwipe();
+      pinchBlocked = true;
+      return;
+    }
+    if (pinchBlocked) return;
+    pointerStartX = ev.clientX;
+    swipePointerId = ev.pointerId;
+  }
+
+  function onPointerCancel(ev: PointerEvent): void {
+    if (!activePointers.has(ev.pointerId) && swipePointerId !== ev.pointerId) return;
+    if (swipePointerId === ev.pointerId) dropSwipe();
+    releasePointer(ev.pointerId);
   }
 
   function onPointerUp(ev: PointerEvent): void {
-    if (pointerStartX === null) return;
+    const wasTracked = activePointers.has(ev.pointerId) || swipePointerId === ev.pointerId;
+    releasePointer(ev.pointerId);
+    if (pinchBlocked || !wasTracked) {
+      if (swipePointerId === ev.pointerId) dropSwipe();
+      return;
+    }
+    if (pointerStartX === null || swipePointerId === null) return;
+    if (ev.pointerId !== swipePointerId) return;
     const startX = pointerStartX;
-    pointerStartX = null;
+    dropSwipe();
+    if (!isSwipePointerType(ev.pointerType)) return;
     if (!current) return;
     if (keysBlockedByTarget(ev.target)) return;
+    if (!selectionAllowsSwipe(window.getSelection())) return;
     const dx = ev.clientX - startX;
     if (dx >= SWIPE_PX) handleSwipe("right");
     else if (dx <= -SWIPE_PX) handleSwipe("left");

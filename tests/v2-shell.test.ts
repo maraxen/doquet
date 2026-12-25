@@ -752,10 +752,10 @@ test("skip saves what v1 saves for Decide later", async () => {
   const card = skipMounted.target.querySelector("[data-stack-card]") as HTMLElement | null;
   expect(card).not.toBeNull();
   card?.dispatchEvent(
-    new window.PointerEvent("pointerdown", { bubbles: true, clientX: 180 }),
+    new window.PointerEvent("pointerdown", { bubbles: true, clientX: 180, pointerType: "touch" }),
   );
   card?.dispatchEvent(
-    new window.PointerEvent("pointerup", { bubbles: true, clientX: 40 }),
+    new window.PointerEvent("pointerup", { bubbles: true, clientX: 40, pointerType: "touch" }),
   );
   await waitFor(() => skipChannel.snapshot?.answers["idea-1"] !== undefined);
   expect(skipChannel.snapshot?.answers["idea-1"]?.answer).toEqual({ skipped: true });
