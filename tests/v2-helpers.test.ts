@@ -159,7 +159,7 @@ test("extra helper fixtures load and save the documented payloads", () => {
   }
 });
 
-test("read-only preview renders its action disabled", async () => {
+test("read-only preview renders an enabled Copy command button", async () => {
   const fixture = readFixture("preview");
   const loaded = loadPacket(fixture.packet);
   assert.equal(loaded.ok, true);
@@ -171,5 +171,6 @@ test("read-only preview renders its action disabled", async () => {
 
   const html = await renderV2Cards(loaded.packet);
   assert.match(html, /echo synthetic/);
-  assert.match(html, /<button[^>]*\bdisabled\b/);
+  assert.match(html, /Copy command/);
+  assert.doesNotMatch(html, /<button[^>]*\bdisabled\b/);
 });

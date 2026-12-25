@@ -1283,3 +1283,30 @@ kbd {
 .rl-wide .rl-detail {
   border-radius: var(--radius-2xl) var(--radius-2xl) var(--radius-2xl) var(--radius-s);
 }
+
+.a2ui-text {
+  margin: 0;
+  font-size: var(--text-m);
+  font-weight: 400;
+  color: var(--fg);
+}
+
+h2.a2ui-card-title {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.a2ui-field {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: var(--space-1);
+}
+
+.a2ui-field .wb-input,
+.a2ui-field .wb-textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
