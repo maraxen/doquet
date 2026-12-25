@@ -4,7 +4,8 @@
   interface Props {
     tabs: FeedTab[];
     active: string;
-    onTab: (key: string) => void;
+    /** Called when a button tab is pressed. Link tabs (with `href`) navigate instead. */
+    onTab?: (key: string) => void;
     /** Opens the search and filters. Without it there is no search button. */
     onSearch?: () => void;
     /** "toolbar" floats at the bottom of a phone; "rail" is stacked in the desktop rail. */
@@ -36,17 +37,28 @@
 <div class={`rl-tabbar rl-tabbar-${variant}`}>
   <nav class="rl-tabs" aria-label={label}>
     {#each tabs as t (t.key)}
-      <button
-        type="button"
-        class="rl-tab"
-        aria-pressed={active === t.key}
-        onclick={() => onTab(t.key)}
-      >
+      {#snippet inner()}
         <span class="rl-tab-label">{t.label}</span>
+        {#if t.dot}
+          <span class="rl-tab-dot" aria-hidden="true"></span>
+          {#if t.dotLabel}<span class="rl-sr">{t.dotLabel}</span>{/if}
+        {/if}
         {#if t.count != null}
           <span class="rl-tab-count">{t.count}</span>
         {/if}
-      </button>
+      {/snippet}
+      {#if t.href !== undefined}
+        <a class="rl-tab" href={t.href} aria-current={active === t.key ? "page" : undefined}>{@render inner()}</a>
+      {:else}
+        <button
+          type="button"
+          class="rl-tab"
+          aria-pressed={active === t.key}
+          onclick={() => onTab?.(t.key)}
+        >
+          {@render inner()}
+        </button>
+      {/if}
     {/each}
   </nav>
   {#if onSearch}

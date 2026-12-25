@@ -153,6 +153,38 @@
   color: var(--on-accent-human);
 }
 
+/* A link tab looks like a button tab, and the current one like a pressed one. */
+a.rl-tab {
+  text-decoration: none;
+}
+
+a.rl-tab[aria-current="page"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+a.rl-tab[aria-current="page"] .rl-tab-count {
+  background: var(--surface);
+  color: var(--accent);
+}
+
+/* Something is there: a mark, not a number. */
+.rl-tab-dot {
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--accent-human);
+}
+
+.rl-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .rl-tab:hover {
   background: var(--surface-high);
 }

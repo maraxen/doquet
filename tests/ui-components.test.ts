@@ -118,3 +118,19 @@ test("ui.css holds the frame, tabs, sheet and cards; ruling.css holds none of th
   expect(ui).not.toContain("rl-progress");
   expect(ui).not.toContain(".rl-rail");
 });
+
+test("a tab with an href is a link, marked current with aria-current; a dot has no number", async () => {
+  const html = await renderHost({
+    tabs: [
+      { key: "now", label: "Now", href: "#now" },
+      { key: "inbox", label: "Inbox", href: "#inbox", dot: true, dotLabel: ", something is waiting" },
+    ],
+    activeTab: "now",
+  });
+  expect(html).toMatch(/<a class="rl-tab" href="#now" aria-current="page">/);
+  expect(html).toMatch(/<a class="rl-tab" href="#inbox">/);
+  expect(html).toContain('<span class="rl-tab-dot" aria-hidden="true"></span>');
+  expect(html).toContain('<span class="rl-sr">, something is waiting</span>');
+  expect(html).not.toContain("rl-tab-count");
+  expect(html).not.toMatch(/<button[^>]*class="rl-tab"/);
+});
