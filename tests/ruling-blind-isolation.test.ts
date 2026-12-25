@@ -14,6 +14,8 @@ import {
 } from "../src/ruling/blind-filter";
 import { severityForKey } from "../src/ruling/severity-keys";
 import type { BlindRulingItem } from "../src/ruling/types";
+import { CATALOG_ID } from "../src/ruling/v2/catalog";
+import type { ItemV2, PacketV2, RulingSpecV2 } from "../src/ruling/v2/types";
 
 plugin({
   name: "svelte-server-compile",
@@ -62,6 +64,97 @@ function makeBlindItem(overrides: Partial<BlindRulingItem> = {}): BlindRulingIte
     ...overrides,
   };
 }
+
+function v2BlindItem(
+  over: {
+    item_id?: string;
+    ruling?: RulingSpecV2;
+    text?: string;
+    context?: string | null;
+    surface?: string | null;
+    facets?: ItemV2["facets"];
+  } = {},
+): ItemV2 {
+  const item_id = over.item_id ?? "blind_0123456789abcdef";
+  const text = over.text ?? "The method improves accuracy on every benchmark.";
+  const context = over.context === undefined ? "Deck: demo. Surface: slide_text." : over.context;
+  const surface = over.surface === undefined ? "slide_text" : over.surface;
+  const ruling: RulingSpecV2 = over.ruling ?? {
+    kind: "tags",
+    tags: ["claim_scope", "hedge_discipline"],
+    severities: ["clear", "mild"],
+    allow_rewrite: true,
+  };
+  const children = ["text"];
+  const card: ItemV2["card"] = [{ id: "text", component: "Text", text }];
+  if (typeof context === "string" && context !== "") {
+    children.push("context");
+    card.push({ id: "context", component: "Text", text: context });
+  }
+  if (typeof surface === "string" && surface !== "") {
+    children.push("surface");
+    card.push({ id: "surface", component: "Text", text: surface });
+  }
+  if (ruling.kind === "tags") {
+    children.push("tags");
+    card.push({ id: "tags", component: "TagVerdicts" });
+    if (ruling.allow_rewrite !== false) {
+      children.push("rewrite");
+      card.push({ id: "rewrite", component: "ProseRewrite" });
+    }
+  } else {
+    children.push("choices");
+    card.push({ id: "choices", component: "Choices" });
+  }
+  card.unshift({
+    id: "root",
+    component: "Card",
+    title: { "@path": "/item/title" },
+    children,
+  });
+  return {
+    item_id,
+    inputs_sha256: "a".repeat(64),
+    ruling,
+    data: {
+      item: {
+        title: text,
+        text,
+        ...(typeof context === "string" && context !== "" ? { context } : {}),
+        ...(typeof surface === "string" && surface !== "" ? { surface } : {}),
+      },
+    },
+    card,
+    facets: over.facets ?? { deck: "demo", surface: "slide_text", adapter: "prose.text" },
+  };
+}
+
+function v2BlindPacket(over: Record<string, unknown> = {}): PacketV2 & Record<string, unknown> {
+  return {
+    schema: "doquet/2",
+    epistemic_mode: "blind",
+    catalog: CATALOG_ID,
+    a2ui_version: "1.0",
+    views: [
+      { id: "list", type: "list" },
+      { id: "stack", type: "stack" },
+    ],
+    default_view: "list",
+    packet_id: "p-h1",
+    created_at: "2026-12-15T00:00:00Z",
+    origin: { host: "local", store_kind: "x", store_path: "y", session_id: "s", task_id: "t" },
+    items: [v2BlindItem()],
+    ...over,
+  };
+}
+
+const BINARY_PRESENT_ABSENT: RulingSpecV2 = {
+  kind: "choice",
+  choices: [
+    { value: "present", label: "Yes, defect present", key: "y" },
+    { value: "absent", label: "No, absent", key: "n" },
+  ],
+};
 
 test("Negative Control #1: projectBlindItem & assertBlindSafePacket reject triage_meta and nested forbidden keys", () => {
   expect(() =>
@@ -274,13 +367,10 @@ test("Negative Control #1: blind v2 path imports zero triage code and renders ze
 });
 
 function blindPacketForDom(): Record<string, unknown> {
-  return {
+  return v2BlindPacket({
     packet_id: "pkt-blind-ssr",
     created_at: "2026-12-18T00:00:00Z",
-    epistemic_mode: "blind",
-    origin: { host: "local", store_kind: "x", store_path: "y", session_id: "s", task_id: "t" },
-    items: [makeBlindItem()],
-  };
+  });
 }
 
 // --- H1: one blind gate over the whole packet ---------------------------------------------
@@ -363,7 +453,9 @@ test("H1: clean blind fixture passes", () => {
 });
 
 test("H1: shell shows banner on bad blind item", async () => {
-  const bad = blindPacket({ items: [{ ...makeBlindItem(), triage_meta: { workflow_status: "open" } }] });
+  const bad = v2BlindPacket({
+    items: [{ ...v2BlindItem(), triage_meta: { workflow_status: "open" } }],
+  });
   const g = globalThis as Record<string, unknown>;
   const prev = g.document;
   g.document = {
@@ -469,20 +561,16 @@ test("M-3: blind refuses top-level client_id_map, packet_salt and seed", () => {
 // --- A2: a blind binary answer shows its chosen label and moves aria-pressed ---------------
 
 test("A2: blind v2 shows the chosen binary label and moves aria-pressed", async () => {
-  const item = makeBlindItem({
-    client_id: "blind_binary_a2",
-    answer: { kind: "binary", positive: "present", negative: "absent" },
-  });
   const html = await renderV2List(
-    loadOrThrow({
-      packet_id: "pkt-blind-a2",
-      created_at: "2026-12-18T00:00:00Z",
-      epistemic_mode: "blind",
-      origin: { host: "local", store_kind: "x", store_path: "y", session_id: "s", task_id: "t" },
-      items: [item],
-      answers: { blind_binary_a2: { answer: { value: "present" }, rev: 2 } },
-      revs: { blind_binary_a2: 2 },
-    }),
+    loadOrThrow(
+      v2BlindPacket({
+        packet_id: "pkt-blind-a2",
+        created_at: "2026-12-18T00:00:00Z",
+        items: [v2BlindItem({ item_id: "blind_binary_a2", ruling: BINARY_PRESENT_ABSENT })],
+        answers: { blind_binary_a2: { answer: { value: "present" }, rev: 2 } },
+        revs: { blind_binary_a2: 2 },
+      }),
+    ),
   );
   expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>\s*Yes, defect present(?: \[y\])?\s*<\/button>/);
   expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*>\s*No, absent(?: \[n\])?\s*<\/button>/);
@@ -499,24 +587,21 @@ test("A3: assertBlindSafePacket keeps a string packet title and drops nothing el
 });
 
 test("A3: blind queue groups under headings, has the three regions, and labels skip Decide later", async () => {
-  const binary = { kind: "binary", positive: "present", negative: "absent" } as const;
   const items = [
-    makeBlindItem({ client_id: "blind_open_a3", answer: binary }),
-    makeBlindItem({ client_id: "blind_done_a3", answer: binary }),
-    makeBlindItem({ client_id: "blind_later_a3", answer: binary }),
+    v2BlindItem({ item_id: "blind_open_a3", ruling: BINARY_PRESENT_ABSENT }),
+    v2BlindItem({ item_id: "blind_done_a3", ruling: BINARY_PRESENT_ABSENT }),
+    v2BlindItem({ item_id: "blind_later_a3", ruling: BINARY_PRESENT_ABSENT }),
   ];
   const { html } = await renderPacketHtml(
-    {
+    v2BlindPacket({
       packet_id: "pkt-blind-a3",
       created_at: "2026-12-18T00:00:00Z",
-      epistemic_mode: "blind",
-      origin: { host: "local", store_kind: "x", store_path: "y", session_id: "s", task_id: "t" },
       items,
       answers: {
         blind_done_a3: { answer: { value: "present" }, rev: 1 },
         blind_later_a3: { answer: { skipped: true }, skipped: true, rev: 1 },
       },
-    },
+    }),
     { stack: false },
   );
 
@@ -533,17 +618,15 @@ test("A3: blind queue groups under headings, has the three regions, and labels s
 // --- A4: sheet-only items on the blind page: text only, no ids, nothing selectable -------
 
 test("A4: blind page lists sheet-only items as plain text with no ids and no tag words", async () => {
-  const packet = assertBlindSafePacket(
-    blindPacket({
-      items: [makeBlindItem({ client_id: "blind_a4_main" })],
-      sheet_only: ["blind_a4_sheet_one", "blind_a4_sheet_two"],
-      sheet_items: [
-        makeBlindItem({ client_id: "blind_a4_sheet_one", show: { text: "Sheet claim about scope." } }),
-        makeBlindItem({ client_id: "blind_a4_sheet_two", show: {} }),
-      ],
-    }),
-  );
-  const html = await renderBlindPacket(packet as unknown as Record<string, unknown>);
+  const packet = v2BlindPacket({
+    items: [v2BlindItem({ item_id: "blind_a4_main" })],
+    sheet_only: ["blind_a4_sheet_one", "blind_a4_sheet_two"],
+    sheet_items: [
+      { item_id: "blind_a4_sheet_one", text: "Sheet claim about scope." },
+      { item_id: "blind_a4_sheet_two", text: "(figure)" },
+    ],
+  });
+  const html = await renderBlindPacket(packet);
   expect(html).toContain("The method improves accuracy on every benchmark.");
   expect(html).toContain("2 items need the offline sheet");
   expect(html).toContain("Sheet claim about scope.");
@@ -557,16 +640,14 @@ test("A4: blind page lists sheet-only items as plain text with no ids and no tag
 });
 
 test("A4: blind sheet-only text is present in every view and ids stay out of text and attributes", async () => {
-  const packet = assertBlindSafePacket(
-    blindPacket({
-      items: [makeBlindItem({ client_id: "blind_a4_main" })],
-      sheet_only: ["blind_a4_sheet_one", "blind_a4_sheet_two"],
-      sheet_items: [
-        makeBlindItem({ client_id: "blind_a4_sheet_one", show: { text: "Sheet claim about scope." } }),
-        makeBlindItem({ client_id: "blind_a4_sheet_two", show: {} }),
-      ],
-    }),
-  );
+  const packet = v2BlindPacket({
+    items: [v2BlindItem({ item_id: "blind_a4_main" })],
+    sheet_only: ["blind_a4_sheet_one", "blind_a4_sheet_two"],
+    sheet_items: [
+      { item_id: "blind_a4_sheet_one", text: "Sheet claim about scope." },
+      { item_id: "blind_a4_sheet_two", text: "(figure)" },
+    ],
+  });
   const loaded = (await import("./helpers/v2-ssr")).loadOrThrow(packet);
   for (const view of ["list", "stack", "board"] as const) {
     const html = await (await import("./helpers/v2-ssr")).renderV2Shell({

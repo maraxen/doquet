@@ -1,0 +1,110 @@
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "blind",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "views": [
+    {
+      "id": "list",
+      "type": "list"
+    },
+    {
+      "id": "stack",
+      "type": "stack"
+    }
+  ],
+  "default_view": "list",
+  "items": [
+    {
+      "item_id": "blind_fig_0001",
+      "inputs_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "ruling": {
+        "kind": "choice",
+        "choices": [
+          {
+            "value": "present",
+            "label": "Yes, defect present",
+            "key": "y"
+          },
+          {
+            "value": "absent",
+            "label": "No, absent",
+            "key": "n"
+          }
+        ],
+        "positive": "present",
+        "negative": "absent"
+      },
+      "data": {
+        "item": {
+          "title": "Does the legend clip plotted marks?",
+          "text": "Does the legend clip plotted marks?",
+          "context": "Deck: figure-demo. Surface: figure.",
+          "surface": "figure",
+          "image_src": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2040%2020%22%3E%3Crect%20width%3D%2240%22%20height%3D%2220%22%20fill%3D%22%23ffffff%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2210%22%20r%3D%226%22%20fill%3D%22%231f5f8b%22%2F%3E%3C%2Fsvg%3E",
+          "target_width_px": 320,
+          "image_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 40 20\"><rect width=\"40\" height=\"20\" fill=\"#ffffff\"/><circle cx=\"12\" cy=\"10\" r=\"6\" fill=\"#1f5f8b\"/></svg>",
+          "image_png": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        }
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": {
+            "@path": "/item/title"
+          },
+          "children": [
+            "text",
+            "context",
+            "surface",
+            "image",
+            "choices"
+          ]
+        },
+        {
+          "id": "text",
+          "component": "Text",
+          "text": "Does the legend clip plotted marks?"
+        },
+        {
+          "id": "context",
+          "component": "Text",
+          "text": "Deck: figure-demo. Surface: figure."
+        },
+        {
+          "id": "surface",
+          "component": "Text",
+          "text": "figure"
+        },
+        {
+          "id": "image",
+          "component": "Image",
+          "src": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2040%2020%22%3E%3Crect%20width%3D%2240%22%20height%3D%2220%22%20fill%3D%22%23ffffff%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2210%22%20r%3D%226%22%20fill%3D%22%231f5f8b%22%2F%3E%3C%2Fsvg%3E",
+          "alt": "Visual subject under review",
+          "targetWidthPx": 320
+        },
+        {
+          "id": "choices",
+          "component": "Choices"
+        }
+      ],
+      "facets": {
+        "deck": "figure-demo",
+        "surface": "figure",
+        "adapter": "figure.check",
+        "feature": "fig_legend_clip"
+      }
+    }
+  ],
+  "origin": {
+    "host": "local",
+    "store_kind": "figure_store",
+    "store_path": "store/figures",
+    "session_id": "sess-fig",
+    "task_id": "task-fig"
+  },
+  "packet_id": "pkt-figure-review",
+  "created_at": "2026-12-18T00:00:00Z",
+  "title": "Figure review"
+}

@@ -1,0 +1,10 @@
+{
+  "unruled": [
+    "Park it",
+    "Reveal the agent suggestion only after a ruling.",
+    "Write a spec"
+  ],
+  "ruled": [
+    "Hidden until the owner rules."
+  ]
+}

@@ -4,9 +4,11 @@ import { plugin } from "bun";
 import { compile, compileModule } from "svelte/compiler";
 import { getBlindAnswerStatus } from "../src/ruling/blind-filter";
 import { savedEntryIsFine } from "../src/ruling/draft-state";
+import { choicesFor } from "../src/ruling/choices";
 import {
   computeWordDiff,
   filterTriageItems,
+  formatSeriesAssertionSummary,
   formatSeriesExpectedBound,
   getFreshnessBadgeLabel,
   getTriageAnswerStatus,
@@ -14,8 +16,15 @@ import {
   getTriageWorkflowStatus,
   isBatchEligible,
 } from "../src/ruling/triage-filter";
-import type { SeriesAssertionFailure, TriageRulingItem } from "../src/ruling/types";
+import type {
+  RulingAnswerSpec,
+  SeriesAssertionFailure,
+  TriageMeta,
+  TriageRulingItem,
+} from "../src/ruling/types";
+import { CATALOG_ID } from "../src/ruling/v2/catalog";
 import { loadPacket } from "../src/ruling/v2/load";
+import type { ItemV2, PacketV2, RulingSpecV2 } from "../src/ruling/v2/types";
 import { loadOrThrow, renderPacketHtml, renderV2List, renderV2Shell } from "./helpers/v2-ssr";
 
 plugin({
@@ -51,18 +60,229 @@ function makeTriageItems(): TriageRulingItem[] {
   return raw.items;
 }
 
+function textOf(value: unknown): string | undefined {
+  return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+function rulingFromAnswer(answer: RulingAnswerSpec, meta: TriageMeta | undefined): RulingSpecV2 {
+  if (answer.kind === "binary" || answer.kind === "classify") {
+    const built = choicesFor(answer);
+    const ruling: RulingSpecV2 & {
+      positive?: string;
+      negative?: string;
+      options?: string[];
+      labels?: Record<string, string>;
+    } = {
+      kind: "choice",
+      choices: built.map((choice) => {
+        const next: { value: string; label: string; key?: string } = {
+          value: choice.value,
+          label: choice.label,
+        };
+        if (answer.kind === "binary") {
+          if (choice.value === answer.positive) next.key = "y";
+          if (choice.value === answer.negative) next.key = "n";
+        }
+        return next;
+      }),
+    };
+    if (answer.kind === "binary") {
+      ruling.positive = answer.positive;
+      ruling.negative = answer.negative;
+    } else {
+      ruling.options = built.map((choice) => choice.value);
+    }
+    if (answer.labels) ruling.labels = answer.labels;
+    return ruling;
+  }
+  if (answer.kind === "tags") {
+    const { kind: _kind, ...rest } = answer;
+    return { kind: "tags", ...rest };
+  }
+  if (answer.kind === "conflict_choice") {
+    const { kind: _kind, ...rest } = answer;
+    const ruling: RulingSpecV2 = { kind: "conflict", ...rest };
+    const source = meta?.relayed_candidates;
+    if (ruling.kind === "conflict" && Array.isArray(source) && source.length > 0) {
+      ruling.candidates = source
+        .filter((entry) => typeof entry.ruling_id === "string" && entry.ruling_id !== "")
+        .map((entry) => ({
+          ruling_id: entry.ruling_id,
+          verdicts: entry.verdicts ?? {},
+          ...(typeof entry.rewrite === "string" || entry.rewrite === null ? { rewrite: entry.rewrite } : {}),
+          ...(typeof entry.owner_rewrite === "string" || entry.owner_rewrite === null
+            ? { owner_rewrite: entry.owner_rewrite }
+            : {}),
+        }));
+    }
+    return ruling;
+  }
+  if (answer.kind === "ack") {
+    const { kind: _kind, ...rest } = answer;
+    const ruling: RulingSpecV2 = { kind: "ack", ...rest };
+    if (answer.require_note === true && ruling.kind === "ack") ruling.note = "required";
+    if (ruling.kind === "ack" && ruling.needs_quote === undefined && meta?.needs_quote === true) {
+      ruling.needs_quote = true;
+    }
+    return ruling;
+  }
+  if (answer.kind === "approve") {
+    const { kind: _kind, ...rest } = answer;
+    const ruling: RulingSpecV2 = { kind: "approve", ...rest };
+    if (ruling.kind === "approve" && ruling.flow_lock === undefined && meta?.flow_lock === true) {
+      ruling.flow_lock = true;
+    }
+    return ruling;
+  }
+  const command = textOf(answer.command) ?? textOf(meta?.cli_command);
+  return command !== undefined ? { kind: "preview", command } : { kind: "preview" };
+}
+
+function v2ItemFromTriage(item: TriageRulingItem): ItemV2 {
+  const show = (item.show ?? {}) as Record<string, unknown>;
+  const meta = item.triage_meta;
+  const itemId = item.client_id || item.item_id;
+  const card: ItemV2["card"] = [];
+  const children: string[] = [];
+  const addText = (id: string, text: string) => {
+    card.push({ id, component: "Text", text });
+    children.push(id);
+  };
+  const title = textOf(show.text) ?? itemId;
+  if (textOf(show.text)) addText("text", show.text as string);
+  if (textOf(show.context)) addText("context", show.context as string);
+  if (textOf(item.adapter)) addText("adapter", item.adapter);
+  if (item.answer.kind === "approve") {
+    const runId = textOf(show.run_id) ?? textOf(meta?.run_id);
+    const outputPath = textOf(show.output_path) ?? textOf(meta?.output_path);
+    const sha = textOf(show.sha256) ?? textOf(meta?.sha256);
+    const fresh = show.fresh ?? meta?.fresh;
+    if (runId) addText("run-id", runId);
+    if (outputPath) addText("output-path", outputPath);
+    if (sha) addText("sha256", sha);
+    if (fresh === true) addText("fresh", "fresh");
+    if (fresh === false) addText("fresh", "stale");
+  }
+  if (item.answer.kind === "classify") {
+    const rule = textOf(show.rule) ?? textOf(meta?.rule);
+    const match = textOf(show.match) ?? textOf(meta?.match);
+    const field = textOf(show.field) ?? textOf(meta?.field);
+    const panel = textOf(show.panel) ?? textOf(meta?.panel);
+    if (rule) addText("rule", rule);
+    if (match) addText("match", match);
+    if (field) addText("field", field);
+    if (panel) addText("panel", panel);
+  }
+  if (meta) {
+    if (textOf(meta.workflow_status)) addText("workflow", meta.workflow_status);
+    if (textOf(meta.source)) addText("source", meta.source);
+    if (textOf(meta.tag)) addText("tag", meta.tag);
+    if (textOf(meta.severity)) addText("severity", meta.severity);
+    if (textOf(meta.reason)) addText("reason", meta.reason);
+    if (meta.source_freshness) {
+      const sf = meta.source_freshness;
+      addText("fresh-state", sf.state);
+      addText("fresh-figure", sf.figure_id);
+      if (textOf(sf.source_path)) addText("fresh-path", sf.source_path);
+      for (const [i, fa] of (sf.failed_assertions ?? []).entries()) {
+        addText(`fresh-count-${i}`, fa.name);
+        const op = fa.op === "eq" ? "" : `${fa.op} `;
+        addText(`fresh-count-detail-${i}`, `expected ${op}${fa.expected}, actual ${fa.actual}`);
+      }
+      for (const [i, fa] of (sf.failed_series_assertions ?? []).entries()) {
+        addText(`fresh-series-${i}`, fa.name);
+        addText(`fresh-series-detail-${i}`, formatSeriesAssertionSummary(fa));
+      }
+      for (const [i, err] of (sf.errors ?? []).entries()) {
+        addText(`fresh-err-${i}`, err);
+      }
+    }
+    if (Array.isArray(meta.relayed_candidates)) {
+      for (const [i, cand] of meta.relayed_candidates.entries()) {
+        if (typeof cand.ruling_id !== "string" || cand.ruling_id === "") continue;
+        addText(`relay-id-${i}`, cand.ruling_id);
+        if (cand.verdicts) addText(`relay-verdicts-${i}`, JSON.stringify(cand.verdicts));
+        const rewrite = textOf(cand.rewrite) ?? textOf(cand.owner_rewrite);
+        if (rewrite) addText(`relay-rewrite-${i}`, rewrite);
+      }
+    }
+  }
+  const ruling = rulingFromAnswer(item.answer, meta);
+  if (ruling.kind === "tags") {
+    card.push({ id: "tags", component: "TagVerdicts" });
+    children.push("tags");
+    if (ruling.allow_rewrite !== false) {
+      card.push({ id: "rewrite", component: "ProseRewrite" });
+      children.push("rewrite");
+    }
+  } else if (ruling.kind === "conflict") {
+    card.push({ id: "conflict", component: "ConflictSides" });
+    children.push("conflict");
+    if (ruling.allow_rewrite !== false) {
+      card.push({ id: "rewrite", component: "ProseRewrite" });
+      children.push("rewrite");
+    }
+  } else if (ruling.kind === "approve") {
+    if (ruling.candidates?.length) {
+      card.push({ id: "candidates", component: "Candidates" });
+      children.push("candidates");
+    }
+    card.push({ id: "choices", component: "Choices" });
+    children.push("choices");
+  } else if (ruling.kind === "preview") {
+    card.push({ id: "preview", component: "CommandPreview" });
+    children.push("preview");
+  } else {
+    card.push({ id: "choices", component: "Choices" });
+    children.push("choices");
+  }
+  card.unshift({
+    id: "root",
+    component: "Card",
+    title: { "@path": "/item/title" },
+    children,
+  });
+  return {
+    item_id: itemId,
+    inputs_sha256: item.inputs_sha256,
+    ruling,
+    data: {
+      item: { title, ...(textOf(show.text) ? { text: show.text } : {}) },
+      agent: meta ? { triage_meta: meta } : {},
+    },
+    card,
+  };
+}
+
+function sheetItemsOf(extra: Record<string, unknown>): Array<{ item_id: string; text: string }> {
+  const items = Array.isArray(extra.sheet_items) ? extra.sheet_items : [];
+  return items.map((entry) => {
+    const rec = entry as { client_id?: string; item_id?: string; show?: { text?: string } };
+    const id = rec.client_id || rec.item_id || "";
+    const text = textOf(rec.show?.text) ?? "(figure)";
+    return { item_id: id, text };
+  });
+}
+
 function triagePacket(
   items: TriageRulingItem[],
   extra: Record<string, unknown> = {},
-): Record<string, unknown> {
-  return {
+): PacketV2 & Record<string, unknown> {
+  const { sheet_items: _sheetItems, items: _ignored, ...rest } = extra;
+  const packet: PacketV2 & Record<string, unknown> = {
+    schema: "doquet/2",
+    epistemic_mode: "triage",
+    catalog: CATALOG_ID,
+    a2ui_version: "1.0",
     packet_id: "p",
     created_at: "2026-12-18T00:00:00Z",
-    epistemic_mode: "triage",
     origin: origin(),
-    items,
-    ...extra,
+    items: items.map(v2ItemFromTriage),
+    ...rest,
   };
+  const sheets = sheetItemsOf(extra);
+  if (sheets.length > 0) packet.sheet_items = sheets;
+  return packet;
 }
 
 async function renderTriage(
@@ -153,7 +373,7 @@ test("computeWordDiff computes word-level insertions and deletions", () => {
 });
 
 test("v2 triage cards render triage context and a read-only waivers preview (OQ-3)", async () => {
-  const raw = JSON.parse(readFileSync(root + "/fixtures/ruling/triage-mixed.json", "utf8"));
+  const raw = JSON.parse(readFileSync(root + "/fixtures/ruling/producers-v2/triage-mixed.json", "utf8"));
   const html = (await renderPacketHtml(raw, { stack: true })).html;
 
   expect(html).toContain("Universal hardware claim");
@@ -165,27 +385,13 @@ test("v2 triage cards render triage context and a read-only waivers preview (OQ-
   expect(html).toContain("Open in Editor");
 });
 
-test("a blind v1 packet loads through the translator onto the v2 shell", () => {
-  const loaded = loadPacket({
-    packet_id: "pkt-blind",
-    created_at: "2026-12-18T00:00:00Z",
-    epistemic_mode: "blind",
-    origin: origin(),
-    items: [
-      {
-        client_id: "blind_0123456789abcdef",
-        feature: "prose.rubric",
-        adapter: "prose.text",
-        inputs_sha256: "a".repeat(64),
-        answer: { kind: "binary", positive: "present", negative: "absent" },
-        show: { text: "Blind sentence." },
-        facets: { deck: "demo", surface: "slide_text", adapter: "prose.text" },
-      },
-    ],
-  });
+test("a blind v2 packet loads onto the v2 shell", () => {
+  const loaded = loadPacket(
+    JSON.parse(readFileSync(root + "/fixtures/ruling/producers-v2/blind-prose.json", "utf8")),
+  );
   expect(loaded.ok).toBe(true);
   if (loaded.ok) {
-    expect(loaded.translated).toBe(true);
+    expect(loaded.translated).toBe(false);
     expect(loaded.packet.epistemic_mode).toBe("blind");
   }
 });
@@ -808,7 +1014,7 @@ test("A3: a binary card has a Your ruling region", async () => {
   expect(html).toContain('aria-label="Your ruling"');
 });
 
-test("A3: a packet title is carried on the translated packet", () => {
+test("A3: a packet title is carried on the loaded packet", () => {
   const packet = loadOrThrow(triagePacket([a3Item("open_1", a3Binary)], { title: "Ideas to triage" }));
   expect(packet.title).toBe("Ideas to triage");
 });

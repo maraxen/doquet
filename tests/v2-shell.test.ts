@@ -209,8 +209,8 @@ function v2Packet(items: ItemV2[], extra: Record<string, unknown> = {}): PacketV
   return { ...loaded.packet, ...raw, items: loaded.packet.items };
 }
 
-function v1TriagePacket(): RulingPacket {
-  return JSON.parse(readFileSync(join(fixtures, "triage-mixed.json"), "utf8")) as RulingPacket;
+function v2TriagePacket(): PacketV2 {
+  return JSON.parse(readFileSync(join(fixtures, "producers-v2/triage-mixed.json"), "utf8")) as PacketV2;
 }
 
 function v1ChoicePacket(): RulingPacket {
@@ -535,8 +535,8 @@ function boardColumn(target: HTMLElement, label: string): HTMLElement | null {
   return target.querySelector(`section[aria-label='${label}']`);
 }
 
-test("a v1 embedded packet loads through V2Shell", async () => {
-  const restore = embedPacket(v1TriagePacket());
+test("a v2 embedded packet loads through V2Shell", async () => {
+  const restore = embedPacket(v2TriagePacket());
   try {
     const { default: RulingShell } = await import("../src/ruling/components/RulingShell.svelte");
     const html = render(RulingShell, { props: {} }).body;
@@ -546,7 +546,7 @@ test("a v1 embedded packet loads through V2Shell", async () => {
     restore();
   }
 
-  const mounted = await mountClient("src/ruling/components/RulingShell.svelte", {}, v1TriagePacket());
+  const mounted = await mountClient("src/ruling/components/RulingShell.svelte", {}, v2TriagePacket());
   await settle();
   await waitFor(() => (mounted.target.innerHTML ?? "").includes("v2-host"), 1500);
   expect(mounted.target.innerHTML).toContain("v2-host");
@@ -3068,38 +3068,39 @@ test("B2-6: native promote_relayed with triage_meta and no workflow_status shows
   mounted.target.remove();
 });
 
-test("B2-6: translated v1 promote_relayed still requires workflow_status relayed", async () => {
-  const raw: RulingPacket = {
-    schema_version: "ruling.v1",
-    packet_v: 2,
-    packet_id: "pkt-v2-shell",
-    created_at: "2026-12-18T00:00:00Z",
-    epistemic_mode: "triage",
-    origin: origin(),
-    items: [
-      {
-        item_id: "rel-v1",
-        client_id: "rel-v1",
-        feature: "prose.rubric",
-        adapter: "prose.rubric",
-        inputs_sha256: "e".repeat(64),
-        answer: { kind: "tags", tags: ["claim_scope"], severities: ["clear", "mild"] },
-        show: { text: "Translated relay" },
+test("B2-6: promote_relayed with workflow_status open hides Promote relayed", async () => {
+  const item: ItemV2 = {
+    item_id: "rel-v1",
+    inputs_sha256: "e".repeat(64),
+    ruling: {
+      kind: "tags",
+      tags: ["claim_scope"],
+      severities: ["clear", "mild"],
+      batch_kind: "promote_relayed",
+    } as ItemV2["ruling"],
+    data: {
+      item: { title: "Translated relay", text: "Translated relay", adapter: "prose.rubric" },
+      agent: {
         triage_meta: {
           batch_kind: "promote_relayed",
           workflow_status: "open",
           relayed_candidates: [{ ruling_id: "r-v1", verdicts: { claim_scope: "clear" } }],
         },
       },
+    },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["text", "tags"] },
+      { id: "text", component: "Text", text: { "@path": "/item/text" } },
+      { id: "tags", component: "TagVerdicts" },
     ],
   };
-  const loaded = loadPacket(raw);
+  const loaded = loadPacket(v2Packet([item]));
   expect(loaded.ok).toBe(true);
   if (!loaded.ok) return;
-  expect(loaded.translated).toBe(true);
+  expect(loaded.translated).toBe(false);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet: loaded.packet,
-    translated: true,
+    translated: false,
     touch: false,
   });
   await settle();
@@ -4227,18 +4228,50 @@ test("repeated candidate ids still render the conflict card", async () => {
   mounted.target.remove();
 });
 
-test("v1 conflict_choice with repeated candidate ids still loads and renders", async () => {
-  const raw = JSON.parse(readFileSync(join(fixtures, "producers/conflict-prose.json"), "utf8")) as RulingPacket;
-  const item = raw.items[0] as RulingPacket["items"][number] & {
-    triage_meta?: Record<string, unknown>;
+test("conflict_choice with repeated candidate ids still loads and renders", async () => {
+  const raw = JSON.parse(
+    readFileSync(join(fixtures, "producers-v2/conflict-prose.json"), "utf8"),
+  ) as PacketV2;
+  const item = raw.items[0]!;
+  const agent = (item.data.agent ?? {}) as Record<string, unknown>;
+  const meta = (agent.triage_meta ?? {}) as Record<string, unknown>;
+  item.data.agent = {
+    ...agent,
+    triage_meta: {
+      ...meta,
+      relayed_candidates: [
+        { ruling_id: "r-dup", verdicts: { claim_scope: "mild" }, rewrite: "First rewrite." },
+        { ruling_id: "r-dup", verdicts: { claim_scope: "clear" }, rewrite: "Second rewrite." },
+      ],
+    },
   };
-  item.triage_meta = {
-    ...(item.triage_meta ?? {}),
-    relayed_candidates: [
+  if (item.ruling.kind === "conflict") {
+    item.ruling.candidates = [
       { ruling_id: "r-dup", verdicts: { claim_scope: "mild" }, rewrite: "First rewrite." },
-      { ruling_id: "r-dup", verdicts: { claim_scope: "clear" }, rewrite: "Second rewrite." },
-    ],
-  };
+    ];
+  }
+  const root = item.card.find((node) => node.id === "root");
+  if (root && Array.isArray(root.children)) {
+    root.children = [
+      ...root.children.filter((id) => id !== "conflict" && id !== "rewrite"),
+      "relay-id-0",
+      "relay-verdicts-0",
+      "relay-rewrite-0",
+      "relay-id-1",
+      "relay-verdicts-1",
+      "relay-rewrite-1",
+      "conflict",
+      "rewrite",
+    ];
+  }
+  item.card.push(
+    { id: "relay-id-0", component: "Text", text: "r-dup" },
+    { id: "relay-verdicts-0", component: "Text", text: JSON.stringify({ claim_scope: "mild" }) },
+    { id: "relay-rewrite-0", component: "Text", text: "First rewrite." },
+    { id: "relay-id-1", component: "Text", text: "r-dup" },
+    { id: "relay-verdicts-1", component: "Text", text: JSON.stringify({ claim_scope: "clear" }) },
+    { id: "relay-rewrite-1", component: "Text", text: "Second rewrite." },
+  );
   const loaded = loadPacket(raw);
   expect(loaded.ok).toBe(true);
   if (!loaded.ok) return;

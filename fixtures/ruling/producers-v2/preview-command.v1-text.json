@@ -1,0 +1,8 @@
+{
+  "unruled": [
+    "Read-only audit command for the confirmed item.",
+    "acked",
+    "tool audit show --id cmd-1"
+  ],
+  "ruled": []
+}

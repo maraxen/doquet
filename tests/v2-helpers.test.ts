@@ -11,12 +11,10 @@ import type {
   BinaryAnswerSpec,
   ClassifyAnswerSpec,
   RulingAnswerSpec,
-  RulingPacket,
 } from "../src/ruling/types";
 import { answerValue, type AnswerInput } from "../src/ruling/v2/answer";
 import { loadPacket } from "../src/ruling/v2/load";
 import { savedAnswerOf } from "../src/ruling/v2/shell-save";
-import { translateV1 } from "../src/ruling/v2/translate";
 import type { PacketV2, RulingSpecV2 } from "../src/ruling/v2/types";
 import { renderV2Cards } from "./helpers/v2-ssr";
 
@@ -70,37 +68,6 @@ function readFixture(kind: string): HelperFixture {
   return JSON.parse(readFileSync(join(FIXTURE_DIR, `${kind}.json`), "utf8")) as HelperFixture;
 }
 
-function v1PacketFor(fixture: HelperFixture): RulingPacket {
-  if (fixture.v1_answer === null) {
-    throw new Error(`${fixture.kind} has no v1 answer spec`);
-  }
-  const item = fixture.packet.items[0];
-  if (item === undefined) throw new Error(`${fixture.kind} packet has no items`);
-  return {
-    packet_id: fixture.packet.packet_id,
-    created_at: "2026-12-21T00:00:00Z",
-    epistemic_mode: "triage",
-    origin: {
-      host: "test",
-      store_kind: "memory",
-      store_path: "helpers",
-      session_id: "s",
-      task_id: "t",
-    },
-    items: [
-      {
-        item_id: item.item_id,
-        client_id: item.item_id,
-        feature: "helper",
-        adapter: "test",
-        inputs_sha256: item.inputs_sha256,
-        answer: fixture.v1_answer,
-        show: { text: `${fixture.kind} helper` },
-      },
-    ],
-  };
-}
-
 /** Remaining callable v1 payload producer for kinds that have buttons. */
 function v1ChoicePayload(spec: RulingAnswerSpec, input: AnswerInput): Record<string, unknown> | null {
   if (spec.kind === "binary" && input.kind === "choice") {
@@ -127,25 +94,6 @@ function v1TagsPayload(input: AnswerInput): Record<string, unknown> | null {
   return null;
 }
 
-/**
- * v1 packets today load through translateV1 and save through savedAnswerOf.
- * The original BlindWorkbench/TriageWorkbench payloadFor methods are gone;
- * this is the live v1 save path.
- */
-function v1SavedAnswer(fixture: HelperFixture): Record<string, unknown> {
-  if (fixture.v1_answer === null) {
-    const item = fixture.packet.items[0];
-    if (item === undefined) throw new Error(`${fixture.kind} packet has no items`);
-    const ruling = item.ruling;
-    return savedAnswerOf(ruling, answerValue(ruling, fixture.input), fixture.note);
-  }
-  const translated = translateV1(v1PacketFor(fixture));
-  const item = translated.items[0];
-  if (item === undefined) throw new Error(`${fixture.kind} translated packet has no items`);
-  const ruling = item.ruling;
-  return savedAnswerOf(ruling, answerValue(ruling, fixture.input), fixture.note);
-}
-
 test("helper fixtures cover all eight kinds", () => {
   const kinds = KINDS.map((kind) => readFixture(kind).kind).sort();
   assert.deepEqual(kinds, [...KINDS].sort());
@@ -162,7 +110,6 @@ for (const kind of KINDS) {
     const ruling = item.ruling as RulingSpecV2;
     const saved = savedAnswerOf(ruling, answerValue(ruling, fixture.input), fixture.note);
     assert.deepEqual(saved, fixture.expected_saved);
-    assert.deepEqual(v1SavedAnswer(fixture), fixture.expected_saved);
     if (fixture.v1_answer !== null) {
       const fromChoices = v1ChoicePayload(fixture.v1_answer, fixture.input);
       if (fromChoices !== null) assert.deepEqual(fromChoices, fixture.expected_saved);
@@ -174,7 +121,7 @@ for (const kind of KINDS) {
   });
 }
 
-test("classify without options: translateV1 and helper fixture save the same payload", () => {
+test("classify without options: helper fixture saves the documented payload", () => {
   const fixture = JSON.parse(
     readFileSync(join(FIXTURE_DIR, "classify-default.json"), "utf8"),
   ) as HelperFixture;
@@ -189,10 +136,8 @@ test("classify without options: translateV1 and helper fixture save the same pay
     answerValue(helperRuling, fixture.input),
     fixture.note,
   );
-  const translatedSaved = v1SavedAnswer(fixture);
   assert.deepEqual(helperSaved, fixture.expected_saved);
-  assert.deepEqual(translatedSaved, helperSaved);
-  assert.deepEqual(translatedSaved, { classification: "fixed" });
+  assert.deepEqual(helperSaved, { classification: "fixed" });
 });
 
 test("extra helper fixtures load and save the documented payloads", () => {

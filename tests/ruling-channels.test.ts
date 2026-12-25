@@ -16,14 +16,21 @@ import { getBlindAnswerStatus } from "../src/ruling/blind-filter";
 import { readEmbeddedPacket } from "../src/ruling/channel-factory";
 import { canDownloadLabels } from "../src/ruling/labels-download";
 import type { RulingPacket } from "../src/ruling/types";
+import { CATALOG_ID } from "../src/ruling/v2/catalog";
+import type { PacketV2 } from "../src/ruling/v2/types";
 
 function makePacket(mode: "blind" | "triage" = "blind"): RulingPacket {
-  return {
-    schema_version: "ruling.v1",
-    packet_v: 2,
+  const packet: PacketV2 & {
+    client_id?: string;
+    items: Array<PacketV2["items"][number] & { client_id: string }>;
+    answers?: RulingPacket["answers"];
+  } = {
+    schema: "doquet/2",
+    epistemic_mode: mode,
+    catalog: CATALOG_ID,
+    a2ui_version: "1.0",
     packet_id: "pkt-chan-1",
     created_at: "2026-12-03T00:00:00Z",
-    epistemic_mode: mode,
     origin: {
       host: "local",
       store_kind: "rubric_store",
@@ -33,15 +40,32 @@ function makePacket(mode: "blind" | "triage" = "blind"): RulingPacket {
     },
     items: [
       {
+        item_id: "blind_1111222233334444",
         client_id: "blind_1111222233334444",
-        feature: "prose.rubric",
-        adapter: "prose.text",
         inputs_sha256: "a".repeat(64),
-        answer: { kind: "tags", tags: ["claim_scope"], severities: ["clear", "mild"] },
-        show: { text: "Sample sentence.", context: "Deck: d. Surface: slide_text." },
+        ruling: { kind: "tags", tags: ["claim_scope"], severities: ["clear", "mild"] },
+        data: {
+          item: {
+            title: "Sample sentence.",
+            text: "Sample sentence.",
+            context: "Deck: d. Surface: slide_text.",
+          },
+        },
+        card: [
+          {
+            id: "root",
+            component: "Card",
+            title: { "@path": "/item/title" },
+            children: ["text", "context", "tags"],
+          },
+          { id: "text", component: "Text", text: { "@path": "/item/text" } },
+          { id: "context", component: "Text", text: { "@path": "/item/context" } },
+          { id: "tags", component: "TagVerdicts" },
+        ],
       },
     ],
   };
+  return packet as unknown as RulingPacket;
 }
 
 test("LocalRulingChannel extracts #mrx_token, clears URL fragment via replaceState, exchanges session, and opens EventSource", async () => {
