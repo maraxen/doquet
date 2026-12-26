@@ -1298,6 +1298,8 @@ h2.a2ui-card-title {
   color: var(--fg);
 }
 
+.a2ui-card > * + *, .a2ui-column > * + *, .a2ui-choices > * + * { margin-top: var(--space-3); }
+
 .a2ui-field {
   display: flex;
   flex-direction: column;

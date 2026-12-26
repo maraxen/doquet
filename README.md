@@ -31,20 +31,25 @@ The JSON is escaped so it cannot close the tag: `<`, `>` and `&` are written as 
 
 A packet must set `"schema": "doquet/2"`. The loader and `inject_packet` refuse any other schema. A packet with `"schema_version": "ruling.v1"`, or with no `schema` and an `items` list, is refused with: `ruling.v1 packets are no longer supported; doquet 0.3.x is the last release that reads them. See https://github.com/maraxen/doquet#moving-from-rulingv1`
 
-Required fields: `schema`, `epistemic_mode`, `catalog`, `a2ui_version`, `packet_id`, `items`. `catalog` must be `https://github.com/maraxen/doquet/catalogs/ruling/v1`. `a2ui_version` must be `"1.0"`. `packet_id` must be a non-empty string. Each item needs `item_id`, `inputs_sha256`, `ruling`, `data` and `card`.
+Required fields: `schema`, `epistemic_mode`, `catalog`, `a2ui_version`, `packet_id`, `items`. `catalog` must be `https://github.com/maraxen/doquet/catalogs/ruling/v1`. `a2ui_version` must be `"1.0"`. `packet_id` must be a non-empty string. Each item needs `item_id`, `inputs_sha256`, `ruling`, `data` and `card`. Every card needs a node with id `root`.
 
 A packet has an `epistemic_mode`:
 
-- `blind`: the reviewer rules without seeing any prior judgement. The packet may not contain judge fields (the `FORBIDDEN_SHOW_KEYS` set); `assert_blind_safe` refuses one that does. On blind packets `subject_key`, `client_id_map` and `packet_salt` are refused anywhere in the packet (every top-level key, sheet items and saved answers), in any casing.
+- `blind`: the reviewer rules without seeing any prior judgement. The packet may not contain judge fields (the `FORBIDDEN_SHOW_KEYS` set); `assert_blind_safe` refuses one that does. On blind packets `subject_key`, `client_id_map` and `packet_salt` are refused anywhere in the packet (every top-level key, sheet items and saved answers), in any casing. Blind packets also refuse a non-empty `data.agent`, facet keys other than `deck`, `surface`, `adapter` and `feature`, top-level `seed`, and non-empty `waivers`.
 - `triage`: the reviewer sees prior findings and acts on them.
 
-Each item's `ruling.kind` is one of `choice`, `tags`, `conflict`, `ack`, `approve` or `preview`. Optional fields on the ruling control behaviour:
+Each item's `ruling.kind` is one of `choice`, `tags`, `conflict`, `ack`, `approve` or `preview`. A `choice` ruling needs a non-empty `choices` list with string `value` and `label`. A `tags` ruling needs non-empty `tags` and `severities`. Optional fields on the ruling control behaviour:
 
-- `batch_kind`: `"promote_relayed"`, `"ack"` or `"classify"`. An item with no batch kind is not batched.
+- `batch_kind`: `"promote_relayed"`, `"ack"` or `"classify"`. An item with no batch kind is not batched. `ack` batches only an ack ruling. `classify` batches only a classify choice: a choice ruling that does not set both `positive` and `negative`. `promote_relayed` batches an ack, or a relayed item with exactly one candidate. `data.agent.triage_meta.batch_kind` wins over the ruling's when both are set.
 - `needs_quote`: on an `ack` ruling, show the verbatim-quote control.
-- `flow_lock`: on an `approve` ruling, show the lock controls (quote, reviewed, candidate).
-- On a `choice` ruling, a choice may set `"swipe"` to `"left"` or `"right"`. A stack swipe rules that choice. A stack swipe counts only for a one-finger touch or a pen drag. `swipe` on the ruling (`left` and `right` values) also names the primary button when that value is not irreversible.
-- `irreversible` keeps a choice from being styled as the primary one.
+- `flow_lock`: on an `approve` ruling, show the lock controls (quote, reviewed, candidate). `doquet.v2.approve()` has no argument for it, so set `ruling["flow_lock"] = True` on the returned dict.
+- Swipe and the primary button:
+  - A choice's own `swipe` (`"left"` or `"right"`) is what a stack swipe saves.
+  - A right swipe with no right choice saves nothing. A left swipe with no left choice skips the item (Decide later). That holds for a choice ruling and for the other kinds.
+  - The ruling's `swipe.right` names the primary button on choice, ack and approve. Without it, a choice whose own swipe is `"right"` is primary.
+  - The ruling's `swipe` makes no gesture for a choice ruling.
+  - A stack swipe counts only for a one-finger touch or a pen drag.
+- `irreversible` only stops the choice from being styled as primary. It does not stop a swipe or a key from saving it.
 
 ### Optional display fields
 
@@ -52,7 +57,7 @@ These change only what the reader sees. None of them changes what is submitted.
 
 - `title` (packet): the page heading. Without it the page uses its default heading ("Calibration Workbench" on blind pages, "Triage & Audit Workbench" on triage pages). Blind pages show `title` and `labels` as written, so neither may give away a prior judgement.
 - `labels` (on an `ack` or `approve` ruling): raw value to button text. The submitted value is always the raw one. Without a label, the button shows the raw id with underscores as spaces and a capital first letter. A `choice` ruling uses each choice's own `label`. A binary helper of exactly `present` and `absent` keeps its built-in wording ("Yes, defect present", "No, absent") when it writes those choice labels. `labels` has no effect on `tags` and `conflict` rulings.
-- `sheet_items` and `sheet_only` (on the packet): listed under the queue as text, never ruled on the page.
+- `sheet_items` (on the packet): entries are `{item_id, text}` and are listed under the queue as text, never ruled on the page. `sheet_only` only adds to the count of items that need the offline sheet; it is not listed.
 
 An ack ruling with one label and one unlabelled action:
 
@@ -229,7 +234,8 @@ Python:
 - `RULING_SCHEMA_PATH` is removed. `RULING_V2_SCHEMA_PATH` still points at the doquet/2 schema.
 - A server reply is loaded from its embedded doquet/2 packet, and refused when the reply's mode differs from that packet's mode.
 - A stack swipe counts only for touch and pen.
-- Card titles are larger and heavier than body text. Quote, reviewed, candidate and note fields stack in one column. A read-only preview can still copy its command.
+- Card titles are larger and heavier than body text. Quote, reviewed, candidate and note fields stack in one column. A read-only preview can now copy its command.
+- A swipe saves nothing when a second touch or pen pointer is down, or when the card changed during the swipe.
 
 ### Moving from ruling.v1
 

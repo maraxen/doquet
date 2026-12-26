@@ -408,6 +408,21 @@ describe("card title and stacked fields", () => {
     expect(ruling).not.toMatch(/@media[^{]*\{[^}]*\.a2ui-field/);
     expect(ruling).not.toMatch(/\.a2ui-field[^{]*\{[^}]*flex-direction\s*:\s*row/);
   });
+
+  test("card, column and choices space adjacent children with an existing space token after the text rules", () => {
+    const selector = ".a2ui-card > * + *, .a2ui-column > * + *, .a2ui-choices > * + *";
+    const rule = cssRule(ruling, selector);
+    const token = rule.match(/margin-top\s*:\s*var\((--space-[\w-]+)\)/);
+    expect(token).not.toBeNull();
+    expect(bareRoot.has(token![1]!)).toBe(true);
+    const textAt = ruling.search(/(?:^|\n)\.a2ui-text\s*\{/);
+    const titleAt = ruling.search(/(?:^|\n)h2\.a2ui-card-title\s*\{/);
+    const gapAt = ruling.indexOf(selector);
+    expect(textAt).toBeGreaterThan(-1);
+    expect(titleAt).toBeGreaterThan(-1);
+    expect(gapAt).toBeGreaterThan(textAt);
+    expect(gapAt).toBeGreaterThan(titleAt);
+  });
 });
 
 describe("class names", () => {

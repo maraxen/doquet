@@ -525,6 +525,54 @@ test("quote, reviewed, candidate and note fields each sit in their own a2ui-fiel
   );
 });
 
+test("TagVerdicts wraps the note label and textarea in a2ui-field", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const A2uiCard = await loadA2uiCardWithAnswers();
+  const item = loadItem(
+    packetWithRuling(
+      { kind: "tags", tags: ["scope"], severities: ["clear", "mild"], note: "optional" },
+      [
+        { id: "root", component: "Card", children: ["tags"] },
+        { id: "tags", component: "TagVerdicts" },
+      ],
+    ),
+  );
+  const html = render(A2uiCard, {
+    props: { surface: createItemSurface(item, { mode: "triage", onAction: () => {} }) },
+  }).body;
+  expect(html).toMatch(
+    /<div class="a2ui-field">\s*<label[^>]*for="[^"]+-note"[^>]*>[\s\S]*?<\/label>\s*<textarea[^>]*id="[^"]+-note"[^>]*data-note-field/,
+  );
+  const forId = html.match(/<label[^>]*for="([^"]+-note)"/);
+  expect(forId).not.toBeNull();
+  expect(html).toContain(`id="${forId![1]}"`);
+  expect(html).toContain("data-note-field");
+});
+
+test("ConflictSides wraps the note label and textarea in a2ui-field", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const A2uiCard = await loadA2uiCardWithAnswers();
+  const item = loadItem(
+    packetWithRuling(
+      { kind: "conflict", tags: ["scope"], severities: ["clear", "mild"], note: "optional" },
+      [
+        { id: "root", component: "Card", children: ["sides"] },
+        { id: "sides", component: "ConflictSides" },
+      ],
+    ),
+  );
+  const html = render(A2uiCard, {
+    props: { surface: createItemSurface(item, { mode: "triage", onAction: () => {} }) },
+  }).body;
+  expect(html).toMatch(
+    /<div class="a2ui-field">\s*<label[^>]*for="[^"]+-note"[^>]*>[\s\S]*?<\/label>\s*<textarea[^>]*id="[^"]+-note"[^>]*data-note-field/,
+  );
+  const forId = html.match(/<label[^>]*for="([^"]+-note)"/);
+  expect(forId).not.toBeNull();
+  expect(html).toContain(`id="${forId![1]}"`);
+  expect(html).toContain("data-note-field");
+});
+
 test("(b) setRuling reveals the suggestion and Matches the agent without remounting", async () => {
   installHappyDom();
   mkdirSync(clientOut, { recursive: true });
@@ -953,24 +1001,31 @@ test("Copy command leaves the label unchanged when there is no clipboard", async
   );
   const surface = createItemSurface(item, { mode: "triage", onAction: () => {} });
   const { target, instance, unmount, flushSync } = await mountCardWithAnswers(surface);
+  const hadOwnClipboard = Object.prototype.hasOwnProperty.call(navigator, "clipboard");
   const descriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const clipboardBefore = navigator.clipboard;
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
-  const button = [...target.querySelectorAll("button")].find((entry) =>
-    (entry.textContent ?? "").includes("Copy command"),
-  ) as HTMLButtonElement | undefined;
-  expect(button).toBeDefined();
-  button?.click();
-  await settle();
-  flushSync();
-  const after = [...target.querySelectorAll("button")].find((entry) =>
-    (entry.textContent ?? "").includes("Copied") || (entry.textContent ?? "").includes("Copy command"),
-  );
-  expect(after?.textContent).toContain("Copy command");
-  expect(after?.textContent).not.toContain("Copied");
-  if (descriptor) Object.defineProperty(navigator, "clipboard", descriptor);
-  else Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
-  unmount(instance);
-  target.remove();
+  try {
+    const button = [...target.querySelectorAll("button")].find((entry) =>
+      (entry.textContent ?? "").includes("Copy command"),
+    ) as HTMLButtonElement | undefined;
+    expect(button).toBeDefined();
+    button?.click();
+    await settle();
+    flushSync();
+    const after = [...target.querySelectorAll("button")].find((entry) =>
+      (entry.textContent ?? "").includes("Copied") || (entry.textContent ?? "").includes("Copy command"),
+    );
+    expect(after?.textContent).toContain("Copy command");
+    expect(after?.textContent).not.toContain("Copied");
+  } finally {
+    if (hadOwnClipboard && descriptor) Object.defineProperty(navigator, "clipboard", descriptor);
+    else delete (navigator as { clipboard?: unknown }).clipboard;
+    unmount(instance);
+    target.remove();
+  }
+  expect(navigator.clipboard).toBe(clipboardBefore);
+  expect(typeof navigator.clipboard?.writeText).toBe("function");
 });
 
 test("M-3: Image restores zoom in/out and target width from v1 ImageViewer", async () => {
