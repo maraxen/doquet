@@ -40,7 +40,7 @@ A packet has an `epistemic_mode`:
 
 Each item's `ruling.kind` is one of `choice`, `tags`, `conflict`, `ack`, `approve` or `preview`. A `choice` ruling needs a non-empty `choices` list with string `value` and `label`. A `tags` ruling needs non-empty `tags` and `severities`. Optional fields on the ruling control behaviour:
 
-- `batch_kind`: `"promote_relayed"`, `"ack"` or `"classify"`. An item with no batch kind is not batched. `ack` batches only an ack ruling. `classify` batches only a classify choice: a choice ruling that does not set both `positive` and `negative`. `promote_relayed` batches an ack, or a relayed item with exactly one candidate. `data.agent.triage_meta.batch_kind` wins over the ruling's when both are set.
+- `batch_kind`: `"promote_relayed"`, `"ack"` or `"classify"`. An item with no batch kind is not batched. `ack` batches only an ack ruling. `classify` batches only a classify choice: a choice ruling that does not set both `positive` and `negative`. `promote_relayed` batches an unruled item whose `data.agent.triage_meta.workflow_status` is absent or "relayed", whatever its kind, except a conflict ruling with `note: "required"`. `data.agent.triage_meta.batch_kind` wins over the ruling's when both are set.
 - `needs_quote`: on an `ack` ruling, show the verbatim-quote control.
 - `flow_lock`: on an `approve` ruling, show the lock controls (quote, reviewed, candidate). `doquet.v2.approve()` has no argument for it, so set `ruling["flow_lock"] = True` on the returned dict.
 - Swipe and the primary button:
@@ -49,7 +49,7 @@ Each item's `ruling.kind` is one of `choice`, `tags`, `conflict`, `ack`, `approv
   - The ruling's `swipe.right` names the primary button on choice, ack and approve. Without it, a choice whose own swipe is `"right"` is primary.
   - The ruling's `swipe` makes no gesture for a choice ruling.
   - A stack swipe counts only for a one-finger touch or a pen drag.
-- `irreversible` only stops the choice from being styled as primary. It does not stop a swipe or a key from saving it.
+- `irreversible` stops the choice from being styled as primary and gives its button the warning colours. It does not stop a swipe or a key from saving it.
 
 ### Optional display fields
 
@@ -57,7 +57,7 @@ These change only what the reader sees. None of them changes what is submitted.
 
 - `title` (packet): the page heading. Without it the page uses its default heading ("Calibration Workbench" on blind pages, "Triage & Audit Workbench" on triage pages). Blind pages show `title` and `labels` as written, so neither may give away a prior judgement.
 - `labels` (on an `ack` or `approve` ruling): raw value to button text. The submitted value is always the raw one. Without a label, the button shows the raw id with underscores as spaces and a capital first letter. A `choice` ruling uses each choice's own `label`. A binary helper of exactly `present` and `absent` keeps its built-in wording ("Yes, defect present", "No, absent") when it writes those choice labels. `labels` has no effect on `tags` and `conflict` rulings.
-- `sheet_items` (on the packet): entries are `{item_id, text}` and are listed under the queue as text, never ruled on the page. `sheet_only` only adds to the count of items that need the offline sheet; it is not listed.
+- `sheet_items` (on the packet): entries are `{item_id, text}` and are listed under the queue as text, never ruled on the page. `sheet_only` is a list of ids and is not shown; the page says how many items need the offline sheet, using the longer of the two lists.
 
 An ack ruling with one label and one unlabelled action:
 

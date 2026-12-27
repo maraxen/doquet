@@ -409,8 +409,8 @@ describe("card title and stacked fields", () => {
     expect(ruling).not.toMatch(/\.a2ui-field[^{]*\{[^}]*flex-direction\s*:\s*row/);
   });
 
-  test("card, column and choices space adjacent children with an existing space token after the text rules", () => {
-    const selector = ".a2ui-card > * + *, .a2ui-column > * + *, .a2ui-choices > * + *";
+  test("card, column, choices and row space adjacent children with an existing space token after the text rules", () => {
+    const selector = ".a2ui-card > * + *, .a2ui-column > * + *, .a2ui-choices > * + *, .a2ui-row > * + *";
     const rule = cssRule(ruling, selector);
     const token = rule.match(/margin-top\s*:\s*var\((--space-[\w-]+)\)/);
     expect(token).not.toBeNull();
