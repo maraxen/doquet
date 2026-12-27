@@ -1489,8 +1489,7 @@ test("loadReply refuses a triage reply over a blind packet", () => {
   if (result.ok) return;
   expect(result.errors[0]?.code).toBe("unsupported_schema");
   expect(result.errors[0]?.path).toBe("$.epistemic_mode");
-  expect(result.errors[0]?.message).toContain("triage");
-  expect(result.errors[0]?.message).toContain("blind");
+  expect(result.errors[0]?.message).toBe('epistemic_mode mismatch: reply is "triage", packet is "blind"');
   expect(result.errors[0]?.message).not.toContain("SECRET-SUGGESTION-TEXT");
 });
 
@@ -1506,8 +1505,7 @@ test("loadReply refuses a blind reply over a triage packet", () => {
   if (result.ok) return;
   expect(result.errors[0]?.code).toBe("unsupported_schema");
   expect(result.errors[0]?.path).toBe("$.epistemic_mode");
-  expect(result.errors[0]?.message).toContain("blind");
-  expect(result.errors[0]?.message).toContain("triage");
+  expect(result.errors[0]?.message).toBe('epistemic_mode mismatch: reply is "blind", packet is "triage"');
 });
 
 test("a reply without answers keeps the packet answers", () => {

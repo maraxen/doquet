@@ -1450,3 +1450,183 @@ test("LocalRulingChannel refuses a blind fetch with an adapter-shaped packet tha
   expect(ch.snapshot?.answers?.["adapt-1"]).toBeUndefined();
   ch.destroy();
 });
+
+function triagePacket(): PacketV2 {
+  const packet = makePacket("triage") as unknown as PacketV2;
+  packet.items[0] = {
+    ...packet.items[0]!,
+    data: {
+      ...(packet.items[0]!.data as Record<string, unknown>),
+      agent: { suggested: "keep" },
+    },
+  };
+  return packet;
+}
+
+function triageSnapshot(packet: PacketV2, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    packet_v: 2,
+    packet_id: packet.packet_id,
+    epistemic_mode: "triage",
+    read_only: false,
+    total_open_count: 1,
+    remaining_count: 1,
+    items: packet.items,
+    revs: { [packet.items[0]!.item_id]: 3 },
+    answers: {},
+    packet,
+    ...extra,
+  };
+}
+
+test("LocalRulingChannel refuses a triage fetch with no doquet/2 packet", async () => {
+  const packet = triagePacket();
+  const fakeFetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/session")) {
+      return new Response(JSON.stringify({ ok: true, epistemic_mode: "triage", read_only: false }), { status: 200 });
+    }
+    if (url.endsWith("/packet")) {
+      return new Response(
+        JSON.stringify({
+          packet_v: 2,
+          packet_id: "pkt-triage-no-packet",
+          epistemic_mode: "triage",
+          read_only: false,
+          total_open_count: 1,
+          remaining_count: 0,
+          items: packet.items,
+          revs: {},
+          answers: {},
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+  const ch = createLocalRulingChannel({
+    ...channelOpts(fakeFetch, "triage"),
+    initialPacket: packet as unknown as RulingPacket,
+  });
+  await waitForChannel(ch);
+  expect(ch.status).not.toBe("live");
+  expect(ch.canRule).toBe(false);
+  expect(ch.snapshot?.packet_id).toBe(packet.packet_id);
+  ch.destroy();
+});
+
+test("LocalRulingChannel nextPage returns false when the reply is refused and keeps the old snapshot", async () => {
+  const packet = triagePacket();
+  const start = triageSnapshot(packet);
+  const fakeFetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/session")) {
+      return new Response(JSON.stringify({ ok: true, epistemic_mode: "triage", read_only: false }), { status: 200 });
+    }
+    if (url.endsWith("/packet")) {
+      return new Response(JSON.stringify(start), { status: 200 });
+    }
+    if (url.endsWith("/next-page")) {
+      return new Response(
+        JSON.stringify({
+          ...triageSnapshot(packet, { packet_id: "pkt-next-refused", remaining_count: 0 }),
+          epistemic_mode: "blind",
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+  const ch = createLocalRulingChannel(channelOpts(fakeFetch, "triage"));
+  await waitForChannel(ch);
+  expect(ch.status).toBe("live");
+  expect(ch.snapshot?.packet_id).toBe(packet.packet_id);
+  expect(ch.snapshot?.revs).toEqual({ [packet.items[0]!.item_id]: 3 });
+  expect(await ch.nextPage?.()).toBe(false);
+  expect(ch.snapshot?.packet_id).toBe(packet.packet_id);
+  expect(ch.snapshot?.revs).toEqual({ [packet.items[0]!.item_id]: 3 });
+  expect((ch.snapshot?.packet as { packet_id?: string } | undefined)?.packet_id).toBe(packet.packet_id);
+  ch.destroy();
+});
+
+test("LocalRulingChannel reports a reply and packet mode mismatch with both modes named", async () => {
+  const packet = triagePacket();
+  const fakeFetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/session")) {
+      return new Response(JSON.stringify({ ok: true, epistemic_mode: "triage", read_only: false }), { status: 200 });
+    }
+    if (url.endsWith("/packet")) {
+      return new Response(
+        JSON.stringify({
+          ...triageSnapshot(packet),
+          packet: { ...packet, epistemic_mode: "blind" },
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+  const ch = createLocalRulingChannel(channelOpts(fakeFetch, "triage"));
+  await waitForChannel(ch);
+  expect(ch.status).not.toBe("live");
+  expect(ch.lastError).toBe('epistemic_mode mismatch: reply is "triage", packet is "blind"');
+
+  ch.destroy();
+});
+
+test("LocalRulingChannel still saves after construction from the adapter packet", async () => {
+  const packet = triagePacket();
+  const adapter = {
+    packet_id: packet.packet_id,
+    created_at: "",
+    epistemic_mode: "triage" as const,
+    origin: packet.origin ?? {
+      host: "",
+      store_kind: "",
+      store_path: "",
+      session_id: "",
+      task_id: "",
+    },
+    items: packet.items.map((item) => ({
+      item_id: item.item_id,
+      client_id: item.item_id,
+      feature: "",
+      adapter: "",
+      inputs_sha256: item.inputs_sha256,
+      answer: { kind: "preview" as const },
+      show: {},
+    })),
+  };
+  const fakeFetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/session")) {
+      return new Response(JSON.stringify({ ok: true, epistemic_mode: "triage", read_only: false }), { status: 200 });
+    }
+    if (url.endsWith("/packet")) {
+      return new Response(JSON.stringify(triageSnapshot(packet, { remaining_count: 0 })), { status: 200 });
+    }
+    if (url.endsWith("/rule")) {
+      return new Response(JSON.stringify({ ok: true, ruling_id: "r-save", new_rev: 1, still_open_count: 0 }), {
+        status: 200,
+      });
+    }
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+  const ch = createLocalRulingChannel({
+    ...channelOpts(fakeFetch, "triage"),
+    initialPacket: adapter as unknown as RulingPacket,
+  });
+  await waitForChannel(ch);
+  expect(ch.status).toBe("live");
+  const saved = await ch.submitRule({
+    client_id: packet.items[0]!.item_id,
+    packet_id: packet.packet_id,
+    inputs_sha256: packet.items[0]!.inputs_sha256,
+    expected_rev: 0,
+    answer: { value: "keep" },
+  });
+  expect(saved.ok).toBe(true);
+  expect(ch.snapshot?.answers[packet.items[0]!.item_id]?.rev).toBe(1);
+  ch.destroy();
+});

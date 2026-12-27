@@ -1090,7 +1090,7 @@ export function loadReply(
           error(
             "unsupported_schema",
             "$.epistemic_mode",
-            `epistemic_mode "${String(replyMode)}" and "${String(packetMode)}"`,
+            `epistemic_mode mismatch: reply is "${String(replyMode)}", packet is "${String(packetMode)}"`,
           ),
         ],
       };

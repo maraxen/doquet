@@ -116,6 +116,30 @@ function sanitizeSnapshotForMode(
   const blind =
     expectedMode === "blind" || snap.epistemic_mode === "blind" || packetMode === "blind";
   if (!blind) {
+    if (!snapshotEmbedsDoquet2(snap)) {
+      if (allowAdapter) {
+        const adapterPacket = snap.packet ?? {
+          packet_id: snap.packet_id,
+          created_at: "",
+          epistemic_mode: snap.epistemic_mode,
+          origin: {
+            host: "",
+            store_kind: "",
+            store_path: "",
+            session_id: "",
+            task_id: "",
+          },
+          items: snap.items,
+        };
+        if (
+          isChannelAdapterPacket(snap.packet) ||
+          (!snapshotEmbedsDoquet2(snap) && isChannelAdapterPacket(adapterPacket))
+        ) {
+          return snap;
+        }
+      }
+      throw new BlindIsolationError("blind_mode_leakage", BLIND_REFUSAL_TEXT);
+    }
     if (
       snapshotEmbedsDoquet2(snap) &&
       snap.epistemic_mode !== undefined &&
@@ -123,7 +147,7 @@ function sanitizeSnapshotForMode(
       snap.epistemic_mode !== packetMode
     ) {
       throw new Error(
-        `epistemic_mode_mismatch: ${String(snap.epistemic_mode)} and ${String(packetMode)}`,
+        `epistemic_mode mismatch: reply is "${String(snap.epistemic_mode)}", packet is "${String(packetMode)}"`,
       );
     }
     return snap;
@@ -181,6 +205,9 @@ function sanitizeSnapshotForMode(
   const loaded = loadReply(snap);
   if (!loaded.ok) {
     const first = loaded.errors[0];
+    if (first?.path === "$.epistemic_mode") {
+      throw new Error(first.message);
+    }
     throw new BlindIsolationError(
       first?.code === "blind_leak" ? "forbidden_key" : "blind_mode_leakage",
       first?.message ?? "Blind Mode refuses a leaky v2 snapshot",
@@ -232,7 +259,9 @@ function snapshotFromPacket(packet: RulingPacket): WorkbenchSnapshot {
  * be used in this mode); anything else means the server could not be reached.
  */
 export function statusForRefusal(msg: string): "error" | "unreachable" {
-  return msg.includes("epistemic_mode_mismatch") ? "error" : "unreachable";
+  return msg.includes("epistemic_mode_mismatch") || msg.includes("epistemic_mode mismatch")
+    ? "error"
+    : "unreachable";
 }
 
 export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}): RulingChannel {
@@ -295,7 +324,7 @@ export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}
     for (const fn of [...listeners]) fn();
   };
 
-  const applySnapshot = (rawSnap: WorkbenchSnapshot) => {
+  const applySnapshot = (rawSnap: WorkbenchSnapshot): boolean => {
     try {
       const checked = sanitizeSnapshotForMode(rawSnap, expectedMode);
       snapshot = checked;
@@ -317,13 +346,16 @@ export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}
         }
         lastError = null;
       }
+      notify();
+      return true;
     } catch (err) {
       status = "error";
       readOnly = true;
       lastError = refusalText(err);
       accessNote = lastError;
+      notify();
+      return false;
     }
-    notify();
   };
 
   function authHeaders(withJson = false): Record<string, string> {
@@ -343,6 +375,8 @@ export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}
         if (destroyed) return;
         try {
           const parsed = JSON.parse(ev.data) as WorkbenchSnapshot;
+          // A save, undo or status event has no page snapshot; leave the current page in place.
+          if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.items)) return;
           applySnapshot(parsed);
         } catch (err) {
           lastError = refusalText(err);
@@ -595,8 +629,7 @@ export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}
           return false;
         }
         const nextSnap = (await res.json()) as WorkbenchSnapshot;
-        applySnapshot(nextSnap);
-        return true;
+        return applySnapshot(nextSnap);
       } catch (err) {
         lastError = refusalText(err);
         notify();

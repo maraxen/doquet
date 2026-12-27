@@ -158,6 +158,12 @@
     if (pinchBlocked && activePointers.size === 0) pinchBlocked = false;
   }
 
+  function targetInsideCard(target: EventTarget | null): boolean {
+    if (cardEl === null || target === null || typeof target !== "object") return false;
+    const node = target as Node;
+    return cardEl === node || cardEl.contains(node);
+  }
+
   function onPointerDown(ev: PointerEvent): void {
     if (!isSwipePointerType(ev.pointerType)) return;
     if (ev.isPrimary) {
@@ -174,6 +180,8 @@
       pinchBlocked = true;
       return;
     }
+    if (!ev.isPrimary) return;
+    if (!targetInsideCard(ev.target)) return;
     if (keysBlockedByTarget(ev.target)) {
       dropSwipe();
       return;
@@ -218,6 +226,18 @@
   });
 
   $effect(() => {
+    const opts: AddEventListenerOptions = { capture: true };
+    window.addEventListener("pointerdown", onPointerDown, opts);
+    window.addEventListener("pointerup", onPointerUp, opts);
+    window.addEventListener("pointercancel", onPointerCancel, opts);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, opts);
+      window.removeEventListener("pointerup", onPointerUp, opts);
+      window.removeEventListener("pointercancel", onPointerCancel, opts);
+    };
+  });
+
+  $effect(() => {
     onCurrentItem?.(current);
   });
 </script>
@@ -237,9 +257,6 @@
       data-stack-card
       data-note-scope={surface.noteScope}
       bind:this={cardEl}
-      onpointerdown={onPointerDown}
-      onpointerup={onPointerUp}
-      onpointercancel={onPointerCancel}
     >
       <A2uiCard {surface} {actionsLocked} />
     </div>

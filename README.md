@@ -40,7 +40,7 @@ A packet has an `epistemic_mode`:
 
 Each item's `ruling.kind` is one of `choice`, `tags`, `conflict`, `ack`, `approve` or `preview`. A `choice` ruling needs a non-empty `choices` list with string `value` and `label`. A `tags` ruling needs non-empty `tags` and `severities`. Optional fields on the ruling control behaviour:
 
-- `batch_kind`: `"promote_relayed"`, `"ack"` or `"classify"`. An item with no batch kind is not batched. `ack` batches only an ack ruling. `classify` batches only a classify choice: a choice ruling that does not set both `positive` and `negative`. `promote_relayed` batches an unruled item whose `data.agent.triage_meta.workflow_status` is absent or "relayed", whatever its kind, except a conflict ruling with `note: "required"`. `data.agent.triage_meta.batch_kind` wins over the ruling's when both are set.
+- `batch_kind`: `"promote_relayed"`, `"ack"` or `"classify"`. An item with no batch kind is not batched. `ack` batches only an ack ruling. An ack can be selected for batch at any workflow status except conflict, confirmed or acked, when it has at most one relayed candidate. `classify` batches only a classify choice: a choice ruling that does not set both `positive` and `negative`. `promote_relayed` batches an item that is not yet ruled whose `data.agent.triage_meta.workflow_status` is absent or "relayed", whatever its kind, except a conflict ruling with `note: "required"`. Items set aside for later are included. `data.agent.triage_meta.batch_kind` wins over the ruling's when both are set.
 - `needs_quote`: on an `ack` ruling, show the verbatim-quote control.
 - `flow_lock`: on an `approve` ruling, show the lock controls (quote, reviewed, candidate). `doquet.v2.approve()` has no argument for it, so set `ruling["flow_lock"] = True` on the returned dict.
 - Swipe and the primary button:
@@ -235,6 +235,7 @@ Python:
 - A server reply is loaded from its embedded doquet/2 packet, and refused when the reply's mode differs from that packet's mode.
 - A stack swipe counts only for touch and pen.
 - Card titles are larger and heavier than body text. Quote, reviewed, candidate and note fields stack in one column. A read-only preview can now copy its command.
+- `read_only` on a preview ruling is accepted and has no effect on the page.
 - A swipe saves nothing when a second touch or pen pointer is down, or when the card changed during the swipe.
 
 ### Moving from ruling.v1
@@ -262,6 +263,7 @@ Build new packets with `doquet.v2`. Stay on 0.3.x if you still need to read old 
 ### 0.2.0
 
 - Packet v2: a `doquet/2` packet carries `packet_id` and one card tree per item, built from A2UI components in the ruling catalog (`Card`, `Text`, `Reveal`, `Suggestion` and others), with values bound by `{"@path": "..."}`. See "Packet v2".
+- v1 packets still loaded: a translator mapped them to v2 and kept the packet-derived text the v1 page showed.
 - A malformed packet reports an error instead of throwing.
 - Views: stack (one card at a time), list and board. Undo and saves apply only after the channel accepts them.
 - The triage and blind workbenches are retired. Carried over: the sheet list, batch rulings, filters and search, the editor link, the key legend, paging, and the offline `labels.json` download.

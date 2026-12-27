@@ -277,7 +277,7 @@ def preview(
     read_only: bool = False,
     note: NoteRequirement | None = None,
 ) -> dict[str, Any]:
-    """Return a v2 preview ruling. ``command`` matches v1; ``read_only`` is v2."""
+    """Return a v2 preview ruling. ``command`` matches v1. ``read_only`` is accepted and has no effect on the page."""
     out: dict[str, Any] = {"kind": "preview"}
     _put(out, "command", command)
     if read_only:
