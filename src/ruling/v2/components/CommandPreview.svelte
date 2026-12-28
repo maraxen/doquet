@@ -12,15 +12,15 @@
   const command = $derived(
     spec.kind === "preview" && typeof spec.command === "string" ? spec.command.trim() : "",
   );
-  const readOnly = $derived(spec.kind === "preview" && spec.read_only === true);
   let copied = $state(false);
 
   async function copyCommand(): Promise<void> {
-    if (readOnly || command === "") return;
+    if (command === "") return;
+    const clipboard =
+      typeof navigator !== "undefined" && navigator.clipboard ? navigator.clipboard : undefined;
+    if (!clipboard || typeof clipboard.writeText !== "function") return;
     try {
-      if (typeof navigator !== "undefined" && navigator.clipboard) {
-        await navigator.clipboard.writeText(command);
-      }
+      await clipboard.writeText(command);
       copied = true;
       setTimeout(() => {
         copied = false;
@@ -38,7 +38,7 @@
         <div class="wb-muted">Read-only CLI command (run with <code>!</code> prefix in terminal):</div>
         <code class="wb-cmd-code">{command}</code>
       </div>
-      <button type="button" class="wb-btn-sm" disabled={readOnly} onclick={() => void copyCommand()}>
+      <button type="button" class="wb-btn-sm" onclick={() => void copyCommand()}>
         {copied ? "Copied" : "Copy command"}
       </button>
     </div>

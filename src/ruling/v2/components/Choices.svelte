@@ -104,44 +104,66 @@
       <span class="wb-chip bad">Algedonic alarm (owner confirmation required)</span>
     {/if}
     {#if showQuote}
-      <label class="wb-pane-label" for={`${surface.noteScope}-${id}-quote`}>Verbatim quote</label>
-      <input
-        id={`${surface.noteScope}-${id}-quote`}
-        type="text"
-        class="wb-input"
-        bind:value={draft.quote}
-        placeholder="Verbatim quote from storyboard/slide…"
-      />
+      <div class="a2ui-field">
+        <label class="wb-pane-label" for={`${surface.noteScope}-${id}-quote`}>Verbatim quote</label>
+        <input
+          id={`${surface.noteScope}-${id}-quote`}
+          type="text"
+          class="wb-input"
+          bind:value={draft.quote}
+          placeholder="Verbatim quote from storyboard/slide…"
+        />
+      </div>
     {/if}
     {#if showLock}
-      <label class="wb-pane-label" for={`${surface.noteScope}-${id}-lock-quote`}>Lock quote</label>
-      <input
-        id={`${surface.noteScope}-${id}-lock-quote`}
-        type="text"
-        class="wb-input"
-        bind:value={draft.quote}
-        placeholder="Verbatim approval quote…"
-      />
-      <label class="wb-pane-label" for={`${surface.noteScope}-${id}-reviewed`}>Reviewed</label>
-      <input id={`${surface.noteScope}-${id}-reviewed`} type="text" class="wb-input" bind:value={draft.reviewed} />
-      <label class="wb-pane-label" for={`${surface.noteScope}-${id}-candidate`}>Candidate</label>
-      <input id={`${surface.noteScope}-${id}-candidate`} type="text" class="wb-input" bind:value={draft.candidate} />
+      <div class="a2ui-field">
+        <label class="wb-pane-label" for={`${surface.noteScope}-${id}-lock-quote`}>Lock quote</label>
+        <input
+          id={`${surface.noteScope}-${id}-lock-quote`}
+          type="text"
+          class="wb-input"
+          bind:value={draft.quote}
+          placeholder="Verbatim approval quote…"
+        />
+      </div>
+      <div class="a2ui-field">
+        <label class="wb-pane-label" for={`${surface.noteScope}-${id}-reviewed`}>Reviewed</label>
+        <input
+          id={`${surface.noteScope}-${id}-reviewed`}
+          type="text"
+          class="wb-input"
+          bind:value={draft.reviewed}
+          placeholder="Reviewed ref (outline/visuals)…"
+        />
+      </div>
+      <div class="a2ui-field">
+        <label class="wb-pane-label" for={`${surface.noteScope}-${id}-candidate`}>Candidate</label>
+        <input
+          id={`${surface.noteScope}-${id}-candidate`}
+          type="text"
+          class="wb-input"
+          bind:value={draft.candidate}
+          placeholder="Candidate ref (outline/visuals)…"
+        />
+      </div>
     {/if}
     {#if showNote}
-      <label class="wb-pane-label" for={noteId}>
-        {noteLabel}
-      </label>
-      <textarea
-        id={noteId}
-        class="wb-textarea"
-        data-note-field=""
-        rows="2"
-        bind:value={draft.note}
-        placeholder={noteFieldPlaceholder(spec)}
-        oninput={() => {
-          draft.noteError = "";
-        }}
-      ></textarea>
+      <div class="a2ui-field">
+        <label class="wb-pane-label" for={noteId}>
+          {noteLabel}
+        </label>
+        <textarea
+          id={noteId}
+          class="wb-textarea"
+          data-note-field=""
+          rows="2"
+          bind:value={draft.note}
+          placeholder={noteFieldPlaceholder(spec)}
+          oninput={() => {
+            draft.noteError = "";
+          }}
+        ></textarea>
+      </div>
     {/if}
     {#if draft.noteError}
       <p class="a2ui-note-error" role="alert">{draft.noteError}</p>

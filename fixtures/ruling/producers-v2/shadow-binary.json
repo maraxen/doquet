@@ -1,0 +1,128 @@
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "blind",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "views": [
+    {
+      "id": "list",
+      "type": "list"
+    },
+    {
+      "id": "stack",
+      "type": "stack"
+    }
+  ],
+  "default_view": "list",
+  "items": [
+    {
+      "item_id": "blind_shadow_0001",
+      "inputs_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+      "ruling": {
+        "kind": "choice",
+        "choices": [
+          {
+            "value": "keep",
+            "label": "Keep unit",
+            "key": "y",
+            "swipe": "right"
+          },
+          {
+            "value": "drop",
+            "label": "Drop unit",
+            "key": "n",
+            "swipe": "left"
+          }
+        ],
+        "positive": "keep",
+        "negative": "drop",
+        "labels": {
+          "keep": "Keep unit",
+          "drop": "Drop unit"
+        },
+        "swipe": {
+          "left": "drop",
+          "right": "keep"
+        }
+      },
+      "data": {
+        "item": {
+          "title": "Should this calibration unit stay in the deck?",
+          "text": "Should this calibration unit stay in the deck?",
+          "context": "Deck: shadow-demo. Surface: unit.",
+          "surface": "unit"
+        }
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": {
+            "@path": "/item/title"
+          },
+          "children": [
+            "text",
+            "context",
+            "surface",
+            "choices"
+          ]
+        },
+        {
+          "id": "text",
+          "component": "Text",
+          "text": "Should this calibration unit stay in the deck?"
+        },
+        {
+          "id": "context",
+          "component": "Text",
+          "text": "Deck: shadow-demo. Surface: unit."
+        },
+        {
+          "id": "surface",
+          "component": "Text",
+          "text": "unit"
+        },
+        {
+          "id": "choices",
+          "component": "Choices"
+        }
+      ],
+      "facets": {
+        "deck": "shadow-demo",
+        "surface": "unit",
+        "adapter": "shadow.binary",
+        "feature": "shadow.binary"
+      }
+    }
+  ],
+  "origin": {
+    "host": "local",
+    "store_kind": "shadow_store",
+    "store_path": "store/shadow",
+    "session_id": "sess-shadow",
+    "task_id": "task-shadow"
+  },
+  "packet_id": "pkt-shadow-binary",
+  "created_at": "2026-12-18T00:00:00Z",
+  "title": "Shadow binary",
+  "answers": {
+    "blind_shadow_0001": {
+      "answer": {
+        "value": "keep"
+      },
+      "rev": 1
+    }
+  },
+  "revs": {
+    "blind_shadow_0001": 1
+  },
+  "saved_answers": [
+    {
+      "answer": {
+        "value": "keep"
+      },
+      "rev": 1,
+      "item_id": "blind_shadow_0001"
+    }
+  ]
+}

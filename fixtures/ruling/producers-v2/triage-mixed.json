@@ -1,0 +1,542 @@
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "triage",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "views": [
+    {
+      "id": "list",
+      "type": "list"
+    },
+    {
+      "id": "stack",
+      "type": "stack"
+    }
+  ],
+  "default_view": "list",
+  "items": [
+    {
+      "item_id": "triage_item_001",
+      "inputs_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "ruling": {
+        "kind": "conflict",
+        "tags": [
+          "claim_scope",
+          "evidence_gap"
+        ],
+        "severities": [
+          "clear",
+          "mild"
+        ],
+        "allow_rewrite": true,
+        "candidates": [
+          {
+            "ruling_id": "rel-1",
+            "verdicts": {
+              "claim_scope": "clear"
+            },
+            "rewrite": "The benchmark achieves 10x speedup on A100 GPUs."
+          },
+          {
+            "ruling_id": "rel-2",
+            "verdicts": {
+              "claim_scope": "mild"
+            },
+            "rewrite": "The benchmark shows up to 10x speedup on A100 GPUs."
+          }
+        ]
+      },
+      "data": {
+        "item": {
+          "title": "The benchmark proves 10x speedup on every hardware target.",
+          "text": "The benchmark proves 10x speedup on every hardware target.",
+          "context": "Deck: demo-deck. Surface: slide_text.",
+          "surface": "slide_text",
+          "adapter": "prose.triage",
+          "waivers": [
+            {
+              "code": "W-PROSE-01",
+              "target": "slide-04",
+              "content_hash": "0123456789abcdef0123456789abcdef",
+              "command": "! mrx waive W-PROSE-01 --target slide-04 --hash 0123456789abcdef",
+              "reason": "Quoted benchmark title verbatim from prior paper"
+            }
+          ]
+        },
+        "agent": {
+          "triage_meta": {
+            "batch_kind": "promote_relayed",
+            "workflow_status": "conflict",
+            "source": "session_relayed",
+            "tag": "claim_scope",
+            "severity": "clear",
+            "quote": "proves 10x speedup on every hardware target",
+            "reason": "Generalizes beyond tested A100 hardware.",
+            "suggestion": "Scope to A100 measurements.",
+            "detector_rules": [
+              "R_UNIVERSAL_QUANTIFIER"
+            ],
+            "disagreement": "conflict",
+            "is_probe": false,
+            "pattern_cluster": {
+              "cluster_id": "cl_scope_1",
+              "label": "Universal hardware claim",
+              "tag": "claim_scope",
+              "surface": "slide_text",
+              "sentence_shape": "proves <X> on every <Y>",
+              "n": 4,
+              "n_clear": 3,
+              "n_mild": 1,
+              "cohort_share": 0.25
+            },
+            "relayed_candidates": [
+              {
+                "ruling_id": "rel-1",
+                "verdicts": {
+                  "claim_scope": "clear"
+                },
+                "rewrite": "The benchmark achieves 10x speedup on A100 GPUs."
+              },
+              {
+                "ruling_id": "rel-2",
+                "verdicts": {
+                  "claim_scope": "mild"
+                },
+                "rewrite": "The benchmark shows up to 10x speedup on A100 GPUs."
+              }
+            ],
+            "editor_ref": {
+              "deck_dir": "presentation/demo-deck",
+              "slide_id": "slide-04"
+            }
+          },
+          "suggested": "Scope to A100 measurements.",
+          "reason": "Scope to A100 measurements."
+        }
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": {
+            "@path": "/item/title"
+          },
+          "children": [
+            "text",
+            "context",
+            "surface",
+            "adapter",
+            "workflow",
+            "source",
+            "tag",
+            "severity",
+            "disagreement",
+            "quote",
+            "reason",
+            "rules",
+            "cluster-label",
+            "cluster-shape",
+            "cluster-n",
+            "cluster-clear",
+            "cluster-share",
+            "relay-id-0",
+            "relay-verdicts-0",
+            "relay-rewrite-0",
+            "relay-id-1",
+            "relay-verdicts-1",
+            "relay-rewrite-1",
+            "suggestion",
+            "waivers",
+            "conflict",
+            "rewrite"
+          ]
+        },
+        {
+          "id": "text",
+          "component": "Text",
+          "text": "The benchmark proves 10x speedup on every hardware target."
+        },
+        {
+          "id": "context",
+          "component": "Text",
+          "text": "Deck: demo-deck. Surface: slide_text."
+        },
+        {
+          "id": "surface",
+          "component": "Text",
+          "text": "slide_text"
+        },
+        {
+          "id": "adapter",
+          "component": "Text",
+          "text": "prose.triage"
+        },
+        {
+          "id": "workflow",
+          "component": "Text",
+          "text": "conflict"
+        },
+        {
+          "id": "source",
+          "component": "Text",
+          "text": "session_relayed"
+        },
+        {
+          "id": "tag",
+          "component": "Text",
+          "text": "claim_scope"
+        },
+        {
+          "id": "severity",
+          "component": "Text",
+          "text": "clear"
+        },
+        {
+          "id": "disagreement",
+          "component": "Text",
+          "text": "conflict"
+        },
+        {
+          "id": "quote",
+          "component": "Quote",
+          "text": "proves 10x speedup on every hardware target"
+        },
+        {
+          "id": "reason",
+          "component": "Text",
+          "text": "Generalizes beyond tested A100 hardware."
+        },
+        {
+          "id": "rules",
+          "component": "Tags",
+          "values": [
+            "R_UNIVERSAL_QUANTIFIER"
+          ]
+        },
+        {
+          "id": "cluster-label",
+          "component": "Text",
+          "text": "Universal hardware claim"
+        },
+        {
+          "id": "cluster-shape",
+          "component": "Text",
+          "text": "proves <X> on every <Y>"
+        },
+        {
+          "id": "cluster-n",
+          "component": "Text",
+          "text": "n=4"
+        },
+        {
+          "id": "cluster-clear",
+          "component": "Text",
+          "text": "clear=3, mild=1"
+        },
+        {
+          "id": "cluster-share",
+          "component": "Text",
+          "text": "share=25.0%"
+        },
+        {
+          "id": "relay-id-0",
+          "component": "Text",
+          "text": "rel-1"
+        },
+        {
+          "id": "relay-verdicts-0",
+          "component": "Text",
+          "text": "{\"claim_scope\":\"clear\"}"
+        },
+        {
+          "id": "relay-rewrite-0",
+          "component": "Text",
+          "text": "The benchmark achieves 10x speedup on A100 GPUs."
+        },
+        {
+          "id": "relay-id-1",
+          "component": "Text",
+          "text": "rel-2"
+        },
+        {
+          "id": "relay-verdicts-1",
+          "component": "Text",
+          "text": "{\"claim_scope\":\"mild\"}"
+        },
+        {
+          "id": "relay-rewrite-1",
+          "component": "Text",
+          "text": "The benchmark shows up to 10x speedup on A100 GPUs."
+        },
+        {
+          "id": "suggestion",
+          "component": "Suggestion",
+          "value": {
+            "@path": "/agent/suggested"
+          },
+          "text": {
+            "@path": "/agent/reason"
+          }
+        },
+        {
+          "id": "waiver-0-0",
+          "component": "Text",
+          "text": "W-PROSE-01"
+        },
+        {
+          "id": "waiver-0-1",
+          "component": "Text",
+          "text": "slide-04"
+        },
+        {
+          "id": "waiver-0-2",
+          "component": "Text",
+          "text": "Quoted benchmark title verbatim from prior paper"
+        },
+        {
+          "id": "waiver-0-3",
+          "component": "Text",
+          "text": "! mrx waive W-PROSE-01 --target slide-04 --hash 0123456789abcdef"
+        },
+        {
+          "id": "waivers",
+          "component": "Section",
+          "title": "Waivers preview (read-only · run in terminal with ! prefix)",
+          "children": [
+            "waiver-0-0",
+            "waiver-0-1",
+            "waiver-0-2",
+            "waiver-0-3"
+          ]
+        },
+        {
+          "id": "conflict",
+          "component": "ConflictSides"
+        },
+        {
+          "id": "rewrite",
+          "component": "ProseRewrite"
+        }
+      ],
+      "facets": {
+        "deck": "demo-deck",
+        "surface": "slide_text",
+        "adapter": "prose.triage",
+        "severity": "clear",
+        "tag": "claim_scope",
+        "source": "session_relayed",
+        "disagreement": "conflict"
+      }
+    },
+    {
+      "item_id": "triage_item_002",
+      "inputs_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "ruling": {
+        "kind": "tags",
+        "tags": [
+          "hedge_discipline"
+        ],
+        "severities": [
+          "clear",
+          "mild"
+        ],
+        "allow_rewrite": true
+      },
+      "data": {
+        "item": {
+          "title": "Latency drops noticeably after quantization.",
+          "text": "Latency drops noticeably after quantization.",
+          "context": "Deck: demo-deck. Surface: speaker_notes.",
+          "surface": "speaker_notes",
+          "adapter": "prose.triage",
+          "waivers": [
+            {
+              "code": "W-PROSE-01",
+              "target": "slide-04",
+              "content_hash": "0123456789abcdef0123456789abcdef",
+              "command": "! mrx waive W-PROSE-01 --target slide-04 --hash 0123456789abcdef",
+              "reason": "Quoted benchmark title verbatim from prior paper"
+            }
+          ]
+        },
+        "agent": {
+          "triage_meta": {
+            "batch_kind": "promote_relayed",
+            "workflow_status": "relayed",
+            "source": "session_relayed",
+            "tag": "hedge_discipline",
+            "severity": "mild",
+            "quote": "drops noticeably",
+            "reason": "Vague qualifier without percentage.",
+            "disagreement": "tp",
+            "is_probe": false,
+            "relayed_candidates": [
+              {
+                "ruling_id": "rel-3",
+                "verdicts": {
+                  "hedge_discipline": "mild"
+                },
+                "rewrite": "Latency drops by 34% after INT8 quantization."
+              }
+            ]
+          }
+        }
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": {
+            "@path": "/item/title"
+          },
+          "children": [
+            "text",
+            "context",
+            "surface",
+            "adapter",
+            "workflow",
+            "source",
+            "tag",
+            "severity",
+            "disagreement",
+            "quote",
+            "reason",
+            "relay-id-0",
+            "relay-verdicts-0",
+            "relay-rewrite-0",
+            "waivers",
+            "tags",
+            "rewrite"
+          ]
+        },
+        {
+          "id": "text",
+          "component": "Text",
+          "text": "Latency drops noticeably after quantization."
+        },
+        {
+          "id": "context",
+          "component": "Text",
+          "text": "Deck: demo-deck. Surface: speaker_notes."
+        },
+        {
+          "id": "surface",
+          "component": "Text",
+          "text": "speaker_notes"
+        },
+        {
+          "id": "adapter",
+          "component": "Text",
+          "text": "prose.triage"
+        },
+        {
+          "id": "workflow",
+          "component": "Text",
+          "text": "relayed"
+        },
+        {
+          "id": "source",
+          "component": "Text",
+          "text": "session_relayed"
+        },
+        {
+          "id": "tag",
+          "component": "Text",
+          "text": "hedge_discipline"
+        },
+        {
+          "id": "severity",
+          "component": "Text",
+          "text": "mild"
+        },
+        {
+          "id": "disagreement",
+          "component": "Text",
+          "text": "tp"
+        },
+        {
+          "id": "quote",
+          "component": "Quote",
+          "text": "drops noticeably"
+        },
+        {
+          "id": "reason",
+          "component": "Text",
+          "text": "Vague qualifier without percentage."
+        },
+        {
+          "id": "relay-id-0",
+          "component": "Text",
+          "text": "rel-3"
+        },
+        {
+          "id": "relay-verdicts-0",
+          "component": "Text",
+          "text": "{\"hedge_discipline\":\"mild\"}"
+        },
+        {
+          "id": "relay-rewrite-0",
+          "component": "Text",
+          "text": "Latency drops by 34% after INT8 quantization."
+        },
+        {
+          "id": "waiver-0-0",
+          "component": "Text",
+          "text": "W-PROSE-01"
+        },
+        {
+          "id": "waiver-0-1",
+          "component": "Text",
+          "text": "slide-04"
+        },
+        {
+          "id": "waiver-0-2",
+          "component": "Text",
+          "text": "Quoted benchmark title verbatim from prior paper"
+        },
+        {
+          "id": "waiver-0-3",
+          "component": "Text",
+          "text": "! mrx waive W-PROSE-01 --target slide-04 --hash 0123456789abcdef"
+        },
+        {
+          "id": "waivers",
+          "component": "Section",
+          "title": "Waivers preview (read-only · run in terminal with ! prefix)",
+          "children": [
+            "waiver-0-0",
+            "waiver-0-1",
+            "waiver-0-2",
+            "waiver-0-3"
+          ]
+        },
+        {
+          "id": "tags",
+          "component": "TagVerdicts"
+        },
+        {
+          "id": "rewrite",
+          "component": "ProseRewrite"
+        }
+      ],
+      "facets": {
+        "deck": "demo-deck",
+        "surface": "speaker_notes",
+        "adapter": "prose.triage",
+        "severity": "mild",
+        "tag": "hedge_discipline",
+        "source": "session_relayed",
+        "disagreement": "tp"
+      }
+    }
+  ],
+  "origin": {
+    "host": "local",
+    "store_kind": "rubric_store",
+    "store_path": ".rulings/demo",
+    "session_id": "sess-2",
+    "task_id": "task-2"
+  },
+  "packet_id": "pkt-triage-demo-001",
+  "created_at": "2026-12-03T12:00:00Z"
+}

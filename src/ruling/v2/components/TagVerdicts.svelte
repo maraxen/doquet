@@ -110,16 +110,18 @@
       {/each}
     </div>
     {#if showNote}
-      <label class="wb-pane-label" for={noteId}>
-        {noteFieldLabel(spec)}
-      </label>
-      <textarea
-        id={noteId}
-        class="wb-textarea"
-        data-note-field=""
-        rows="2"
-        bind:value={draft.note}
-      ></textarea>
+      <div class="a2ui-field">
+        <label class="wb-pane-label" for={noteId}>
+          {noteFieldLabel(spec)}
+        </label>
+        <textarea
+          id={noteId}
+          class="wb-textarea"
+          data-note-field=""
+          rows="2"
+          bind:value={draft.note}
+        ></textarea>
+      </div>
     {/if}
     {#if draft.noteError}
       <p class="a2ui-note-error" role="alert">{draft.noteError}</p>

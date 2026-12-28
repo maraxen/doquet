@@ -1,0 +1,122 @@
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "triage",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "views": [
+    {
+      "id": "list",
+      "type": "list"
+    },
+    {
+      "id": "stack",
+      "type": "stack"
+    }
+  ],
+  "default_view": "list",
+  "items": [
+    {
+      "item_id": "s4_reader",
+      "inputs_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "ruling": {
+        "kind": "choice",
+        "choices": [
+          {
+            "value": "fixed",
+            "label": "Fixed"
+          },
+          {
+            "value": "false_positive",
+            "label": "False positive"
+          },
+          {
+            "value": "accepted",
+            "label": "Accepted"
+          }
+        ],
+        "options": [
+          "fixed",
+          "false_positive",
+          "accepted"
+        ]
+      },
+      "data": {
+        "item": {
+          "title": "Reader text hit",
+          "text": "Reader text hit",
+          "adapter": "prose.reader_text"
+        },
+        "agent": {
+          "triage_meta": {
+            "batch_kind": "classify",
+            "rule": "R3",
+            "match": "truncate",
+            "field": "takeaway",
+            "panel": "A"
+          }
+        }
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": {
+            "@path": "/item/title"
+          },
+          "children": [
+            "text",
+            "adapter",
+            "rule",
+            "match",
+            "field",
+            "panel",
+            "choices"
+          ]
+        },
+        {
+          "id": "text",
+          "component": "Text",
+          "text": "Reader text hit"
+        },
+        {
+          "id": "adapter",
+          "component": "Text",
+          "text": "prose.reader_text"
+        },
+        {
+          "id": "rule",
+          "component": "Text",
+          "text": "R3"
+        },
+        {
+          "id": "match",
+          "component": "Text",
+          "text": "truncate"
+        },
+        {
+          "id": "field",
+          "component": "Text",
+          "text": "takeaway"
+        },
+        {
+          "id": "panel",
+          "component": "Text",
+          "text": "A"
+        },
+        {
+          "id": "choices",
+          "component": "Choices"
+        }
+      ]
+    }
+  ],
+  "origin": {
+    "host": "local",
+    "store_kind": "x",
+    "store_path": "y",
+    "session_id": "s",
+    "task_id": "t"
+  },
+  "packet_id": "p",
+  "created_at": "2026-12-18T00:00:00Z"
+}

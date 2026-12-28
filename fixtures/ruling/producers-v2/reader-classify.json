@@ -1,0 +1,145 @@
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "triage",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "views": [
+    {
+      "id": "list",
+      "type": "list"
+    },
+    {
+      "id": "stack",
+      "type": "stack"
+    }
+  ],
+  "default_view": "list",
+  "items": [
+    {
+      "item_id": "classify_item_001",
+      "inputs_sha256": "8888888888888888888888888888888888888888888888888888888888888888",
+      "ruling": {
+        "kind": "choice",
+        "choices": [
+          {
+            "value": "fixed",
+            "label": "Fixed"
+          },
+          {
+            "value": "false_positive",
+            "label": "False positive"
+          },
+          {
+            "value": "accepted",
+            "label": "Accepted"
+          }
+        ],
+        "options": [
+          "fixed",
+          "false_positive",
+          "accepted"
+        ],
+        "labels": {
+          "fixed": "Fixed",
+          "false_positive": "False positive",
+          "accepted": "Accepted"
+        }
+      },
+      "data": {
+        "item": {
+          "title": "The reader flagged a mismatched axis label.",
+          "text": "The reader flagged a mismatched axis label.",
+          "adapter": "reader.text"
+        },
+        "agent": {
+          "triage_meta": {
+            "workflow_status": "open",
+            "rule": "R_AXIS_LABEL",
+            "match": "axis label mismatch",
+            "field": "caption",
+            "panel": "panel-b",
+            "disagreement": "reader_flag"
+          }
+        }
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": {
+            "@path": "/item/title"
+          },
+          "children": [
+            "text",
+            "adapter",
+            "rule",
+            "match",
+            "field",
+            "panel",
+            "workflow",
+            "disagreement",
+            "choices"
+          ]
+        },
+        {
+          "id": "text",
+          "component": "Text",
+          "text": "The reader flagged a mismatched axis label."
+        },
+        {
+          "id": "adapter",
+          "component": "Text",
+          "text": "reader.text"
+        },
+        {
+          "id": "rule",
+          "component": "Text",
+          "text": "R_AXIS_LABEL"
+        },
+        {
+          "id": "match",
+          "component": "Text",
+          "text": "axis label mismatch"
+        },
+        {
+          "id": "field",
+          "component": "Text",
+          "text": "caption"
+        },
+        {
+          "id": "panel",
+          "component": "Text",
+          "text": "panel-b"
+        },
+        {
+          "id": "workflow",
+          "component": "Text",
+          "text": "open"
+        },
+        {
+          "id": "disagreement",
+          "component": "Text",
+          "text": "reader_flag"
+        },
+        {
+          "id": "choices",
+          "component": "Choices"
+        }
+      ],
+      "facets": {
+        "disagreement": "reader_flag",
+        "workflow_status": "open"
+      }
+    }
+  ],
+  "origin": {
+    "host": "local",
+    "store_kind": "reader_store",
+    "store_path": "store/reader",
+    "session_id": "sess-reader",
+    "task_id": "task-reader"
+  },
+  "packet_id": "pkt-reader-classify",
+  "created_at": "2026-12-18T00:00:00Z",
+  "title": "Reader classify"
+}

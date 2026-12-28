@@ -217,6 +217,18 @@ export function matchChoiceKey(map: Map<string, string>, key: string): string | 
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+/** A swipe starts only from a finger or a pen. Empty or unknown types do not count. */
+export function isSwipePointerType(pointerType: string): boolean {
+  return pointerType === "touch" || pointerType === "pen";
+}
+
+/** Selecting text at pointer up means the drag was a selection, not a swipe. */
+export function selectionAllowsSwipe(selection: Selection | null): boolean {
+  if (selection === null) return true;
+  if (selection.rangeCount === 0) return true;
+  return selection.isCollapsed;
+}
+
 /** Swipe directions claimed by choices. Empty unless the ruling is a choice. */
 export function swipeMap(item: ItemV2): { left?: string; right?: string } {
   const map: { left?: string; right?: string } = {};

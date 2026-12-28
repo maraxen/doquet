@@ -1,0 +1,142 @@
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "triage",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "views": [
+    {
+      "id": "list",
+      "type": "list"
+    },
+    {
+      "id": "stack",
+      "type": "stack"
+    }
+  ],
+  "default_view": "list",
+  "items": [
+    {
+      "item_id": "one",
+      "inputs_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+      "ruling": {
+        "kind": "choice",
+        "choices": [
+          {
+            "value": "present",
+            "label": "Yes, defect present",
+            "key": "y"
+          },
+          {
+            "value": "absent",
+            "label": "No, absent",
+            "key": "n"
+          }
+        ],
+        "positive": "present",
+        "negative": "absent"
+      },
+      "data": {
+        "item": {
+          "title": "Text of one.",
+          "text": "Text of one.",
+          "adapter": "prose.feedback"
+        },
+        "agent": {}
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": {
+            "@path": "/item/title"
+          },
+          "children": [
+            "text",
+            "adapter",
+            "choices"
+          ]
+        },
+        {
+          "id": "text",
+          "component": "Text",
+          "text": "Text of one."
+        },
+        {
+          "id": "adapter",
+          "component": "Text",
+          "text": "prose.feedback"
+        },
+        {
+          "id": "choices",
+          "component": "Choices"
+        }
+      ]
+    },
+    {
+      "item_id": "two",
+      "inputs_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+      "ruling": {
+        "kind": "choice",
+        "choices": [
+          {
+            "value": "present",
+            "label": "Yes, defect present",
+            "key": "y"
+          },
+          {
+            "value": "absent",
+            "label": "No, absent",
+            "key": "n"
+          }
+        ],
+        "positive": "present",
+        "negative": "absent"
+      },
+      "data": {
+        "item": {
+          "title": "Text of two.",
+          "text": "Text of two.",
+          "adapter": "prose.feedback"
+        },
+        "agent": {}
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": {
+            "@path": "/item/title"
+          },
+          "children": [
+            "text",
+            "adapter",
+            "choices"
+          ]
+        },
+        {
+          "id": "text",
+          "component": "Text",
+          "text": "Text of two."
+        },
+        {
+          "id": "adapter",
+          "component": "Text",
+          "text": "prose.feedback"
+        },
+        {
+          "id": "choices",
+          "component": "Choices"
+        }
+      ]
+    }
+  ],
+  "origin": {
+    "host": "local",
+    "store_kind": "x",
+    "store_path": "y",
+    "session_id": "s",
+    "task_id": "t"
+  },
+  "packet_id": "pkt-verdicts",
+  "created_at": "2026-12-18T00:00:00Z"
+}

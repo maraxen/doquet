@@ -3,7 +3,15 @@
   import A2uiCard from "../components/A2uiCard.svelte";
   import type { ItemSurface } from "../surface";
   import type { ItemV2, RulingState } from "../types";
-  import { keysBlockedByTarget, matchChoiceKey, keyMap, sortItems, swipeMap } from "./view-model";
+  import {
+    isSwipePointerType,
+    keysBlockedByTarget,
+    matchChoiceKey,
+    keyMap,
+    selectionAllowsSwipe,
+    sortItems,
+    swipeMap,
+  } from "./view-model";
 
   interface Props {
     items: ItemV2[];
@@ -38,6 +46,11 @@
   const surface = $derived(current ? surfaces.get(current.item_id) : undefined);
 
   let pointerStartX = $state<number | null>(null);
+  let swipePointerId: number | null = null;
+  let swipeItemId: string | null = null;
+  /** Touch and pen pointers still down: pointerId to pointerType. */
+  const activePointers = new Map<number, string>();
+  let pinchBlocked = false;
   let cardEl = $state<HTMLElement | null>(null);
 
   const SWIPE_PX = 48;
@@ -134,24 +147,80 @@
     ruleCurrent(value);
   }
 
-  function onPointerDown(ev: PointerEvent): void {
-    if (keysBlockedByTarget(ev.target)) {
-      pointerStartX = null;
-      return;
-    }
-    pointerStartX = ev.clientX;
+  function dropSwipe(): void {
+    pointerStartX = null;
+    swipePointerId = null;
+    swipeItemId = null;
   }
 
-  function onPointerCancel(): void {
-    pointerStartX = null;
+  function releasePointer(pointerId: number): void {
+    activePointers.delete(pointerId);
+    if (pinchBlocked && activePointers.size === 0) pinchBlocked = false;
+  }
+
+  function targetInsideCard(target: EventTarget | null): boolean {
+    if (cardEl === null || target === null || typeof target !== "object") return false;
+    const node = target as Node;
+    return cardEl === node || cardEl.contains(node);
+  }
+
+  function onPointerDown(ev: PointerEvent): void {
+    if (!isSwipePointerType(ev.pointerType)) return;
+    if (ev.isPrimary) {
+      // A new primary pointer clears only leftovers of its own type (an "up" never seen).
+      // A pointer of the other type that is still down keeps the block in place.
+      for (const [pointerId, pointerType] of activePointers) {
+        if (pointerType === ev.pointerType) activePointers.delete(pointerId);
+      }
+      if (activePointers.size === 0) pinchBlocked = false;
+    }
+    activePointers.set(ev.pointerId, ev.pointerType);
+    if (activePointers.size > 1) {
+      dropSwipe();
+      pinchBlocked = true;
+      return;
+    }
+    if (!ev.isPrimary) {
+      dropSwipe();
+      return;
+    }
+    if (!targetInsideCard(ev.target)) {
+      dropSwipe();
+      return;
+    }
+    if (keysBlockedByTarget(ev.target)) {
+      dropSwipe();
+      return;
+    }
+    if (pinchBlocked) return;
+    pointerStartX = ev.clientX;
+    swipePointerId = ev.pointerId;
+    swipeItemId = current?.item_id ?? null;
+  }
+
+  function onPointerCancel(ev: PointerEvent): void {
+    if (!activePointers.has(ev.pointerId) && swipePointerId !== ev.pointerId) return;
+    if (swipePointerId === ev.pointerId) dropSwipe();
+    releasePointer(ev.pointerId);
   }
 
   function onPointerUp(ev: PointerEvent): void {
-    if (pointerStartX === null) return;
+    const wasTracked = activePointers.has(ev.pointerId) || swipePointerId === ev.pointerId;
+    releasePointer(ev.pointerId);
+    if (pinchBlocked || !wasTracked) {
+      if (swipePointerId === ev.pointerId) dropSwipe();
+      return;
+    }
+    if (pointerStartX === null || swipePointerId === null) return;
+    if (ev.pointerId !== swipePointerId) return;
     const startX = pointerStartX;
-    pointerStartX = null;
-    if (!current) return;
+    const startItemId = swipeItemId;
+    dropSwipe();
+    if (!isSwipePointerType(ev.pointerType)) return;
+    // The swipe belongs to the card it started on; a card change in between saves nothing.
+    if (!current || current.item_id !== startItemId) return;
     if (keysBlockedByTarget(ev.target)) return;
+    if (!selectionAllowsSwipe(window.getSelection())) return;
     const dx = ev.clientX - startX;
     if (dx >= SWIPE_PX) handleSwipe("right");
     else if (dx <= -SWIPE_PX) handleSwipe("left");
@@ -160,6 +229,18 @@
   $effect(() => {
     window.addEventListener("keydown", onKeydown);
     return () => window.removeEventListener("keydown", onKeydown);
+  });
+
+  $effect(() => {
+    const opts: AddEventListenerOptions = { capture: true };
+    window.addEventListener("pointerdown", onPointerDown, opts);
+    window.addEventListener("pointerup", onPointerUp, opts);
+    window.addEventListener("pointercancel", onPointerCancel, opts);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, opts);
+      window.removeEventListener("pointerup", onPointerUp, opts);
+      window.removeEventListener("pointercancel", onPointerCancel, opts);
+    };
   });
 
   $effect(() => {
@@ -182,9 +263,6 @@
       data-stack-card
       data-note-scope={surface.noteScope}
       bind:this={cardEl}
-      onpointerdown={onPointerDown}
-      onpointerup={onPointerUp}
-      onpointercancel={onPointerCancel}
     >
       <A2uiCard {surface} {actionsLocked} />
     </div>

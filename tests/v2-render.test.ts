@@ -9,7 +9,7 @@ import { CATALOG_ID } from "../src/ruling/v2/catalog";
 import { loadPacket } from "../src/ruling/v2/load";
 import type { ItemV2, PacketV2 } from "../src/ruling/v2/types";
 import { installHappyDom } from "./helpers/happy-dom";
-import { compileClientCardTree } from "./helpers/svelte-client";
+import { compileClientAnswers, compileClientCardTree } from "./helpers/svelte-client";
 
 plugin({
   name: "svelte-v2-render",
@@ -448,6 +448,131 @@ test("hand-built cyclic surface renders without hanging", async () => {
   expect(body).toContain("Cycle child");
 }, 3000);
 
+async function loadA2uiCardWithAnswers() {
+  const { registerAnswerSurfaces } = await import("../src/ruling/v2/components/answers");
+  registerAnswerSurfaces();
+  return loadA2uiCard();
+}
+
+function packetWithRuling(
+  ruling: ItemV2["ruling"],
+  card: ItemV2["card"],
+  data: ItemV2["data"] = { item: {}, agent: {} },
+): PacketV2 {
+  const base = ideaPacket();
+  const item = base.items[0]!;
+  return { ...base, items: [{ ...item, ruling, data, card }] };
+}
+
+test("a card title renders as h2.a2ui-card-title", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const A2uiCard = await loadA2uiCard();
+  const item = loadItem(ideaPacket());
+  const { body } = render(A2uiCard, {
+    props: { surface: createItemSurface(item, { mode: "triage", onAction: () => {} }) },
+  });
+  expect(body).toContain('<h2 class="a2ui-card-title">Cache the ruling queue</h2>');
+});
+
+test("quote, reviewed, candidate and note fields each sit in their own a2ui-field", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const A2uiCard = await loadA2uiCardWithAnswers();
+
+  const quoteItem = loadItem(
+    packetWithRuling(
+      { kind: "ack", actions: ["ack"], needs_quote: true, note: "optional" },
+      [
+        { id: "root", component: "Card", children: ["choices"] },
+        { id: "choices", component: "Choices" },
+      ],
+    ),
+  );
+  const quoteHtml = render(A2uiCard, {
+    props: { surface: createItemSurface(quoteItem, { mode: "triage", onAction: () => {} }) },
+  }).body;
+  expect(quoteHtml).toMatch(
+    /<div class="a2ui-field">\s*<label[^>]*for="[^"]+-quote"[^>]*>[\s\S]*?<\/label>\s*<input[^>]*id="[^"]+-quote"/,
+  );
+  expect(quoteHtml).toMatch(
+    /<div class="a2ui-field">\s*<label[^>]*for="[^"]+-note"[^>]*>[\s\S]*?<\/label>\s*<textarea[^>]*id="[^"]+-note"[^>]*data-note-field/,
+  );
+
+  const lockItem = loadItem(
+    packetWithRuling(
+      { kind: "approve", actions: ["approve"], flow_lock: true, note: "optional" },
+      [
+        { id: "root", component: "Card", children: ["choices"] },
+        { id: "choices", component: "Choices" },
+      ],
+    ),
+  );
+  const lockHtml = render(A2uiCard, {
+    props: { surface: createItemSurface(lockItem, { mode: "triage", onAction: () => {} }) },
+  }).body;
+  expect(lockHtml).toContain('placeholder="Reviewed ref (outline/visuals)…"');
+  expect(lockHtml).toContain('placeholder="Candidate ref (outline/visuals)…"');
+  expect(lockHtml).toMatch(
+    /<div class="a2ui-field">\s*<label[^>]*for="[^"]+-lock-quote"[^>]*>[\s\S]*?<\/label>\s*<input[^>]*id="[^"]+-lock-quote"/,
+  );
+  expect(lockHtml).toMatch(
+    /<div class="a2ui-field">\s*<label[^>]*for="[^"]+-reviewed"[^>]*>[\s\S]*?<\/label>\s*<input[^>]*id="[^"]+-reviewed"/,
+  );
+  expect(lockHtml).toMatch(
+    /<div class="a2ui-field">\s*<label[^>]*for="[^"]+-candidate"[^>]*>[\s\S]*?<\/label>\s*<input[^>]*id="[^"]+-candidate"/,
+  );
+  expect(lockHtml).toMatch(
+    /<div class="a2ui-field">\s*<label[^>]*for="[^"]+-note"[^>]*>[\s\S]*?<\/label>\s*<textarea[^>]*id="[^"]+-note"[^>]*data-note-field/,
+  );
+});
+
+test("TagVerdicts wraps the note label and textarea in a2ui-field", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const A2uiCard = await loadA2uiCardWithAnswers();
+  const item = loadItem(
+    packetWithRuling(
+      { kind: "tags", tags: ["scope"], severities: ["clear", "mild"], note: "optional" },
+      [
+        { id: "root", component: "Card", children: ["tags"] },
+        { id: "tags", component: "TagVerdicts" },
+      ],
+    ),
+  );
+  const html = render(A2uiCard, {
+    props: { surface: createItemSurface(item, { mode: "triage", onAction: () => {} }) },
+  }).body;
+  expect(html).toMatch(
+    /<div class="a2ui-field">\s*<label[^>]*for="[^"]+-note"[^>]*>[\s\S]*?<\/label>\s*<textarea[^>]*id="[^"]+-note"[^>]*data-note-field/,
+  );
+  const forId = html.match(/<label[^>]*for="([^"]+-note)"/);
+  expect(forId).not.toBeNull();
+  expect(html).toContain(`id="${forId![1]}"`);
+  expect(html).toContain("data-note-field");
+});
+
+test("ConflictSides wraps the note label and textarea in a2ui-field", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const A2uiCard = await loadA2uiCardWithAnswers();
+  const item = loadItem(
+    packetWithRuling(
+      { kind: "conflict", tags: ["scope"], severities: ["clear", "mild"], note: "optional" },
+      [
+        { id: "root", component: "Card", children: ["sides"] },
+        { id: "sides", component: "ConflictSides" },
+      ],
+    ),
+  );
+  const html = render(A2uiCard, {
+    props: { surface: createItemSurface(item, { mode: "triage", onAction: () => {} }) },
+  }).body;
+  expect(html).toMatch(
+    /<div class="a2ui-field">\s*<label[^>]*for="[^"]+-note"[^>]*>[\s\S]*?<\/label>\s*<textarea[^>]*id="[^"]+-note"[^>]*data-note-field/,
+  );
+  const forId = html.match(/<label[^>]*for="([^"]+-note)"/);
+  expect(forId).not.toBeNull();
+  expect(html).toContain(`id="${forId![1]}"`);
+  expect(html).toContain("data-note-field");
+});
+
 test("(b) setRuling reveals the suggestion and Matches the agent without remounting", async () => {
   installHappyDom();
   mkdirSync(clientOut, { recursive: true });
@@ -723,6 +848,184 @@ test("Copy rejection shows Couldn't copy and dispatches nothing", async () => {
   expect(actions).toEqual([]);
   unmount(instance);
   target.remove();
+});
+
+async function mountCardWithAnswers(surface: unknown): Promise<{
+  target: HTMLElement;
+  instance: unknown;
+  unmount: (instance: unknown) => void;
+  flushSync: (fn?: () => void) => void;
+}> {
+  installHappyDom();
+  mkdirSync(clientOut, { recursive: true });
+  const cardUrl = compileClientCardTree(clientOut);
+  const answersUrl = compileClientAnswers(clientOut);
+  const { registerAnswerSurfaces } = (await import(answersUrl + "?t=" + Date.now())) as {
+    registerAnswerSurfaces: () => void;
+  };
+  registerAnswerSurfaces();
+  const { default: A2uiCard } = (await import(cardUrl + "?answers=" + Date.now())) as { default: unknown };
+  const { mount, unmount, flushSync } = (await import(
+    pathToFileURL(join(import.meta.dir, "../node_modules/svelte/src/index-client.js")).href
+  )) as {
+    mount: (component: unknown, options: { target: Element; props: Record<string, unknown> }) => unknown;
+    unmount: (instance: unknown) => void;
+    flushSync: (fn?: () => void) => void;
+  };
+  const target = document.createElement("div");
+  document.body.appendChild(target);
+  const instance = mount(A2uiCard, { target, props: { surface } });
+  flushSync();
+  return { target, instance, unmount, flushSync };
+}
+
+function fieldControls(root: ParentNode): HTMLElement[] {
+  return [...root.querySelectorAll(".a2ui-field")] as HTMLElement[];
+}
+
+test("each a2ui-field wraps one label and its control and keeps the for link", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const item = loadItem(
+    packetWithRuling(
+      { kind: "approve", actions: ["approve"], flow_lock: true, note: "optional" },
+      [
+        { id: "root", component: "Card", children: ["choices"] },
+        { id: "choices", component: "Choices" },
+      ],
+    ),
+  );
+  const surface = createItemSurface(item, { mode: "triage", onAction: () => {} });
+  const { target, instance, unmount } = await mountCardWithAnswers(surface);
+  const fields = fieldControls(target);
+  expect(fields.length).toBeGreaterThanOrEqual(4);
+  for (const field of fields) {
+    const labels = field.querySelectorAll("label");
+    const controls = field.querySelectorAll("input, textarea");
+    expect(labels).toHaveLength(1);
+    expect(controls).toHaveLength(1);
+    const labelled = labels[0]?.getAttribute("for");
+    expect(labelled).toBeTruthy();
+    expect(controls[0]?.id).toBe(labelled);
+  }
+  const note = target.querySelector("textarea[data-note-field]");
+  expect(note).not.toBeNull();
+  unmount(instance);
+  target.remove();
+});
+
+test("a read-only preview with a command has an enabled Copy command button that copies", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const writes: string[] = [];
+  const item = loadItem(
+    packetWithRuling(
+      { kind: "preview", command: "echo read-only-preview", read_only: true },
+      [
+        { id: "root", component: "Card", children: ["cmd"] },
+        { id: "cmd", component: "CommandPreview" },
+      ],
+    ),
+  );
+  const surface = createItemSurface(item, { mode: "triage", onAction: () => {} });
+  const { target, instance, unmount, flushSync } = await mountCardWithAnswers(surface);
+  const clipboard = navigator.clipboard;
+  const original = clipboard.writeText.bind(clipboard);
+  clipboard.writeText = async (text: string) => {
+    writes.push(text);
+  };
+  const button = [...target.querySelectorAll("button")].find((entry) =>
+    (entry.textContent ?? "").includes("Copy command"),
+  ) as HTMLButtonElement | undefined;
+  expect(button).toBeDefined();
+  expect(button?.disabled).toBe(false);
+  button?.click();
+  await settle();
+  flushSync();
+  expect(writes).toEqual(["echo read-only-preview"]);
+  const after = [...target.querySelectorAll("button")].find((entry) =>
+    (entry.textContent ?? "").includes("Copied") || (entry.textContent ?? "").includes("Copy command"),
+  );
+  expect(after?.textContent).toContain("Copied");
+  clipboard.writeText = original;
+  unmount(instance);
+  target.remove();
+});
+
+test("Copy command says Copied only after the clipboard write", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const item = loadItem(
+    packetWithRuling(
+      { kind: "preview", command: "echo copied-ok" },
+      [
+        { id: "root", component: "Card", children: ["cmd"] },
+        { id: "cmd", component: "CommandPreview" },
+      ],
+    ),
+  );
+  const surface = createItemSurface(item, { mode: "triage", onAction: () => {} });
+  const { target, instance, unmount, flushSync } = await mountCardWithAnswers(surface);
+  const writes: string[] = [];
+  const clipboard = navigator.clipboard;
+  const original = clipboard.writeText.bind(clipboard);
+  clipboard.writeText = async (text: string) => {
+    writes.push(text);
+  };
+  const button = [...target.querySelectorAll("button")].find((entry) =>
+    (entry.textContent ?? "").includes("Copy command"),
+  ) as HTMLButtonElement | undefined;
+  expect(button).toBeDefined();
+  expect(button?.textContent).toContain("Copy command");
+  expect(button?.textContent).not.toContain("Copied");
+  button?.click();
+  await settle();
+  flushSync();
+  expect(writes).toEqual(["echo copied-ok"]);
+  const after = [...target.querySelectorAll("button")].find((entry) =>
+    (entry.textContent ?? "").includes("Copied") || (entry.textContent ?? "").includes("Copy command"),
+  );
+  expect(after?.textContent).toContain("Copied");
+  clipboard.writeText = original;
+  unmount(instance);
+  target.remove();
+});
+
+test("Copy command leaves the label unchanged when there is no clipboard", async () => {
+  const { createItemSurface } = await loadSurfaceApi();
+  const item = loadItem(
+    packetWithRuling(
+      { kind: "preview", command: "echo no-clipboard" },
+      [
+        { id: "root", component: "Card", children: ["cmd"] },
+        { id: "cmd", component: "CommandPreview" },
+      ],
+    ),
+  );
+  const surface = createItemSurface(item, { mode: "triage", onAction: () => {} });
+  const { target, instance, unmount, flushSync } = await mountCardWithAnswers(surface);
+  const hadOwnClipboard = Object.prototype.hasOwnProperty.call(navigator, "clipboard");
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const clipboardBefore = navigator.clipboard;
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+  try {
+    const button = [...target.querySelectorAll("button")].find((entry) =>
+      (entry.textContent ?? "").includes("Copy command"),
+    ) as HTMLButtonElement | undefined;
+    expect(button).toBeDefined();
+    button?.click();
+    await settle();
+    flushSync();
+    const after = [...target.querySelectorAll("button")].find((entry) =>
+      (entry.textContent ?? "").includes("Copied") || (entry.textContent ?? "").includes("Copy command"),
+    );
+    expect(after?.textContent).toContain("Copy command");
+    expect(after?.textContent).not.toContain("Copied");
+  } finally {
+    if (hadOwnClipboard && descriptor) Object.defineProperty(navigator, "clipboard", descriptor);
+    else delete (navigator as { clipboard?: unknown }).clipboard;
+    unmount(instance);
+    target.remove();
+  }
+  expect(navigator.clipboard).toBe(clipboardBefore);
+  expect(typeof navigator.clipboard?.writeText).toBe("function");
 });
 
 test("M-3: Image restores zoom in/out and target width from v1 ImageViewer", async () => {

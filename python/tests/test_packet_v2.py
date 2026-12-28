@@ -647,3 +647,54 @@ def test_a2_1_non_text_quote_or_note_inside_saved_answer_is_refused():
 def test_a2_4_identity_keys_refused_at_any_depth_of_top_level_keys_except_items():
     packet = _packet(meta={"subject_key": "SECRET-SUBJECT"})
     _assert_leak(packet, "$.meta.subject_key", "subject_key")
+
+
+def _item_with_identity(location, key, value):
+    item = _clean_item()
+    if location == "data.item":
+        item["data"] = {"item": {"title": "A card", key: value}}
+        path = f"$.items[0].data.item.{key}"
+    elif location == "data.item.nested":
+        item["data"] = {"item": {"title": "A card", "nested": {key: value}}}
+        path = f"$.items[0].data.item.nested.{key}"
+    else:
+        item[key] = value
+        path = f"$.items[0].{key}"
+    return item, path
+
+
+@pytest.mark.parametrize("key", ["subject_key", "client_id_map", "packet_salt", "SUBJECT_KEY", "CLIENT_ID_MAP", "PACKET_SALT"])
+@pytest.mark.parametrize("location", ["data.item", "data.item.nested", "item"])
+@pytest.mark.parametrize("value", ["hidden", None])
+def test_identity_keys_in_blind_items_are_refused(key, location, value):
+    item, path = _item_with_identity(location, key, value)
+    packet = _packet(item=item)
+    with pytest.raises(PacketError) as raised:
+        assert_blind_safe(packet)
+    assert path in str(raised.value)
+
+
+@pytest.mark.parametrize("key", ["Is_Probe", "Triage_Meta"])
+def test_item_forbidden_key_casings_are_refused(key):
+    packet = _packet(item=_clean_item(**{key: True if key == "Is_Probe" else {"suggestion": "keep"}}))
+    with pytest.raises(PacketError) as raised:
+        assert_blind_safe(packet)
+    assert f"$.items[0].{key}" in str(raised.value)
+
+
+def test_item_without_item_id_is_refused():
+    item = _clean_item()
+    del item["item_id"]
+    packet = _packet(item=item)
+    with pytest.raises(PacketError) as raised:
+        assert_blind_safe(packet)
+    assert "$.items[0]" in str(raised.value)
+    assert "item_id" in str(raised.value)
+
+
+def test_item_with_empty_item_id_is_refused():
+    packet = _packet(item=_clean_item(item_id=""))
+    with pytest.raises(PacketError) as raised:
+        assert_blind_safe(packet)
+    assert "$.items[0]" in str(raised.value)
+    assert "item_id" in str(raised.value)

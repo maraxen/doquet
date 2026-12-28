@@ -1,0 +1,97 @@
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "blind",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "views": [
+    {
+      "id": "list",
+      "type": "list"
+    },
+    {
+      "id": "stack",
+      "type": "stack"
+    }
+  ],
+  "default_view": "list",
+  "items": [
+    {
+      "item_id": "blind_tags_0001",
+      "inputs_sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+      "ruling": {
+        "kind": "tags",
+        "tags": [
+          "hedge_discipline"
+        ],
+        "severities": [
+          "clear",
+          "mild"
+        ],
+        "allow_rewrite": true
+      },
+      "data": {
+        "item": {
+          "title": "The result may hold on the held-out split.",
+          "text": "The result may hold on the held-out split.",
+          "context": "Deck: blind-demo. Surface: slide_text.",
+          "surface": "slide_text"
+        }
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": {
+            "@path": "/item/title"
+          },
+          "children": [
+            "text",
+            "context",
+            "surface",
+            "tags",
+            "rewrite"
+          ]
+        },
+        {
+          "id": "text",
+          "component": "Text",
+          "text": "The result may hold on the held-out split."
+        },
+        {
+          "id": "context",
+          "component": "Text",
+          "text": "Deck: blind-demo. Surface: slide_text."
+        },
+        {
+          "id": "surface",
+          "component": "Text",
+          "text": "slide_text"
+        },
+        {
+          "id": "tags",
+          "component": "TagVerdicts"
+        },
+        {
+          "id": "rewrite",
+          "component": "ProseRewrite"
+        }
+      ],
+      "facets": {
+        "deck": "blind-demo",
+        "surface": "slide_text",
+        "adapter": "prose.text",
+        "feature": "prose.rubric"
+      }
+    }
+  ],
+  "origin": {
+    "host": "local",
+    "store_kind": "rubric_store",
+    "store_path": "store/blind",
+    "session_id": "sess-blind",
+    "task_id": "task-blind"
+  },
+  "packet_id": "pkt-blind-tags",
+  "created_at": "2026-12-18T00:00:00Z",
+  "title": "Blind tags"
+}

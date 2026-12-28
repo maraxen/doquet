@@ -7,7 +7,8 @@ import { FORBIDDEN_SHOW_KEYS } from "../src/ruling/blind-filter";
 import { choicesFor, labelFor, type Choice } from "../src/ruling/choices";
 import { canRuleByKey, keyAllowedWithoutItem, sheetBlocksKeys } from "../src/ruling/layout";
 import { orderVerdicts, primaryOf, ruleIfSelected, sourceLine } from "../src/ruling/verdicts";
-import type { BlindRulingItem, RulingAnswerSpec, TriageRulingItem } from "../src/ruling/types";
+import type { RulingAnswerSpec } from "../src/ruling/types";
+import type { PacketV2 } from "../src/ruling/v2/types";
 import { loadOrThrow, renderPacketHtml, renderV2Cards, renderV2List, renderV2Shell, withStackView } from "./helpers/v2-ssr";
 
 plugin({
@@ -152,8 +153,12 @@ test("VerdictGroup compact: primary gets the primary tone; drop is drop; first o
   ]);
 });
 
+function loadVerdictsFixture(name: string): PacketV2 {
+  return JSON.parse(readFileSync(root + "/fixtures/ruling/verdicts-v2/" + name, "utf8")) as PacketV2;
+}
+
 test("current v2 card shows the item text; other list rows stay collapsed; blind has no source line", async () => {
-  const packet = triagePacket([triageItem("one"), triageItem("two")]);
+  const packet = loadVerdictsFixture("two-binary.json");
   const stack = await renderV2Shell(withStackView(loadOrThrow(packet)));
   expect(stack).toContain("Text of one.");
   expect(stack).not.toContain("Text of two.");
@@ -163,38 +168,26 @@ test("current v2 card shows the item text; other list rows stay collapsed; blind
   expect(list).toContain("Text of two.");
   expect(list).toContain('role="group"');
   expect((list.match(/role="group"/g) ?? []).length).toBe(1);
-  const blind = await renderV2Shell(withStackView(loadOrThrow(blindPacket(["o1", "o2"]))));
+  const blind = await renderV2Shell(withStackView(loadOrThrow(loadVerdictsFixture("blind.json"))));
   expect(blind).not.toContain("wb-queue-source");
   expect(blind).toContain("Blind text of o1.");
 });
 
 test("ineligible binary items have no batch checkbox on narrow or wide", async () => {
-  const packet = loadOrThrow(triagePacket([triageItem("one"), triageItem("two")]));
+  const packet = loadOrThrow(loadVerdictsFixture("two-binary.json"));
   expect(await renderV2List(packet, true)).not.toContain("wb-checkbox-cell");
   expect(await renderV2List(packet, false)).not.toContain("wb-checkbox-cell");
 });
 
 test("batch-eligible ack items show a checkbox in the list view", async () => {
-  const packet = loadOrThrow(
-    triagePacket([
-      {
-        ...triageItem("ack_one", { kind: "ack", actions: ["ack"] }),
-        triage_meta: { batch_kind: "ack" },
-      },
-    ]),
-  );
+  const packet = loadOrThrow(loadVerdictsFixture("ack-batch.json"));
   const html = await renderV2List(packet);
   expect(html).toContain("wb-checkbox-cell");
   expect(html).toContain("Select ack_one for batch action");
 });
 
 test("a repin approve still shows its sha and the approve choices", async () => {
-  const html = (await renderPacketHtml(triagePacket([
-    {
-      ...triageItem("rp", { kind: "approve", actions: ["approve", "dismiss"] }),
-      show: { text: "Text of rp.", sha256: "ab".repeat(32) },
-    },
-  ]))).html;
+  const html = (await renderPacketHtml(loadVerdictsFixture("repin-approve.json"))).html;
   expect(html).toContain("ab".repeat(32));
   expect(html).toContain('role="group"');
   expect(html).toContain("Approve");
@@ -286,57 +279,8 @@ test("verdict styles use tokens only and keep a 44px minimum", () => {
 
 const binary = { kind: "binary", positive: "present", negative: "absent" } as const;
 
-function triageItem(id: string, answer: unknown = binary): TriageRulingItem {
-  return {
-    client_id: id,
-    item_id: `item|${id}`,
-    feature: "prose.feedback",
-    adapter: "prose.feedback",
-    inputs_sha256: "5".repeat(64),
-    answer,
-    show: { text: `Text of ${id}.` },
-  } as unknown as TriageRulingItem;
-}
-
-function blindItem(id: string): BlindRulingItem {
-  return {
-    client_id: id,
-    feature: "prose.rubric",
-    adapter: "prose.text",
-    inputs_sha256: "a".repeat(64),
-    answer_status: "unruled",
-    answer: binary,
-    show: { text: `Blind text of ${id}.` },
-    facets: { deck: "demo", surface: "slide_text", adapter: "prose.text" },
-  } as unknown as BlindRulingItem;
-}
-
-function origin() {
-  return { host: "local", store_kind: "x", store_path: "y", session_id: "s", task_id: "t" };
-}
-
-function triagePacket(items: TriageRulingItem[]): Record<string, unknown> {
-  return {
-    packet_id: "pkt-verdicts",
-    created_at: "2026-12-18T00:00:00Z",
-    epistemic_mode: "triage",
-    origin: origin(),
-    items,
-  };
-}
-
-function blindPacket(ids: string[]): Record<string, unknown> {
-  return {
-    packet_id: "pkt-verdicts-blind",
-    created_at: "2026-12-18T00:00:00Z",
-    epistemic_mode: "blind",
-    origin: origin(),
-    items: ids.map(blindItem),
-  };
-}
-
 test("feed: the current binary card has verdicts; collapsed list rows do not", async () => {
-  const packet = loadOrThrow(triagePacket([triageItem("one"), triageItem("two")]));
+  const packet = loadOrThrow(loadVerdictsFixture("two-binary.json"));
   const stack = await renderV2Shell(withStackView(packet));
   expect(stack).toContain('role="group"');
   expect(stack).toContain("rl-choice");
@@ -350,7 +294,7 @@ test("feed: the current binary card has verdicts; collapsed list rows do not", a
 test("feed: a tags item shows Fine and Save, not a choice group", async () => {
   const html = (
     await renderPacketHtml(
-      triagePacket([triageItem("tg", { kind: "tags", tags: ["x", "y"], severities: ["clear", "mild"] })]),
+      loadVerdictsFixture("tags.json"),
     )
   ).html;
   expect(html).toContain("Fine (no defect)");
@@ -360,7 +304,7 @@ test("feed: a tags item shows Fine and Save, not a choice group", async () => {
 
 test("blind: no forbidden word, no identity rail, verdicts rendered", async () => {
   for (const touch of [true, false]) {
-    const packet = loadOrThrow(blindPacket(["o1", "o2"]));
+    const packet = loadOrThrow(loadVerdictsFixture("blind.json"));
     const html = await renderV2Shell(withStackView(packet), touch);
     const cards = await renderV2Cards(packet);
     const combined = `${html}\n${cards}`;
@@ -375,7 +319,7 @@ test("blind: no forbidden word, no identity rail, verdicts rendered", async () =
 });
 
 test("feed: list view keeps verdicts off the collapsed rows until a card is selected", async () => {
-  const packet = loadOrThrow(triagePacket([triageItem("one"), triageItem("two")]));
+  const packet = loadOrThrow(loadVerdictsFixture("two-binary.json"));
   const list = await renderV2List(packet);
   expect(list).toContain("Text of one.");
   expect(list).toContain("Text of two.");

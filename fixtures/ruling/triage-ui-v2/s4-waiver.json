@@ -1,0 +1,76 @@
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "triage",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "views": [
+    {
+      "id": "list",
+      "type": "list"
+    },
+    {
+      "id": "stack",
+      "type": "stack"
+    }
+  ],
+  "default_view": "list",
+  "items": [
+    {
+      "item_id": "s4_waiver",
+      "inputs_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+      "ruling": {
+        "kind": "preview",
+        "command": "! mrx waive W-01 --target s1"
+      },
+      "data": {
+        "item": {
+          "title": "Waiver W-01",
+          "text": "Waiver W-01",
+          "adapter": "prose.waivers"
+        },
+        "agent": {
+          "triage_meta": {
+            "cli_command": "! mrx waive W-01 --target s1"
+          }
+        }
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": {
+            "@path": "/item/title"
+          },
+          "children": [
+            "text",
+            "adapter",
+            "preview"
+          ]
+        },
+        {
+          "id": "text",
+          "component": "Text",
+          "text": "Waiver W-01"
+        },
+        {
+          "id": "adapter",
+          "component": "Text",
+          "text": "prose.waivers"
+        },
+        {
+          "id": "preview",
+          "component": "CommandPreview"
+        }
+      ]
+    }
+  ],
+  "origin": {
+    "host": "local",
+    "store_kind": "x",
+    "store_path": "y",
+    "session_id": "s",
+    "task_id": "t"
+  },
+  "packet_id": "p",
+  "created_at": "2026-12-18T00:00:00Z"
+}

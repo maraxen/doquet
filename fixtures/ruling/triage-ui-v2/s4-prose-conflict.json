@@ -1,0 +1,166 @@
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "triage",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "views": [
+    {
+      "id": "list",
+      "type": "list"
+    },
+    {
+      "id": "stack",
+      "type": "stack"
+    }
+  ],
+  "default_view": "list",
+  "items": [
+    {
+      "item_id": "s4_prose_conflict",
+      "inputs_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "ruling": {
+        "kind": "conflict",
+        "tags": [
+          "claim_scope"
+        ],
+        "severities": [
+          "clear",
+          "mild"
+        ],
+        "default_verdicts": {
+          "claim_scope": "clear"
+        },
+        "default_rewrite": "Scoped prose default.",
+        "candidates": [
+          {
+            "ruling_id": "rel-a",
+            "verdicts": {
+              "claim_scope": "clear"
+            },
+            "owner_rewrite": "Fallback owner rewrite."
+          },
+          {
+            "ruling_id": "rel-b",
+            "verdicts": {
+              "claim_scope": "mild"
+            },
+            "owner_rewrite": "Second rewrite."
+          }
+        ]
+      },
+      "data": {
+        "item": {
+          "title": "Original prose sentence.",
+          "text": "Original prose sentence.",
+          "adapter": "prose.triage"
+        },
+        "agent": {
+          "triage_meta": {
+            "batch_kind": "promote_relayed",
+            "workflow_status": "conflict",
+            "relayed_candidates": [
+              {
+                "ruling_id": "rel-a",
+                "verdicts": {
+                  "claim_scope": "clear"
+                },
+                "owner_rewrite": "Fallback owner rewrite."
+              },
+              {
+                "ruling_id": "rel-b",
+                "verdicts": {
+                  "claim_scope": "mild"
+                },
+                "owner_rewrite": "Second rewrite."
+              }
+            ]
+          }
+        }
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": {
+            "@path": "/item/title"
+          },
+          "children": [
+            "text",
+            "adapter",
+            "workflow",
+            "relay-id-0",
+            "relay-verdicts-0",
+            "relay-rewrite-0",
+            "relay-id-1",
+            "relay-verdicts-1",
+            "relay-rewrite-1",
+            "conflict",
+            "rewrite"
+          ]
+        },
+        {
+          "id": "text",
+          "component": "Text",
+          "text": "Original prose sentence."
+        },
+        {
+          "id": "adapter",
+          "component": "Text",
+          "text": "prose.triage"
+        },
+        {
+          "id": "workflow",
+          "component": "Text",
+          "text": "conflict"
+        },
+        {
+          "id": "relay-id-0",
+          "component": "Text",
+          "text": "rel-a"
+        },
+        {
+          "id": "relay-verdicts-0",
+          "component": "Text",
+          "text": "{\"claim_scope\":\"clear\"}"
+        },
+        {
+          "id": "relay-rewrite-0",
+          "component": "Text",
+          "text": "Fallback owner rewrite."
+        },
+        {
+          "id": "relay-id-1",
+          "component": "Text",
+          "text": "rel-b"
+        },
+        {
+          "id": "relay-verdicts-1",
+          "component": "Text",
+          "text": "{\"claim_scope\":\"mild\"}"
+        },
+        {
+          "id": "relay-rewrite-1",
+          "component": "Text",
+          "text": "Second rewrite."
+        },
+        {
+          "id": "conflict",
+          "component": "ConflictSides"
+        },
+        {
+          "id": "rewrite",
+          "component": "ProseRewrite"
+        }
+      ]
+    }
+  ],
+  "origin": {
+    "host": "local",
+    "store_kind": "x",
+    "store_path": "y",
+    "session_id": "s",
+    "task_id": "t"
+  },
+  "packet_id": "p",
+  "created_at": "2026-12-18T00:00:00Z"
+}

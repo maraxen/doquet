@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { compile, compileModule } from "svelte/compiler";
 import { render } from "svelte/server";
 import { createOfflineSheetChannel } from "../src/ruling/ArtifactRulingChannel";
+import { BlindIsolationError, BLIND_REFUSAL_TEXT } from "../src/ruling/blind-filter";
 import {
   createLocalRulingChannel,
   type LocalEventSource,
@@ -13,6 +14,7 @@ import {
 import type { RulingChannel, RulingPacket, SavedAnswerEntry } from "../src/ruling/types";
 import { CATALOG_ID } from "../src/ruling/v2/catalog";
 import { loadPacket } from "../src/ruling/v2/load";
+import { channelPacketFromV2 } from "../src/ruling/v2/shell-save";
 import type { ItemV2, PacketV2 } from "../src/ruling/v2/types";
 import { listBoardControlKeepsEnterSpace } from "../src/ruling/v2/views/view-keys";
 import { installHappyDom } from "./helpers/happy-dom";
@@ -209,70 +211,11 @@ function v2Packet(items: ItemV2[], extra: Record<string, unknown> = {}): PacketV
   return { ...loaded.packet, ...raw, items: loaded.packet.items };
 }
 
-function v1TriagePacket(): RulingPacket {
-  return JSON.parse(readFileSync(join(fixtures, "triage-mixed.json"), "utf8")) as RulingPacket;
+function v2TriagePacket(): PacketV2 {
+  return JSON.parse(readFileSync(join(fixtures, "producers-v2/triage-mixed.json"), "utf8")) as PacketV2;
 }
 
-function v1ChoicePacket(): RulingPacket {
-  return {
-    schema_version: "ruling.v1",
-    packet_v: 2,
-    packet_id: "pkt-v2-shell",
-    created_at: "2026-12-18T00:00:00Z",
-    epistemic_mode: "triage",
-    origin: origin(),
-    items: [
-      {
-        item_id: "idea-1",
-        feature: "ideas",
-        adapter: "ideas.triage",
-        inputs_sha256: "a".repeat(64),
-        answer: {
-          kind: "binary",
-          positive: "promote_to_spec",
-          negative: "defer",
-          labels: { promote_to_spec: "Write a spec", defer: "Park it" },
-        },
-        show: { text: "idea-1 body" },
-      },
-    ],
-  };
-}
 
-function channelPacketFromV2(packet: PacketV2 & Record<string, unknown>): RulingPacket {
-  return {
-    packet_id: String(packet.packet_id ?? "pkt-v2-shell"),
-    created_at: String(packet.created_at ?? "2026-12-18T00:00:00Z"),
-    epistemic_mode: packet.epistemic_mode,
-    origin: (packet.origin as RulingPacket["origin"] | undefined) ?? origin(),
-    items: packet.items.map((item) => ({
-      item_id: item.item_id,
-      client_id: item.item_id,
-      feature: "v2",
-      adapter: "v2",
-      inputs_sha256: item.inputs_sha256,
-      answer: { kind: "preview" as const },
-      show: { text: item.item_id },
-    })),
-    answers: answersRecord(packet),
-  };
-}
-
-function answersRecord(packet: PacketV2 & Record<string, unknown>): Record<string, SavedAnswerEntry> {
-  const fromPacket = packet.answers;
-  if (fromPacket && typeof fromPacket === "object" && !Array.isArray(fromPacket)) {
-    return fromPacket as Record<string, SavedAnswerEntry>;
-  }
-  const saved = packet.saved_answers;
-  if (!Array.isArray(saved)) return {};
-  const out: Record<string, SavedAnswerEntry> = {};
-  saved.forEach((entry, index) => {
-    const rec = entry as SavedAnswerEntry & { item_id?: string; client_id?: string };
-    const id = rec.item_id ?? rec.client_id ?? packet.items[index]?.item_id;
-    if (typeof id === "string") out[id] = rec;
-  });
-  return out;
-}
 
 class FakeEs implements LocalEventSource {
   onerror: ((ev: unknown) => void) | null = null;
@@ -289,8 +232,10 @@ async function liveLocalChannel(
   opts: { readOnly?: boolean } = {},
 ): Promise<RulingChannel> {
   const readOnly = opts.readOnly === true;
-  const answers: Record<string, SavedAnswerEntry> = { ...(packet.answers ?? {}) };
-  const revs: Record<string, number> = { ...(packet.revs ?? {}) };
+  const v2 = (packet as RulingPacket & { schema?: string }).schema === "doquet/2";
+  const adapter = v2 ? channelPacketFromV2(packet as unknown as PacketV2) : packet;
+  const answers: Record<string, SavedAnswerEntry> = { ...(packet.answers ?? adapter.answers ?? {}) };
+  const revs: Record<string, number> = { ...(packet.revs ?? adapter.revs ?? {}) };
   const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.endsWith("/session")) {
@@ -304,9 +249,10 @@ async function liveLocalChannel(
         read_only: readOnly,
         total_open_count: packet.items.length,
         remaining_count: 0,
-        items: packet.items,
+        items: adapter.items,
         revs,
         answers,
+        ...(v2 ? { packet } : {}),
       });
     }
     if (url.endsWith("/rule")) {
@@ -364,7 +310,7 @@ async function liveLocalChannel(
 
   const channel = createLocalRulingChannel({
     expectedMode: packet.epistemic_mode,
-    initialPacket: packet,
+    initialPacket: adapter,
     fetchImpl: fakeFetch,
     EventSourceImpl: FakeEs,
     locationObj: {
@@ -535,8 +481,8 @@ function boardColumn(target: HTMLElement, label: string): HTMLElement | null {
   return target.querySelector(`section[aria-label='${label}']`);
 }
 
-test("a v1 embedded packet loads through V2Shell", async () => {
-  const restore = embedPacket(v1TriagePacket());
+test("a v2 embedded packet loads through V2Shell", async () => {
+  const restore = embedPacket(v2TriagePacket());
   try {
     const { default: RulingShell } = await import("../src/ruling/components/RulingShell.svelte");
     const html = render(RulingShell, { props: {} }).body;
@@ -546,7 +492,7 @@ test("a v1 embedded packet loads through V2Shell", async () => {
     restore();
   }
 
-  const mounted = await mountClient("src/ruling/components/RulingShell.svelte", {}, v1TriagePacket());
+  const mounted = await mountClient("src/ruling/components/RulingShell.svelte", {}, v2TriagePacket());
   await settle();
   await waitFor(() => (mounted.target.innerHTML ?? "").includes("v2-host"), 1500);
   expect(mounted.target.innerHTML).toContain("v2-host");
@@ -567,23 +513,9 @@ test("a doquet/2 embedded packet loads through V2Shell and shows the card", asyn
   mounted.target.remove();
 });
 
-test("choice ruling through V2Shell with LocalRulingChannel stores a SavedAnswerEntry deep-equal to v1", async () => {
-  const v1Packet = v1ChoicePacket();
-  const v1Channel = await liveLocalChannel(v1Packet);
-  const v1Res = await v1Channel.submitRule({
-    client_id: "idea-1",
-    packet_id: v1Packet.packet_id,
-    inputs_sha256: "a".repeat(64),
-    expected_rev: 0,
-    answer: { value: "promote_to_spec" },
-    rewrite: null,
-  });
-  expect(v1Res.ok).toBe(true);
-  const v1Entry = v1Channel.snapshot?.answers["idea-1"];
-  v1Channel.destroy();
-
+test("choice ruling through V2Shell with LocalRulingChannel stores a SavedAnswerEntry", async () => {
   const packet = v2Packet([choiceItem("idea-1")]);
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -592,53 +524,16 @@ test("choice ruling through V2Shell with LocalRulingChannel stores a SavedAnswer
   clickButton(mounted.target, "Write a spec");
   await waitFor(() => channel.snapshot?.answers["idea-1"] !== undefined);
   const v2Entry = channel.snapshot?.answers["idea-1"];
-  expect(entryCore(v2Entry)).toEqual(entryCore(v1Entry));
   expect(v2Entry?.answer).toEqual({ value: "promote_to_spec" });
+  expect(v2Entry?.rev).toBe(1);
   mounted.unmount(mounted.instance);
   mounted.target.remove();
   channel.destroy();
 });
 
-test("ack with a required note saves {action, note, quote} deep-equal to v1", async () => {
-  const v1Packet: RulingPacket = {
-    schema_version: "ruling.v1",
-    packet_v: 2,
-    packet_id: "pkt-v2-shell",
-    created_at: "2026-12-18T00:00:00Z",
-    epistemic_mode: "triage",
-    origin: origin(),
-    items: [
-      {
-        item_id: "ack-1",
-        feature: "feedback",
-        adapter: "prose.feedback",
-        inputs_sha256: "b".repeat(64),
-        answer: {
-          kind: "ack",
-          actions: ["ack", "dismiss"],
-          needs_quote: true,
-          require_note: true,
-        },
-        show: { text: "Please acknowledge." },
-        triage_meta: { needs_quote: true },
-      },
-    ],
-  };
-  const v1Channel = await liveLocalChannel(v1Packet);
-  const v1Res = await v1Channel.submitRule({
-    client_id: "ack-1",
-    packet_id: v1Packet.packet_id,
-    inputs_sha256: "b".repeat(64),
-    expected_rev: 0,
-    answer: { action: "ack", note: "Seen in review", quote: "verbatim quote" },
-    rewrite: null,
-  });
-  expect(v1Res.ok).toBe(true);
-  const v1Entry = v1Channel.snapshot?.answers["ack-1"];
-  v1Channel.destroy();
-
+test("ack with a required note saves {action, note, quote}", async () => {
   const packet = v2Packet([ackItem("ack-1")]);
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -655,7 +550,7 @@ test("ack with a required note saves {action, note, quote} deep-equal to v1", as
   const v2Entry = channel.snapshot?.answers["ack-1"];
   expect(v2Entry?.answer).toEqual({ action: "ack", note: "Seen in review", quote: "verbatim quote" });
   expect(Object.keys(v2Entry?.answer ?? {})).toEqual(["action", "note", "quote"]);
-  expect(entryCore(v2Entry)).toEqual(entryCore(v1Entry));
+  expect(v2Entry?.rev).toBe(1);
   mounted.unmount(mounted.instance);
   mounted.target.remove();
   channel.destroy();
@@ -663,7 +558,7 @@ test("ack with a required note saves {action, note, quote} deep-equal to v1", as
 
 test("rewrite is saved beside the answer where v1 puts it", async () => {
   const packet = v2Packet([tagsItem("tags-1")]);
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -686,7 +581,7 @@ test("rewrite is saved beside the answer where v1 puts it", async () => {
 
 test("rule, undo, then a different rule leaves the last value in the channel and /ruling", async () => {
   const packet = v2Packet([choiceItem("idea-1", { reveal: true })]);
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -732,7 +627,7 @@ test("offline channel still updates /ruling and saves locally", async () => {
 
 test("read-only channel matches v1: ruling is refused and nothing is stored", async () => {
   const packet = v2Packet([choiceItem("idea-1")]);
-  const channel = await liveLocalChannel(channelPacketFromV2(packet), { readOnly: true });
+  const channel = await liveLocalChannel(packet, { readOnly: true });
   expect(channel.canRule).toBe(false);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
@@ -849,7 +744,7 @@ test("skip saves what v1 saves for Decide later", async () => {
     views: [{ id: "stack", type: "stack" }],
     default_view: "stack",
   });
-  const skipChannel = await liveLocalChannel(channelPacketFromV2(skipPacket));
+  const skipChannel = await liveLocalChannel(skipPacket);
   const skipMounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet: skipPacket,
     channelFactory: () => skipChannel,
@@ -858,10 +753,10 @@ test("skip saves what v1 saves for Decide later", async () => {
   const card = skipMounted.target.querySelector("[data-stack-card]") as HTMLElement | null;
   expect(card).not.toBeNull();
   card?.dispatchEvent(
-    new window.PointerEvent("pointerdown", { bubbles: true, clientX: 180 }),
+    new window.PointerEvent("pointerdown", { bubbles: true, clientX: 180, pointerType: "touch", isPrimary: true }),
   );
   card?.dispatchEvent(
-    new window.PointerEvent("pointerup", { bubbles: true, clientX: 40 }),
+    new window.PointerEvent("pointerup", { bubbles: true, clientX: 40, pointerType: "touch", isPrimary: true }),
   );
   await waitFor(() => skipChannel.snapshot?.answers["idea-1"] !== undefined);
   expect(skipChannel.snapshot?.answers["idea-1"]?.answer).toEqual({ skipped: true });
@@ -874,7 +769,7 @@ test("skip saves what v1 saves for Decide later", async () => {
 
 test("undo of a first ruling saves v1 Decide later skip and shows skipped", async () => {
   const packet = v2Packet([choiceItem("idea-1", { reveal: true })]);
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -909,7 +804,7 @@ test("undo of a first ruling saves v1 Decide later skip and shows skipped", asyn
 
 test("rule A, rule B, undo leaves A in the channel and /ruling", async () => {
   const packet = v2Packet([choiceItem("idea-1", { reveal: true })]);
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -935,7 +830,7 @@ test("rule A, rule B, undo leaves A in the channel and /ruling", async () => {
 
 test("failed undo leaves state unchanged and shows the error", async () => {
   const packet = v2Packet([choiceItem("idea-1", { reveal: true })]);
-  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const inner = await liveLocalChannel(packet);
   let submits = 0;
   const channel = wrapChannel(inner, async (submission) => {
     submits += 1;
@@ -966,7 +861,7 @@ test("failed undo leaves state unchanged and shows the error", async () => {
 
 test("failed save shows the channel error and a later success clears it", async () => {
   const packet = v2Packet([choiceItem("idea-1", { reveal: true })]);
-  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const inner = await liveLocalChannel(packet);
   let failNext = true;
   const channel = wrapChannel(inner, async (submission) => {
     if (failNext) {
@@ -997,7 +892,7 @@ test("failed save shows the channel error and a later success clears it", async 
 
 test("a rule during an in-flight save is queued and the last choice wins", async () => {
   const packet = v2Packet([choiceItem("idea-1", { reveal: true })]);
-  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const inner = await liveLocalChannel(packet);
   const channel = wrapChannel(inner, async (submission) => {
     await new Promise((resolve) => setTimeout(resolve, 80));
     return inner.submitRule(submission);
@@ -1024,7 +919,7 @@ test("a rule during an in-flight save is queued and the last choice wins", async
 
 test("a throwing submit clears busy and shows the error", async () => {
   const packet = v2Packet([choiceItem("idea-1", { reveal: true })]);
-  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const inner = await liveLocalChannel(packet);
   let shouldThrow = true;
   const channel = wrapChannel(inner, async (submission) => {
     if (shouldThrow) {
@@ -1075,7 +970,7 @@ test("batch select 3 and apply saves 3 v1-identical ack entries; one undo revert
     views: [{ id: "list", type: "list" }],
     default_view: "list",
   });
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -1141,7 +1036,7 @@ test("Open in Editor opens a returned url and shows the editorHint fallback othe
     return null;
   }) as typeof window.open;
 
-  const withUrl = await liveLocalChannel(channelPacketFromV2(packet));
+  const withUrl = await liveLocalChannel(packet);
   const urlChannel: RulingChannel = {
     ...withUrl,
     get status() {
@@ -1182,7 +1077,7 @@ test("Open in Editor opens a returned url and shows the editorHint fallback othe
   mountedUrl.target.remove();
   withUrl.destroy();
 
-  const withHint = await liveLocalChannel(channelPacketFromV2(packet));
+  const withHint = await liveLocalChannel(packet);
   const hintChannel: RulingChannel = {
     ...withHint,
     get status() {
@@ -1313,7 +1208,7 @@ test("choice with a required note saves {value, note} and sets /ruling.note", as
     { id: "note", component: "Text", text: { "@path": "/ruling/note" } },
   ];
   const packet = v2Packet([item]);
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -1340,7 +1235,7 @@ test("choice with an empty optional note saves {value} only", async () => {
     views: [{ id: "stack", type: "stack" }],
     default_view: "stack",
   });
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -1380,7 +1275,7 @@ test("Suggestion agree/differ uses a non-default value binding", async () => {
     },
   ];
   const packet = v2Packet([item]);
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -1398,7 +1293,7 @@ test("Suggestion agree/differ uses a non-default value binding", async () => {
 
 test("read-only channel shows the access banner and a rule attempt shows the error", async () => {
   const packet = v2Packet([choiceItem("idea-1")]);
-  const channel = await liveLocalChannel(channelPacketFromV2(packet), { readOnly: true });
+  const channel = await liveLocalChannel(packet, { readOnly: true });
   expect(channel.canRule).toBe(false);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
@@ -1422,7 +1317,7 @@ test("partial-failure batch keeps an undo frame for saved items and one undo rev
     views: [{ id: "list", type: "list" }],
     default_view: "list",
   });
-  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const inner = await liveLocalChannel(packet);
   let calls = 0;
   let allowRule = true;
   const channel: RulingChannel = {
@@ -1587,7 +1482,7 @@ test("promote_relayed batch uses channel.submitBatch when present", async () => 
     views: [{ id: "list", type: "list" }],
     default_view: "list",
   });
-  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const inner = await liveLocalChannel(packet);
   const batches: unknown[] = [];
   const channel: RulingChannel = {
     ...inner,
@@ -1650,7 +1545,7 @@ test("promote_relayed batch saves each candidate when submitBatch is absent", as
     views: [{ id: "list", type: "list" }],
     default_view: "list",
   });
-  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const inner = await liveLocalChannel(packet);
   const channel: RulingChannel = {
     get status() {
       return inner.status;
@@ -1755,7 +1650,7 @@ test("H2: blind ack with needs_quote reloads from packet answers and from a chan
   mountedPacket.target.remove();
   fromPacket.destroy();
 
-  const live = await liveLocalChannel(channelPacketFromV2({ ...packet, answers: saved }));
+  const live = await liveLocalChannel({ ...packet, answers: saved } as unknown as RulingPacket);
   expect(live.status).toBe("live");
   expect(live.snapshot?.answers["ack-1"]?.answer).toEqual({
     action: "ack",
@@ -1877,7 +1772,7 @@ test("L5: Open in Editor refuses an unsafe url and shows the editorHint fallback
     opened.push(String(url ?? ""));
     return null;
   }) as typeof window.open;
-  const live = await liveLocalChannel(channelPacketFromV2(packet));
+  const live = await liveLocalChannel(packet);
   const unsafeChannel: RulingChannel = {
     ...live,
     get status() {
@@ -1991,7 +1886,7 @@ test("I-2/I-7: default list view shows ruling controls on first paint", async ()
 
 test("I-2: list keys rule, skip, undo and move; board does the same", async () => {
   const packet = v2Packet([choiceItem("idea-1", { reveal: true }), choiceItem("idea-2", { reveal: true })]);
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -2028,7 +1923,7 @@ test("I-2: list keys rule, skip, undo and move; board does the same", async () =
     views: [{ id: "board", type: "board" }],
     default_view: "board",
   });
-  const boardChannel = await liveLocalChannel(channelPacketFromV2(boardPacket));
+  const boardChannel = await liveLocalChannel(boardPacket);
   const board = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet: boardPacket,
     channelFactory: () => boardChannel,
@@ -2123,7 +2018,7 @@ test("I-3: re-ruling restores saved figure and tags, and a missing figure stays 
 
 test("I-4: batch ack and classify call submitBatch with v1 payloads", async () => {
   const ackPacket = v2Packet([ackBatchItem("ack-1"), ackBatchItem("ack-2")]);
-  const ackInner = await liveLocalChannel(channelPacketFromV2(ackPacket));
+  const ackInner = await liveLocalChannel(ackPacket);
   const ackBatches: unknown[] = [];
   const ackChannel: RulingChannel = {
     ...ackInner,
@@ -2197,7 +2092,7 @@ test("I-4: batch ack and classify call submitBatch with v1 payloads", async () =
     ],
   });
   const classifyPacket = v2Packet([classifyItem("cl-1"), classifyItem("cl-2")]);
-  const classifyInner = await liveLocalChannel(channelPacketFromV2(classifyPacket));
+  const classifyInner = await liveLocalChannel(classifyPacket);
   const classifyBatches: unknown[] = [];
   const classifyChannel: RulingChannel = {
     ...classifyInner,
@@ -2318,7 +2213,7 @@ test("M-2: stack legend omits j/k", async () => {
 
 test("M-4: batch selection stays until the batch save succeeds", async () => {
   const packet = v2Packet([ackBatchItem("ack-1"), ackBatchItem("ack-2")]);
-  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const inner = await liveLocalChannel(packet);
   let allow = false;
   const channel: RulingChannel = {
     get status() {
@@ -2497,7 +2392,7 @@ function ynItem(itemId: string): ItemV2 {
 
 test("B2-1: Enter on a focused Decide later button activates it", async () => {
   const packet = v2Packet([choiceItem("idea-1", { reveal: true }), choiceItem("idea-2")]);
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -2521,7 +2416,7 @@ test("B2-1: Enter on a focused Decide later button activates it", async () => {
 
 test("B2-2: j, y, n rules two different items", async () => {
   const packet = v2Packet([ynItem("yn-1"), ynItem("yn-2")]);
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -2543,7 +2438,7 @@ test("B2-2: j, y, n rules two different items", async () => {
 
 test("B2-3: a partial batch marks only applied ids and names refused count", async () => {
   const packet = v2Packet([ackBatchItem("ack-1"), ackBatchItem("ack-2")]);
-  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const inner = await liveLocalChannel(packet);
   const channel: RulingChannel = {
     get status() {
       return inner.status;
@@ -2616,7 +2511,7 @@ test("B2-5: queued batch clears selection only after success and does not enqueu
     ackBatchItem("ack-1"),
     ackBatchItem("ack-2"),
   ]);
-  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const inner = await liveLocalChannel(packet);
   let releaseSave: (() => void) | undefined;
   let batchCalls = 0;
   const channel: RulingChannel = {
@@ -2708,7 +2603,7 @@ test("B2-6: native promote_relayed without triage_meta shows Promote relayed", a
 
 test("B2-7: batch ack sends resolution_note only when the note is set", async () => {
   const packet = v2Packet([ackBatchItem("ack-1"), ackBatchItem("ack-2")]);
-  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const inner = await liveLocalChannel(packet);
   const batches: unknown[] = [];
   const channel: RulingChannel = {
     get status() {
@@ -2761,7 +2656,7 @@ test("B2-7: batch ack sends resolution_note only when the note is set", async ()
   mounted.target.remove();
 
   const packet2 = v2Packet([ackBatchItem("ack-3"), ackBatchItem("ack-4")]);
-  const inner2 = await liveLocalChannel(channelPacketFromV2(packet2));
+  const inner2 = await liveLocalChannel(packet2);
   const batches2: unknown[] = [];
   const channel2: RulingChannel = {
     ...channel,
@@ -2971,7 +2866,7 @@ test("B2-5: queued promote clears selection only after success and does not enqu
     relayedTagsItem("rel-1"),
     relayedTagsItem("rel-2"),
   ]);
-  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const inner = await liveLocalChannel(packet);
   let releaseSave: (() => void) | undefined;
   let promoteCalls = 0;
   const channel: RulingChannel = {
@@ -3068,38 +2963,37 @@ test("B2-6: native promote_relayed with triage_meta and no workflow_status shows
   mounted.target.remove();
 });
 
-test("B2-6: translated v1 promote_relayed still requires workflow_status relayed", async () => {
-  const raw: RulingPacket = {
-    schema_version: "ruling.v1",
-    packet_v: 2,
-    packet_id: "pkt-v2-shell",
-    created_at: "2026-12-18T00:00:00Z",
-    epistemic_mode: "triage",
-    origin: origin(),
-    items: [
-      {
-        item_id: "rel-v1",
-        client_id: "rel-v1",
-        feature: "prose.rubric",
-        adapter: "prose.rubric",
-        inputs_sha256: "e".repeat(64),
-        answer: { kind: "tags", tags: ["claim_scope"], severities: ["clear", "mild"] },
-        show: { text: "Translated relay" },
+test("B2-6: promote_relayed with workflow_status open hides Promote relayed", async () => {
+  const item: ItemV2 = {
+    item_id: "rel-v1",
+    inputs_sha256: "e".repeat(64),
+    ruling: {
+      kind: "tags",
+      tags: ["claim_scope"],
+      severities: ["clear", "mild"],
+      batch_kind: "promote_relayed",
+    } as ItemV2["ruling"],
+    data: {
+      item: { title: "Translated relay", text: "Translated relay", adapter: "prose.rubric" },
+      agent: {
         triage_meta: {
           batch_kind: "promote_relayed",
           workflow_status: "open",
           relayed_candidates: [{ ruling_id: "r-v1", verdicts: { claim_scope: "clear" } }],
         },
       },
+    },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["text", "tags"] },
+      { id: "text", component: "Text", text: { "@path": "/item/text" } },
+      { id: "tags", component: "TagVerdicts" },
     ],
   };
-  const loaded = loadPacket(raw);
+  const loaded = loadPacket(v2Packet([item]));
   expect(loaded.ok).toBe(true);
   if (!loaded.ok) return;
-  expect(loaded.translated).toBe(true);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet: loaded.packet,
-    translated: true,
     touch: false,
   });
   await settle();
@@ -3397,7 +3291,7 @@ test("B3-1: nextPage throwing shows the error and releases busy", async () => {
 
 test("B3-2: after clicking a row, j and a choice key work", async () => {
   const packet = v2Packet([ynItem("yn-1"), ynItem("yn-2")]);
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -3428,7 +3322,7 @@ test("B3-2: after clicking a row, j and a choice key work", async () => {
 
 test("B3-2: Enter on a focused button is not preventDefault-ed", async () => {
   const packet = v2Packet([choiceItem("idea-1", { reveal: true }), choiceItem("idea-2")]);
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -3449,7 +3343,7 @@ test("B3-2: Enter on a focused button is not preventDefault-ed", async () => {
 
 test("B3-2: Enter dispatched on document.body in list view is handled", async () => {
   const packet = v2Packet([choiceItem("idea-1"), choiceItem("idea-2")]);
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -3615,7 +3509,7 @@ test("B4-2: a note edited while a save is queued survives a later notify", async
 
 test("B3-4: skipped ids count as refused and stay selected", async () => {
   const packet = v2Packet([ackBatchItem("ack-1"), ackBatchItem("ack-2")]);
-  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const inner = await liveLocalChannel(packet);
   const channel: RulingChannel = {
     get status() {
       return inner.status;
@@ -3667,7 +3561,7 @@ test("B3-4: skipped ids count as refused and stay selected", async () => {
 
 test("B3-4: a batch with no applied list and no snapshot answers marks nothing", async () => {
   const packet = v2Packet([ackBatchItem("ack-1"), ackBatchItem("ack-2")]);
-  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const inner = await liveLocalChannel(packet);
   const channel: RulingChannel = {
     get status() {
       return inner.status;
@@ -3732,7 +3626,7 @@ test("B3-4: a batch with no applied list and no snapshot answers marks nothing",
 
 test("B4-3: a batch with no applied list counts an id only when its snapshot answer changed", async () => {
   const packet = v2Packet([ackBatchItem("ack-1"), ackBatchItem("ack-2")]);
-  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const inner = await liveLocalChannel(packet);
   const channel: RulingChannel = {
     get status() {
       return inner.status;
@@ -3946,7 +3840,7 @@ test("Promote candidate saves tags, promoted_from_ruling_id and rewrite; hand sa
     ],
   };
   const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -4041,7 +3935,7 @@ test("typed notes are saved for ack, approve and choice", async () => {
     [choice, "Write a spec", { value: "promote_to_spec", note: "typed choice" }],
   ] as const) {
     const packet = v2Packet([item], { views: [{ id: "stack", type: "stack" }], default_view: "stack" });
-    const channel = await liveLocalChannel(channelPacketFromV2(packet));
+    const channel = await liveLocalChannel(packet);
     const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
       packet,
       channelFactory: () => channel,
@@ -4068,7 +3962,7 @@ test("batch ack with note_required_for ack does not save without a note", async 
   const loaded = loadPacket(packet);
   expect(loaded.ok).toBe(true);
   if (!loaded.ok) return;
-  const channel = await liveLocalChannel(channelPacketFromV2(loaded.packet));
+  const channel = await liveLocalChannel(loaded.packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet: loaded.packet,
     channelFactory: () => channel,
@@ -4227,24 +4121,15 @@ test("repeated candidate ids still render the conflict card", async () => {
   mounted.target.remove();
 });
 
-test("v1 conflict_choice with repeated candidate ids still loads and renders", async () => {
-  const raw = JSON.parse(readFileSync(join(fixtures, "producers/conflict-prose.json"), "utf8")) as RulingPacket;
-  const item = raw.items[0] as RulingPacket["items"][number] & {
-    triage_meta?: Record<string, unknown>;
-  };
-  item.triage_meta = {
-    ...(item.triage_meta ?? {}),
-    relayed_candidates: [
-      { ruling_id: "r-dup", verdicts: { claim_scope: "mild" }, rewrite: "First rewrite." },
-      { ruling_id: "r-dup", verdicts: { claim_scope: "clear" }, rewrite: "Second rewrite." },
-    ],
-  };
+test("conflict_choice with repeated candidate ids still loads and renders", async () => {
+  const raw = JSON.parse(
+    readFileSync(join(fixtures, "shell-v2/conflict-dup-candidates.json"), "utf8"),
+  ) as PacketV2;
   const loaded = loadPacket(raw);
   expect(loaded.ok).toBe(true);
   if (!loaded.ok) return;
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet: loaded.packet,
-    translated: loaded.translated,
   });
   await settle();
   mounted.flushSync();
@@ -4280,7 +4165,7 @@ test("hidden batch note is not saved and is cleared when the selection is not al
     ],
   };
   const packet = v2Packet([ack, classify], { views: [{ id: "list", type: "list" }], default_view: "list" });
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -4331,7 +4216,7 @@ test("hidden batch note is ignored on a channel without submitBatch", async () =
     views: [{ id: "list", type: "list" }],
     default_view: "list",
   });
-  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const inner = await liveLocalChannel(packet);
   const channel: RulingChannel = {
     get status() {
       return inner.status;
@@ -4386,7 +4271,7 @@ test("batch note label matches the card when the action needs a note, and typing
   const loaded = loadPacket(packet);
   expect(loaded.ok).toBe(true);
   if (!loaded.ok) return;
-  const channel = await liveLocalChannel(channelPacketFromV2(loaded.packet));
+  const channel = await liveLocalChannel(loaded.packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet: loaded.packet,
     channelFactory: () => channel,
@@ -4413,7 +4298,7 @@ test("failed promote leaves the chosen mark matching the saved answer", async ()
     candidates: [{ ruling_id: "r-prior", verdicts: { hype: "mild" }, rewrite: "Candidate rewrite." }],
   });
   const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
-  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const inner = await liveLocalChannel(packet);
   const channel = wrapChannel(inner, async () => ({ ok: false, reason: "rev_conflict", error: "stale revision" }));
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
@@ -4436,7 +4321,7 @@ test("unsaved tag toggle and failed hand save keep the promoted mark on the save
     rewrite: false,
   });
   const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
-  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const inner = await liveLocalChannel(packet);
   let submits = 0;
   const channel = wrapChannel(inner, async (submission) => {
     submits += 1;
@@ -4474,7 +4359,7 @@ test("undo after promote clears the chosen mark with the saved answer", async ()
     rewrite: false,
   });
   const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -4503,7 +4388,7 @@ test("successful promote restores tags and rewrite from the saved promotion", as
     candidates: [{ ruling_id: "r-prior", verdicts: { hype: "mild" }, rewrite: "Candidate rewrite." }],
   });
   const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -4539,7 +4424,7 @@ test("draft edits during a promote save stay, and a failed promote leaves drafts
     rewrite: false,
   });
   const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
-  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const inner = await liveLocalChannel(packet);
   let release: (() => void) | undefined;
   const channel = wrapChannel(inner, async (submission) => {
     await new Promise<void>((resolve) => {
@@ -4572,7 +4457,7 @@ test("draft edits during a promote save stay, and a failed promote leaves drafts
     rewrite: false,
   });
   const failPacket = v2Packet([failItem], { views: [{ id: "list", type: "list" }], default_view: "list" });
-  const failInner = await liveLocalChannel(channelPacketFromV2(failPacket));
+  const failInner = await liveLocalChannel(failPacket);
   const failChannel = wrapChannel(failInner, async () => ({
     ok: false,
     reason: "rev_conflict",
@@ -4690,7 +4575,7 @@ test("after one promote, an outside update to the same item updates the toggles 
     candidates: [{ ruling_id: "r-prior", verdicts: { hype: "mild" }, rewrite: "Candidate rewrite." }],
   });
   const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -4735,7 +4620,7 @@ test("promote A then B while A is in flight shows B in toggles, rewrite and mark
     ],
   });
   const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
-  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const inner = await liveLocalChannel(packet);
   let calls = 0;
   let release: (() => void) | undefined;
   const channel = wrapChannel(inner, async (submission) => {
@@ -4785,7 +4670,7 @@ test("promote with earlier unsaved toggles shows the promotion on the card", asy
     candidates: [{ ruling_id: "r-prior", verdicts: { hype: "mild" }, rewrite: "Candidate rewrite." }],
   });
   const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -4814,7 +4699,7 @@ test("an edit made while a promote is in flight is kept", async () => {
     note: "optional",
   });
   const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
-  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const inner = await liveLocalChannel(packet);
   let release: (() => void) | undefined;
   const channel = wrapChannel(inner, async (submission) => {
     await new Promise<void>((resolve) => {
@@ -4848,7 +4733,7 @@ test("Decide later keeps a typed note, rewrite and toggles", async () => {
   const item = tagsItem("tags-later");
   (item.ruling as { note?: string }).note = "optional";
   const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -4877,7 +4762,7 @@ test("undo keeps edits made after the save, for a first ruling and for a changed
   const first = tagsItem("tags-undo-first");
   (first.ruling as { note?: string }).note = "optional";
   const firstPacket = v2Packet([first], { views: [{ id: "list", type: "list" }], default_view: "list" });
-  const firstChannel = await liveLocalChannel(channelPacketFromV2(firstPacket));
+  const firstChannel = await liveLocalChannel(firstPacket);
   const firstMounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet: firstPacket,
     channelFactory: () => firstChannel,
@@ -4905,7 +4790,7 @@ test("undo keeps edits made after the save, for a first ruling and for a changed
   const changed = tagsItem("tags-undo-changed");
   (changed.ruling as { note?: string }).note = "optional";
   const changedPacket = v2Packet([changed], { views: [{ id: "list", type: "list" }], default_view: "list" });
-  const changedChannel = await liveLocalChannel(channelPacketFromV2(changedPacket));
+  const changedChannel = await liveLocalChannel(changedPacket);
   const changedMounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet: changedPacket,
     channelFactory: () => changedChannel,
@@ -4965,7 +4850,7 @@ async function assertBatchAckKeepsTypedQuoteAndNote(withBatch: boolean): Promise
     ],
   };
   const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
-  const inner = await liveLocalChannel(channelPacketFromV2(packet));
+  const inner = await liveLocalChannel(packet);
   const channel = withBatch ? inner : channelWithoutBatch(inner);
   if (!withBatch) expect(channel.submitBatch).toBeUndefined();
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
@@ -5031,7 +4916,7 @@ function relayedConflictItem(
 test("bulk promote keeps a typed card note", async () => {
   const item = relayedConflictItem("rel-keep", { note: "optional", rulingId: "r-rel-keep" });
   const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -5066,7 +4951,7 @@ test("an open ack item with batch kind promote_relayed can be selected and ackno
     ],
   };
   const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -5088,7 +4973,7 @@ test("an open ack item with batch kind promote_relayed can be selected and ackno
 test("a conflict card with a required note cannot be selected for bulk promote", async () => {
   const item = relayedConflictItem("rel-note", { note: "required", rulingId: "r-rel-note" });
   const packet = v2Packet([item], { views: [{ id: "list", type: "list" }], default_view: "list" });
-  const channel = await liveLocalChannel(channelPacketFromV2(packet));
+  const channel = await liveLocalChannel(packet);
   const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
     packet,
     channelFactory: () => channel,
@@ -5152,4 +5037,430 @@ test("RulingShell boots from onMount and routes every packet through loadPacket"
   expect(source).toContain("V2Shell");
   expect(source).not.toContain("TriageWorkbench");
   expect(source).not.toContain("BlindWorkbench");
+});
+
+function liveServerReply(mode: "blind" | "triage"): Record<string, unknown> {
+  const item = choiceItem("live-1", { title: "V2-CARD-TEXT-UNIQUE", reveal: mode === "triage" });
+  const packet = v2Packet([item], {
+    epistemic_mode: mode,
+    packet_id: "pkt-live-reply",
+    answers: {
+      "live-1": {
+        answer: { value: "promote_to_spec" },
+        rewrite: null,
+        ruled_at: "2026-12-18T01:00:00Z",
+      },
+    },
+    revs: { "live-1": 1 },
+  });
+  return {
+    packet_v: 2,
+    packet_id: "pkt-live-reply",
+    epistemic_mode: mode,
+    read_only: false,
+    total_open_count: 1,
+    remaining_count: 0,
+    items: [
+      {
+        item_id: "live-1",
+        client_id: "live-1",
+        feature: "ideas",
+        adapter: "ideas.triage",
+        inputs_sha256: "a".repeat(64),
+        answer: { kind: "binary", positive: "promote_to_spec", negative: "defer" },
+        show: { text: "OLD-SHAPED-ITEM-TEXT" },
+      },
+    ],
+    packet,
+    answers: packet.answers,
+    revs: packet.revs,
+  };
+}
+
+async function mountRulingShellFromLiveReply(mode: "blind" | "triage"): Promise<{
+  target: HTMLElement;
+  instance: unknown;
+  unmount: (instance: unknown) => void;
+  flushSync: (fn?: () => void) => void;
+  restoreFetch: () => void;
+}> {
+  const reply = liveServerReply(mode);
+  const prevFetch = globalThis.fetch;
+  if ((globalThis as { __v2ShellDom?: boolean }).__v2ShellDom === true) {
+    document.getElementById("mrx-ruling-packet")?.remove();
+  }
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/session")) {
+      return json({ ok: true, epistemic_mode: mode, read_only: false });
+    }
+    if (url.endsWith("/packet") || url.endsWith("/next-page")) {
+      return json(reply);
+    }
+    return json({}, 404);
+  }) as typeof fetch;
+  const mounted = await mountClient("src/ruling/components/RulingShell.svelte", {});
+  return {
+    ...mounted,
+    restoreFetch: () => {
+      globalThis.fetch = prevFetch;
+    },
+  };
+}
+
+test("RulingShell first load from a live triage reply shows the v2 card and saved answer", async () => {
+  const mounted = await mountRulingShellFromLiveReply("triage");
+  try {
+    await settle();
+    await waitFor(() => (mounted.target.textContent ?? "").includes("V2-CARD-TEXT-UNIQUE"), 2000);
+    expect(mounted.target.textContent).toContain("V2-CARD-TEXT-UNIQUE");
+    expect(mounted.target.textContent).toContain("RULED_PROMOTE");
+    expect(mounted.target.textContent).not.toContain("OLD-SHAPED-ITEM-TEXT");
+    expect(mounted.target.innerHTML).toContain("v2-host");
+  } finally {
+    mounted.unmount(mounted.instance);
+    mounted.target.remove();
+    mounted.restoreFetch();
+  }
+}, 15_000);
+
+test("RulingShell first load from a live blind reply shows the v2 card and saved answer", async () => {
+  const mounted = await mountRulingShellFromLiveReply("blind");
+  try {
+    await settle();
+    await waitFor(() => (mounted.target.textContent ?? "").includes("V2-CARD-TEXT-UNIQUE"), 2000);
+    expect(mounted.target.textContent).toContain("V2-CARD-TEXT-UNIQUE");
+    const saved = [...mounted.target.querySelectorAll("button")].find(
+      (entry) =>
+        (entry.textContent ?? "").includes("Write a spec") && entry.getAttribute("aria-pressed") === "true",
+    );
+    expect(saved).toBeDefined();
+    expect(mounted.target.textContent).not.toContain("OLD-SHAPED-ITEM-TEXT");
+    expect(mounted.target.innerHTML).toContain("v2-host");
+  } finally {
+    mounted.unmount(mounted.instance);
+    mounted.target.remove();
+    mounted.restoreFetch();
+  }
+}, 15_000);
+
+function leakyBlindChoicePacket(): PacketV2 {
+  const item = choiceItem("live-1", { title: "V2-CARD-TEXT-UNIQUE" });
+  return {
+    schema: "doquet/2",
+    epistemic_mode: "blind",
+    catalog: CATALOG_ID,
+    a2ui_version: "1.0",
+    packet_id: "pkt-live-reply",
+    created_at: "2026-12-18T00:00:00Z",
+    origin: origin(),
+    views: [{ id: "stack", type: "stack" }],
+    default_view: "stack",
+    items: [
+      {
+        ...item,
+        facets: { deck: "alpha" },
+        data: {
+          item: { title: "V2-CARD-TEXT-UNIQUE", body: "V2-CARD-TEXT-UNIQUE body" },
+          agent: { suggested: "SECRET-SUGGESTION-TEXT" },
+        },
+      },
+    ],
+  };
+}
+
+test("RulingShell refuses a triage reply over a blind packet and hides the suggestion", async () => {
+  const packet = leakyBlindChoicePacket();
+  const reply = {
+    packet_v: 2,
+    packet_id: packet.packet_id,
+    epistemic_mode: "triage",
+    read_only: false,
+    total_open_count: 1,
+    remaining_count: 0,
+    items: [
+      {
+        item_id: "live-1",
+        client_id: "live-1",
+        show: { text: "OLD-SHAPED-ITEM-TEXT" },
+      },
+    ],
+    packet,
+    answers: {},
+    revs: {},
+  };
+  const prevFetch = globalThis.fetch;
+  if ((globalThis as { __v2ShellDom?: boolean }).__v2ShellDom === true) {
+    document.getElementById("mrx-ruling-packet")?.remove();
+  }
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/session")) {
+      return json({ ok: true, epistemic_mode: "triage", read_only: false });
+    }
+    if (url.endsWith("/packet") || url.endsWith("/next-page")) {
+      return json(reply);
+    }
+    return json({}, 404);
+  }) as typeof fetch;
+  const mounted = await mountClient("src/ruling/components/RulingShell.svelte", {});
+  try {
+    await settle();
+    await waitFor(
+      () =>
+        (mounted.target.textContent ?? "").includes("V2-CARD-TEXT-UNIQUE") ||
+        (mounted.target.textContent ?? "").includes("triage") ||
+        (mounted.target.textContent ?? "").includes("can't be shown"),
+      2000,
+    );
+    expect(mounted.target.textContent).not.toContain("SECRET-SUGGESTION-TEXT");
+    expect(mounted.target.textContent).not.toContain("OLD-SHAPED-ITEM-TEXT");
+    expect(mounted.target.textContent).not.toContain("V2-CARD-TEXT-UNIQUE");
+    expect(mounted.target.innerHTML).not.toContain("v2-host");
+  } finally {
+    mounted.unmount(mounted.instance);
+    mounted.target.remove();
+    globalThis.fetch = prevFetch;
+  }
+}, 15_000);
+
+test("next page refuses a triage reply over a blind packet and hides the suggestion", async () => {
+  const page1 = v2Packet(
+    [
+      {
+        ...choiceItem("page-1", { title: "First page item" }),
+        facets: { deck: "alpha" },
+        data: { item: { title: "First page item", body: "First page item body" } },
+      },
+    ],
+    {
+      epistemic_mode: "blind",
+      views: [{ id: "stack", type: "stack" }],
+      default_view: "stack",
+    },
+  );
+  const leakyPage2 = leakyBlindChoicePacket();
+  const listeners = new Set<() => void>();
+  const channel: RulingChannel = {
+    status: "live",
+    epistemicMode: "blind",
+    readOnly: false,
+    canRule: true,
+    accessNote: "",
+    lastError: null,
+    snapshot: {
+      packet_v: 2,
+      packet_id: page1.packet_id,
+      epistemic_mode: "blind",
+      read_only: false,
+      total_open_count: 2,
+      still_open_count: 2,
+      remaining_count: 1,
+      items: channelPacketFromV2(page1).items,
+      revs: {},
+      answers: {},
+      packet: { ...page1, items: page1.items } as unknown as RulingPacket,
+    },
+    async submitRule() {
+      return { ok: true, new_rev: 1 };
+    },
+    async nextPage() {
+      channel.snapshot = {
+        packet_v: 2,
+        packet_id: leakyPage2.packet_id,
+        epistemic_mode: "triage",
+        read_only: false,
+        total_open_count: 2,
+        still_open_count: 1,
+        remaining_count: 0,
+        items: channelPacketFromV2(leakyPage2).items,
+        revs: {},
+        answers: {},
+        packet: leakyPage2 as unknown as RulingPacket,
+      };
+      for (const listener of listeners) listener();
+      return true;
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    destroy() {},
+  };
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet: page1,
+    channelFactory: () => channel,
+  });
+  await settle();
+  mounted.flushSync();
+  expect(mounted.target.textContent).toContain("First page item");
+  clickButton(mounted.target, "Load next");
+  await waitFor(
+    () =>
+      (mounted.target.textContent ?? "").includes("SECRET-SUGGESTION-TEXT") ||
+      (mounted.target.textContent ?? "").includes("V2-CARD-TEXT-UNIQUE") ||
+      (mounted.target.textContent ?? "").includes("triage") ||
+      (mounted.target.textContent ?? "").includes("Could not load"),
+    2000,
+  );
+  mounted.flushSync();
+  expect(mounted.target.textContent).not.toContain("SECRET-SUGGESTION-TEXT");
+  expect(mounted.target.textContent).not.toContain("V2-CARD-TEXT-UNIQUE");
+  expect(mounted.target.textContent).toContain("First page item");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+});
+
+test("a typed draft survives a refused next page", async () => {
+  const page1 = v2Packet([choiceItem("page-1", { title: "First page item", note: "optional" })], {
+    views: [{ id: "stack", type: "stack" }],
+    default_view: "stack",
+  });
+  const startSnap = {
+    packet_v: 2,
+    packet_id: page1.packet_id,
+    epistemic_mode: "triage" as const,
+    read_only: false,
+    total_open_count: 2,
+    still_open_count: 2,
+    remaining_count: 1,
+    items: channelPacketFromV2(page1).items,
+    revs: { "page-1": 4 },
+    answers: {},
+    packet: { ...page1, items: page1.items },
+  };
+  let nextPageCalls = 0;
+  const fakeFetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/session")) {
+      return json({ ok: true, epistemic_mode: "triage", read_only: false });
+    }
+    if (url.endsWith("/packet")) {
+      return json(startSnap);
+    }
+    if (url.endsWith("/next-page")) {
+      nextPageCalls += 1;
+      return json({
+        ...startSnap,
+        packet_id: "pkt-refused-next",
+        remaining_count: 0,
+        revs: { "page-1": 9 },
+        epistemic_mode: "blind",
+      });
+    }
+    return json({}, 404);
+  }) as typeof fetch;
+  const channel = createLocalRulingChannel({
+    expectedMode: "triage",
+    initialPacket: channelPacketFromV2(page1),
+    fetchImpl: fakeFetch,
+    EventSourceImpl: FakeEs,
+    locationObj: {
+      origin: "http://127.0.0.1:4123",
+      pathname: "/",
+      search: "",
+      hash: "#mrx_token=tok_shell",
+    },
+    historyObj: { replaceState() {} },
+    storageObj: { getItem: () => null, setItem() {} },
+  });
+  await waitFor(() => channel.status === "live" || channel.status === "error" || channel.status === "read-only");
+  expect(channel.status).toBe("live");
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet: page1,
+    channelFactory: () => channel,
+  });
+  await settle();
+  mounted.flushSync();
+  expect(mounted.target.textContent).toContain("Load next (1 remaining)");
+  const note = mounted.target.querySelector("textarea") as HTMLTextAreaElement | null;
+  expect(note).not.toBeNull();
+  if (note) typeField(note, "keep this draft", mounted.flushSync);
+  clickButton(mounted.target, "Load next");
+  await waitFor(() => nextPageCalls === 1 && channel.status !== "live");
+  await settle();
+  mounted.flushSync();
+  const kept = mounted.target.querySelector("textarea") as HTMLTextAreaElement | null;
+  expect(nextPageCalls).toBe(1);
+  expect(kept?.value).toBe("keep this draft");
+  expect(mounted.target.textContent).toContain("First page item");
+  expect(channel.snapshot?.packet_id).toBe(page1.packet_id);
+  expect(channel.snapshot?.revs).toEqual({ "page-1": 4 });
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
+test("RulingShell with window.claude shows a blind packet and its saved answer", async () => {
+  const packet = v2Packet(
+    [
+      {
+        ...choiceItem("saved-1", { title: "Saved blind card" }),
+        facets: { deck: "alpha" },
+        data: { item: { title: "Saved blind card", body: "Saved blind body" } },
+      },
+    ],
+    {
+      epistemic_mode: "blind",
+      saved_answers: [
+        {
+          item_id: "saved-1",
+          answer: { value: "promote_to_spec" },
+          rewrite: null,
+          ruled_at: "2026-12-18T01:00:00Z",
+        },
+      ],
+    },
+  );
+  const prevClaude = (window as Window & { claude?: unknown }).claude;
+  (window as Window & { claude?: unknown }).claude = {
+    async use() {
+      return null;
+    },
+  };
+  let mounted: Awaited<ReturnType<typeof mountClient>> | undefined;
+  try {
+    mounted = await mountClient("src/ruling/components/RulingShell.svelte", {}, packet);
+    await settle();
+    await waitFor(() => (mounted?.target.textContent ?? "").includes("Saved blind card"), 2000);
+    expect(mounted.target.textContent).toContain("Saved blind card");
+    const saved = [...mounted.target.querySelectorAll("button")].find(
+      (entry) =>
+        (entry.textContent ?? "").includes("Write a spec") && entry.getAttribute("aria-pressed") === "true",
+    );
+    expect(saved).toBeDefined();
+    expect(mounted.target.textContent).not.toContain("calibration check");
+  } finally {
+    if (mounted) {
+      mounted.unmount(mounted.instance);
+      mounted.target.remove();
+    }
+    (window as Window & { claude?: unknown }).claude = prevClaude;
+    document.getElementById("mrx-ruling-packet")?.remove();
+  }
+}, 15_000);
+
+test("mounting V2Shell with a channelFactory that throws BlindIsolationError shows the safe text", async () => {
+  const packet = v2Packet(
+    [
+      {
+        ...choiceItem("idea-1", { title: "Mount card" }),
+        facets: { deck: "alpha" },
+        data: { item: { title: "Mount card", body: "Mount card body" } },
+      },
+    ],
+    { epistemic_mode: "blind" },
+  );
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => {
+      throw new BlindIsolationError("blind_mode_leakage", "hidden leak detail");
+    },
+  });
+  await settle();
+  mounted.flushSync();
+  expect(mounted.target.textContent).toContain(BLIND_REFUSAL_TEXT);
+  expect(mounted.target.textContent).not.toContain("hidden leak detail");
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
 });

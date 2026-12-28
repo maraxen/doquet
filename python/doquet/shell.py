@@ -16,7 +16,6 @@ from typing import Any, Literal
 
 __all__ = [
     "FORBIDDEN_SHOW_KEYS",
-    "RULING_SCHEMA_PATH",
     "RULING_V2_SCHEMA_PATH",
     "PacketError",
     "assert_blind_safe",
@@ -29,7 +28,6 @@ __all__ = [
 ShellTarget = Literal["artifact", "site", "standalone"]
 _TARGETS: tuple[str, ...] = ("artifact", "site", "standalone")
 
-RULING_SCHEMA_PATH: Path = Path(__file__).parent / "schema" / "ruling.v1.json"
 RULING_V2_SCHEMA_PATH: Path = Path(__file__).parent / "schema" / "ruling.v2.json"
 
 FORBIDDEN_SHOW_KEYS: frozenset[str] = frozenset(
@@ -78,6 +76,32 @@ class PacketError(ValueError):
     """A ruling packet is refused: it is malformed or would leak blind-mode data."""
 
 
+OLD_PACKET_REFUSAL = (
+    "ruling.v1 packets are no longer supported; doquet 0.3.x is the last release "
+    "that reads them. See https://github.com/maraxen/doquet#moving-from-rulingv1"
+)
+
+
+def _is_old_packet(packet: dict[str, Any]) -> bool:
+    """Old means schema_version == ruling.v1, or no schema and an items list."""
+    if packet.get("schema_version") == "ruling.v1":
+        return True
+    schema = packet.get("schema")
+    if schema is None or schema == "":
+        return isinstance(packet.get("items"), list)
+    return False
+
+
+def _refuse_if_not_v2(packet: dict[str, Any]) -> None:
+    if packet.get("schema") == "doquet/2":
+        return
+    if _is_old_packet(packet):
+        raise PacketError(OLD_PACKET_REFUSAL)
+    schema = packet.get("schema")
+    label = "missing" if schema is None else str(schema)
+    raise PacketError(f'unsupported_schema: Unsupported schema "{label}"; expected "doquet/2"')
+
+
 def shell_dir(target: ShellTarget) -> Path:
     """Return the directory holding the prebuilt shell for ``target``."""
     if target not in _TARGETS:
@@ -88,15 +112,13 @@ def shell_dir(target: ShellTarget) -> Path:
 def fold_blind_key(key: str) -> str:
     """NFKC, strip Unicode format characters, then lowercase.
 
-    Used for every v1 and v2 blind key comparison. ``str.lower`` matches
+    Used for every blind key comparison. ``str.lower`` matches
     JavaScript ``toLowerCase`` on the forbidden and identity key set.
     """
     nfkc = unicodedata.normalize("NFKC", key)
     stripped = "".join(ch for ch in nfkc if unicodedata.category(ch) != "Cf")
     return stripped.lower()
 
-
-_REVIEWER_ANSWER_KEYS: frozenset[str] = frozenset({"quote", "note"})
 
 # Packet JSON size cap for inject_packet / standalone_page (64 MiB).
 MAX_PACKET_JSON_BYTES = 64 * 1024 * 1024
@@ -120,57 +142,9 @@ def find_forbidden_keys(value: Any, *, prefix: str = "") -> list[str]:
     return hits
 
 
-def _find_forbidden_in_saved_answer(entry: Any, *, prefix: str) -> list[str]:
-    """Scan a saved-answer entry, allowing ``quote`` and ``note`` inside ``answer``."""
-    hits: list[str] = []
-    if not isinstance(entry, dict):
-        return find_forbidden_keys(entry, prefix=prefix)
-    for k, v in entry.items():
-        ks = str(k)
-        path = f"{prefix}.{ks}" if prefix else ks
-        if ks == "answer" and isinstance(v, dict):
-            for ak, av in v.items():
-                aks = str(ak)
-                answer_path = f"{path}.{aks}"
-                if fold_blind_key(aks) in _REVIEWER_ANSWER_KEYS:
-                    if av is None or isinstance(av, str):
-                        continue
-                    hits.append(answer_path)
-                    hits.extend(find_forbidden_keys(av, prefix=answer_path))
-                    continue
-                if fold_blind_key(aks) in FORBIDDEN_SHOW_KEYS:
-                    hits.append(answer_path)
-                hits.extend(find_forbidden_keys(av, prefix=answer_path))
-            continue
-        if fold_blind_key(ks) in FORBIDDEN_SHOW_KEYS:
-            hits.append(path)
-        hits.extend(find_forbidden_keys(v, prefix=path))
-    return hits
-
-
-_BLIND_ITEM_KEYS_REFUSED: frozenset[str] = frozenset({"is_probe", "subject_key"})
 # Refused at any depth inside blind items, sheet items and saved answers, with any value
 # (null included). Kept apart from FORBIDDEN_SHOW_KEYS; `seed` is top-level only.
 _BLIND_IDENTITY_KEYS: frozenset[str] = frozenset({"subject_key", "client_id_map", "packet_salt"})
-_BLIND_ANSWER_ENTRY_KEYS: frozenset[str] = frozenset(
-    {"answer", "rewrite", "ruled_at", "rev", "epistemic_mode", "skipped", "ruling_id"}
-)
-
-
-def _find_keys(value: Any, keys: frozenset[str], *, prefix: str) -> list[str]:
-    """Paths of every key whose casefolded name is in ``keys``, at any depth, value unchecked."""
-    hits: list[str] = []
-    if isinstance(value, dict):
-        for k, v in value.items():
-            ks = str(k)
-            path = f"{prefix}.{ks}"
-            if fold_blind_key(ks) in keys:
-                hits.append(path)
-            hits.extend(_find_keys(v, keys, prefix=path))
-    elif isinstance(value, list):
-        for idx, elem in enumerate(value):
-            hits.extend(_find_keys(elem, keys, prefix=f"{prefix}[{idx}]"))
-    return hits
 
 
 def _raise_v2_problems(packet: dict[str, Any]) -> None:
@@ -210,109 +184,10 @@ def assert_blind_safe(packet: dict[str, Any]) -> None:
     and every top-level key except ``items``. ``inputs_sha256`` holds a hash *value*;
     the scan is over keys, so it is unaffected. A missing ``epistemic_mode`` is refused.
     """
-    if isinstance(packet, dict) and packet.get("schema") == "doquet/2":
-        _assert_blind_safe_v2(packet)
-        return
-    mode = packet.get("epistemic_mode")
-    if mode is None:
-        raise PacketError("epistemic_mode_mismatch: packet must set epistemic_mode explicitly")
-    if mode not in ("blind", "triage"):
-        raise PacketError(
-            f"epistemic_mode_mismatch: epistemic_mode must be 'blind' or 'triage' (got {mode!r})"
-        )
-    items = packet.get("items")
-    if isinstance(items, list) and len(items) > MAX_PACKET_ITEMS:
-        raise PacketError(
-            f"too_many_items: packet has {len(items)} items; at most {MAX_PACKET_ITEMS} are allowed"
-        )
-    if mode != "blind":
-        return
-    for forbidden_top in ("client_id_map", "packet_salt", "seed"):
-        if packet.get(forbidden_top) is not None:
-            raise PacketError(f"blind ruling packet must not expose {forbidden_top!r}")
-    waivers = packet.get("waivers")
-    if waivers is not None and not (isinstance(waivers, list) and not waivers):
-        raise PacketError("forbidden_key: $.waivers must be absent or empty in blind mode")
-    for key in ("items", "sheet_items"):
-        raw_items = packet.get(key)
-        if not isinstance(raw_items, list):
-            continue
-        for idx, item in enumerate(raw_items):
-            if not isinstance(item, dict):
-                raise PacketError(f"invalid_packet: $.{key}[{idx}] must be an object in blind mode")
-            for item_key, item_val in item.items():
-                folded = fold_blind_key(str(item_key))
-                if folded in _BLIND_ITEM_KEYS_REFUSED or (folded == "triage_meta" and item_val is not None):
-                    raise PacketError(
-                        f"forbidden_key: $.{key}[{idx}].{item_key} must not be exposed in blind mode"
-                    )
-            identity = _find_keys(item, _BLIND_IDENTITY_KEYS, prefix=f"$.{key}[{idx}]")
-            if identity:
-                raise PacketError(
-                    f"forbidden_key: blind item exposes identity keys at {sorted(set(identity))}"
-                )
-            client_id = item.get("client_id")
-            item_id = item.get("item_id")
-            has_client_id = isinstance(client_id, str) and client_id != ""
-            has_item_id = isinstance(item_id, str) and item_id != ""
-            if not (has_client_id or has_item_id):
-                raise PacketError(
-                    f"invalid_item: $.{key}[{idx}] needs a non-empty client_id or item_id in blind mode"
-                )
-    answers = packet.get("answers")
-    if answers is not None:
-        # Whole value, whatever its type: property names, lists and non-dict entries included.
-        identity = _find_keys(answers, _BLIND_IDENTITY_KEYS, prefix="$.answers")
-        if identity:
-            raise PacketError(
-                f"forbidden_key: blind answers expose identity keys at {sorted(set(identity))}"
-            )
-    if isinstance(answers, dict):
-        for cid, entry in answers.items():
-            if not isinstance(entry, dict):
-                continue
-            for entry_key in entry:
-                if entry_key not in _BLIND_ANSWER_ENTRY_KEYS:
-                    raise PacketError(
-                        f"forbidden_key: $.answers.{cid}.{entry_key} is not an allowed answer key in blind mode"
-                    )
-    # `triage_meta: null` is the prior contract and stays allowed; non-null was refused above.
-    scanned = dict(packet)
-    for key in ("items", "sheet_items"):
-        raw_items = packet.get(key)
-        if isinstance(raw_items, list):
-            scanned[key] = [
-                {k: v for k, v in it.items() if not (fold_blind_key(str(k)) == "triage_meta" and v is None)}
-                if isinstance(it, dict)
-                else it
-                for it in raw_items
-            ]
-    answers_for_scan = scanned.pop("answers", None)
-    saved_for_scan = scanned.pop("saved_answers", None)
-    leaked = find_forbidden_keys(scanned, prefix="$")
-    if isinstance(answers_for_scan, dict):
-        for cid, entry in answers_for_scan.items():
-            leaked.extend(_find_forbidden_in_saved_answer(entry, prefix=f"$.answers.{cid}"))
-    elif answers_for_scan is not None:
-        leaked.extend(find_forbidden_keys(answers_for_scan, prefix="$.answers"))
-    if isinstance(saved_for_scan, list):
-        for idx, entry in enumerate(saved_for_scan):
-            leaked.extend(_find_forbidden_in_saved_answer(entry, prefix=f"$.saved_answers[{idx}]"))
-    elif saved_for_scan is not None:
-        leaked.extend(find_forbidden_keys(saved_for_scan, prefix="$.saved_answers"))
-    if leaked:
-        raise PacketError(f"forbidden_key: blind packet leaks forbidden keys at {sorted(set(leaked))}")
-    for key, value in packet.items():
-        if key == "items":
-            continue
-        name = str(key)
-        if fold_blind_key(name) in _BLIND_IDENTITY_KEYS:
-            raise PacketError(f"forbidden_key: blind packet exposes identity key {name!r}")
-        identity = _find_keys(value, _BLIND_IDENTITY_KEYS, prefix=f"$.{name}")
-        if identity:
-            raise PacketError(
-                f"forbidden_key: blind packet exposes identity keys at {sorted(set(identity))}"
-            )
+    if not isinstance(packet, dict):
+        raise PacketError("invalid_packet: packet must be an object")
+    _refuse_if_not_v2(packet)
+    _assert_blind_safe_v2(packet)
 
 
 def inject_packet(html: str, packet: dict[str, Any]) -> str:

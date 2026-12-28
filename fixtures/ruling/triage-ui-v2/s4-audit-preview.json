@@ -1,0 +1,71 @@
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "triage",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "views": [
+    {
+      "id": "list",
+      "type": "list"
+    },
+    {
+      "id": "stack",
+      "type": "stack"
+    }
+  ],
+  "default_view": "list",
+  "items": [
+    {
+      "item_id": "s4_audit_preview",
+      "inputs_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+      "ruling": {
+        "kind": "preview"
+      },
+      "data": {
+        "item": {
+          "title": "Confirmed audit sentence.",
+          "text": "Confirmed audit sentence.",
+          "adapter": "prose.triage"
+        },
+        "agent": {}
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": {
+            "@path": "/item/title"
+          },
+          "children": [
+            "text",
+            "adapter",
+            "preview"
+          ]
+        },
+        {
+          "id": "text",
+          "component": "Text",
+          "text": "Confirmed audit sentence."
+        },
+        {
+          "id": "adapter",
+          "component": "Text",
+          "text": "prose.triage"
+        },
+        {
+          "id": "preview",
+          "component": "CommandPreview"
+        }
+      ]
+    }
+  ],
+  "origin": {
+    "host": "local",
+    "store_kind": "x",
+    "store_path": "y",
+    "session_id": "s",
+    "task_id": "t"
+  },
+  "packet_id": "p",
+  "created_at": "2026-12-18T00:00:00Z"
+}

@@ -14,9 +14,7 @@ import type {
   ClassifyAnswerSpec,
   ConflictChoiceAnswerSpec,
   PreviewAnswerSpec,
-  RulingPacket,
   TagsAnswerSpec,
-  TriageRulingItem,
 } from "../src/ruling/types";
 import { CATALOG_ID } from "../src/ruling/v2/catalog";
 import { loadPacket } from "../src/ruling/v2/load";
@@ -67,40 +65,51 @@ afterAll(() => {
   }
 });
 
-function readPacket(name: string): RulingPacket {
-  return JSON.parse(readFileSync(join(fixtures, name), "utf8")) as RulingPacket;
+function readPacket(name: string): PacketV2 {
+  return JSON.parse(readFileSync(join(fixtures, "producers-v2", name), "utf8")) as PacketV2;
 }
 
-function triageItems(): TriageRulingItem[] {
-  return readPacket("triage-mixed.json").items as TriageRulingItem[];
+function triageItems(): ItemV2[] {
+  return readPacket("triage-mixed.json").items;
 }
 
 function binaryFixture(): BinaryAnswerSpec {
   const packet = readPacket("blind-prose.json");
-  const item = packet.items.find((entry) => entry.answer.kind === "binary");
-  if (!item || item.answer.kind !== "binary") throw new Error("blind-prose.json has no binary item");
-  return item.answer;
+  const item = packet.items.find((entry) => entry.ruling.kind === "choice");
+  const ruling = item?.ruling as (ChoiceRulingSpec & { positive?: string; negative?: string }) | undefined;
+  if (!item || ruling?.kind !== "choice" || typeof ruling.positive !== "string" || typeof ruling.negative !== "string") {
+    throw new Error("blind-prose.json has no binary item");
+  }
+  return {
+    kind: "binary",
+    positive: ruling.positive,
+    negative: ruling.negative,
+    ...(ruling.labels ? { labels: ruling.labels } : {}),
+  };
 }
 
 function tagsFixture(): TagsAnswerSpec {
   const packet = readPacket("blind-prose.json");
-  const item = packet.items.find((entry) => entry.answer.kind === "tags");
-  if (!item || item.answer.kind !== "tags") throw new Error("blind-prose.json has no tags item");
-  return item.answer;
+  const item = packet.items.find((entry) => entry.ruling.kind === "tags");
+  if (!item || item.ruling.kind !== "tags") throw new Error("blind-prose.json has no tags item");
+  const { kind: _kind, note: _note, ...rest } = item.ruling;
+  return { kind: "tags", ...rest };
 }
 
 function conflictFixture(): ConflictChoiceAnswerSpec {
-  const item = triageItems().find((entry) => entry.answer.kind === "conflict_choice");
-  if (!item || item.answer.kind !== "conflict_choice") {
+  const item = triageItems().find((entry) => entry.ruling.kind === "conflict");
+  if (!item || item.ruling.kind !== "conflict") {
     throw new Error("triage-mixed.json has no conflict_choice item");
   }
-  return item.answer;
+  const { kind: _kind, note: _note, candidates: _candidates, ...rest } = item.ruling;
+  return { kind: "conflict_choice", ...rest };
 }
 
 function tagsTriageFixture(): TagsAnswerSpec {
-  const item = triageItems().find((entry) => entry.answer.kind === "tags");
-  if (!item || item.answer.kind !== "tags") throw new Error("triage-mixed.json has no tags item");
-  return item.answer;
+  const item = triageItems().find((entry) => entry.ruling.kind === "tags");
+  if (!item || item.ruling.kind !== "tags") throw new Error("triage-mixed.json has no tags item");
+  const { kind: _kind, note: _note, ...rest } = item.ruling;
+  return { kind: "tags", ...rest };
 }
 
 /** v1 tags/conflict save: Fine is `{tags:{}}`, otherwise the severity map. Rewrite stays separate. */

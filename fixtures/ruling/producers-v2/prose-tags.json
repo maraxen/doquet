@@ -1,0 +1,152 @@
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "triage",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "views": [
+    {
+      "id": "list",
+      "type": "list"
+    },
+    {
+      "id": "stack",
+      "type": "stack"
+    }
+  ],
+  "default_view": "list",
+  "items": [
+    {
+      "item_id": "prose_item_001",
+      "inputs_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "ruling": {
+        "kind": "tags",
+        "tags": [
+          "claim_scope",
+          "hedge_discipline"
+        ],
+        "severities": [
+          "clear",
+          "mild"
+        ],
+        "allow_rewrite": true,
+        "default_verdicts": {
+          "claim_scope": "mild"
+        },
+        "default_rewrite": "The method improves accuracy on the tested split.",
+        "labels": {
+          "claim_scope": "Claim scope"
+        }
+      },
+      "data": {
+        "item": {
+          "title": "The method improves accuracy on every benchmark.",
+          "text": "The method improves accuracy on every benchmark.",
+          "context": "Deck: prose-demo. Surface: slide_text.",
+          "surface": "slide_text",
+          "adapter": "prose.text"
+        },
+        "agent": {
+          "triage_meta": {
+            "workflow_status": "open",
+            "tag": "claim_scope",
+            "severity": "mild",
+            "quote": "accuracy on every benchmark",
+            "reason": "The claim is broader than the reported split."
+          }
+        }
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": {
+            "@path": "/item/title"
+          },
+          "children": [
+            "text",
+            "context",
+            "surface",
+            "adapter",
+            "workflow",
+            "tag",
+            "severity",
+            "quote",
+            "reason",
+            "tags",
+            "rewrite"
+          ]
+        },
+        {
+          "id": "text",
+          "component": "Text",
+          "text": "The method improves accuracy on every benchmark."
+        },
+        {
+          "id": "context",
+          "component": "Text",
+          "text": "Deck: prose-demo. Surface: slide_text."
+        },
+        {
+          "id": "surface",
+          "component": "Text",
+          "text": "slide_text"
+        },
+        {
+          "id": "adapter",
+          "component": "Text",
+          "text": "prose.text"
+        },
+        {
+          "id": "workflow",
+          "component": "Text",
+          "text": "open"
+        },
+        {
+          "id": "tag",
+          "component": "Text",
+          "text": "claim_scope"
+        },
+        {
+          "id": "severity",
+          "component": "Text",
+          "text": "mild"
+        },
+        {
+          "id": "quote",
+          "component": "Quote",
+          "text": "accuracy on every benchmark"
+        },
+        {
+          "id": "reason",
+          "component": "Text",
+          "text": "The claim is broader than the reported split."
+        },
+        {
+          "id": "tags",
+          "component": "TagVerdicts"
+        },
+        {
+          "id": "rewrite",
+          "component": "ProseRewrite"
+        }
+      ],
+      "facets": {
+        "deck": "prose-demo",
+        "surface": "slide_text",
+        "adapter": "prose.text",
+        "severity": "mild",
+        "tag": "claim_scope"
+      }
+    }
+  ],
+  "origin": {
+    "host": "local",
+    "store_kind": "rubric_store",
+    "store_path": "store/prose",
+    "session_id": "sess-prose",
+    "task_id": "task-prose"
+  },
+  "packet_id": "pkt-prose-tags",
+  "created_at": "2026-12-18T00:00:00Z",
+  "title": "Prose tags"
+}

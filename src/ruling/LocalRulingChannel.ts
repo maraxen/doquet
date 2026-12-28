@@ -1,4 +1,4 @@
-import { assertBlindSafePacket, BlindIsolationError, refusalText } from "./blind-filter";
+import { assertBlindSafePacket, BlindIsolationError, BLIND_REFUSAL_TEXT, refusalText } from "./blind-filter";
 import type {
   BatchResult,
   BatchSubmission,
@@ -12,7 +12,7 @@ import type {
   SavedAnswerEntry,
   WorkbenchSnapshot,
 } from "./types";
-import { loadPacket } from "./v2/load";
+import { isChannelAdapterPacket, loadPacket, loadReply } from "./v2/load";
 
 export interface LocalEventSource {
   addEventListener(type: string, listener: (ev: { data: string }) => void): void;
@@ -92,51 +92,66 @@ function selectV2Slice<T>(loadedItems: readonly T[], slice: readonly unknown[]):
   return selected;
 }
 
+function snapshotPacketMode(snap: WorkbenchSnapshot): unknown {
+  const embedded = snap.packet as (RulingPacket & { epistemic_mode?: unknown }) | undefined;
+  return embedded && typeof embedded === "object" ? embedded.epistemic_mode : undefined;
+}
+
+function snapshotEmbedsDoquet2(snap: WorkbenchSnapshot): boolean {
+  const embedded = snap.packet as (RulingPacket & { schema?: unknown }) | undefined;
+  return Boolean(embedded && typeof embedded === "object" && embedded.schema === "doquet/2");
+}
+
 function sanitizeSnapshotForMode(
   snap: WorkbenchSnapshot,
   expectedMode?: EpistemicMode,
+  allowAdapter = false,
 ): WorkbenchSnapshot {
-  if (expectedMode && snap.epistemic_mode !== expectedMode) {
+  if (expectedMode && snap.epistemic_mode != null && snap.epistemic_mode !== expectedMode) {
     throw new Error(
       `epistemic_mode_mismatch: expected ${expectedMode}, received ${snap.epistemic_mode}`,
     );
   }
-  if (snap.epistemic_mode === "blind") {
-    const embedded = snap.packet as (RulingPacket & { schema?: string }) | undefined;
-    if (embedded && embedded.schema === "doquet/2") {
-      const loaded = loadPacket({
-        ...embedded,
-        answers: snap.answers,
-        revs: snap.revs,
+  const packetMode = snapshotPacketMode(snap);
+  const blind =
+    expectedMode === "blind" || snap.epistemic_mode === "blind" || packetMode === "blind";
+  if (!blind) {
+    if (allowAdapter) {
+      const adapterPacket = snap.packet ?? {
         packet_id: snap.packet_id,
+        created_at: "",
         epistemic_mode: snap.epistemic_mode,
-      });
-      if (!loaded.ok) {
-        const first = loaded.errors[0];
-        throw new BlindIsolationError(
-          first?.code === "blind_leak" ? "forbidden_key" : "blind_mode_leakage",
-          first?.message ?? "Blind Mode refuses a leaky v2 snapshot",
-          first?.path,
-        );
-      }
-      const currentItems = Array.isArray(snap.items)
-        ? selectV2Slice(loaded.packet.items, snap.items)
-        : loaded.packet.items;
-      const packet = { ...loaded.packet, items: currentItems };
-      return {
-        ...snap,
-        items: currentItems as unknown as RulingPacket["items"],
-        packet: packet as unknown as RulingPacket,
-        waivers: undefined,
+        origin: {
+          host: "",
+          store_kind: "",
+          store_path: "",
+          session_id: "",
+          task_id: "",
+        },
+        items: snap.items,
       };
+      if (isChannelAdapterPacket(snap.packet) || isChannelAdapterPacket(adapterPacket)) {
+        return snap;
+      }
     }
-    const safePacket = assertBlindSafePacket({
-      packet_v: snap.packet_v,
+    if (snapshotEmbedsDoquet2(snap)) {
+      const loaded = loadReply(snap);
+      if (!loaded.ok) throw new Error(loaded.errors[0]!.message);
+      return snap;
+    }
+    // Triage refusals name the real problem; the blind-page text is for blind pages only.
+    if (snap.packet != null) {
+      const loaded = loadPacket(snap.packet);
+      if (!loaded.ok) throw new Error(loaded.errors[0]!.message);
+    }
+    throw new Error("This page can't be shown because the reply has no doquet/2 packet.");
+  }
+  if (allowAdapter) {
+    const adapterPacket = snap.packet ?? {
       packet_id: snap.packet_id,
-      created_at: snap.packet?.created_at ?? "",
-      epistemic_mode: "blind",
-      read_only: snap.read_only,
-      origin: snap.packet?.origin ?? {
+      created_at: "",
+      epistemic_mode: "blind" as const,
+      origin: {
         host: "",
         store_kind: "",
         store_path: "",
@@ -144,24 +159,73 @@ function sanitizeSnapshotForMode(
         task_id: "",
       },
       items: snap.items,
-      sheet_only: snap.packet?.sheet_only ?? [],
-      sheet_items: snap.packet?.sheet_items ?? [],
-      total_open_count: snap.total_open_count,
-      remaining_count: snap.remaining_count,
-      answers: snap.answers,
-      revs: snap.revs,
-    });
-    return {
-      ...snap,
-      items: safePacket.items,
-      packet: {
-        ...safePacket,
-        ...(typeof snap.packet?.title === "string" ? { title: snap.packet.title } : {}),
-      },
-      waivers: undefined,
     };
+    if (isChannelAdapterPacket(snap.packet) || (!snapshotEmbedsDoquet2(snap) && isChannelAdapterPacket(adapterPacket))) {
+      const safePacket = assertBlindSafePacket({
+        packet_v: snap.packet_v,
+        packet_id: snap.packet_id,
+        created_at: snap.packet?.created_at ?? "",
+        epistemic_mode: "blind",
+        read_only: snap.read_only,
+        origin: snap.packet?.origin ?? {
+          host: "",
+          store_kind: "",
+          store_path: "",
+          session_id: "",
+          task_id: "",
+        },
+        items: snap.items,
+        sheet_only: snap.packet?.sheet_only ?? [],
+        sheet_items: snap.packet?.sheet_items ?? [],
+        total_open_count: snap.total_open_count,
+        remaining_count: snap.remaining_count,
+        answers: snap.answers,
+        revs: snap.revs,
+      });
+      return {
+        ...snap,
+        items: safePacket.items,
+        packet: {
+          ...safePacket,
+          ...(typeof snap.packet?.title === "string" ? { title: snap.packet.title } : {}),
+        },
+        waivers: undefined,
+      };
+    }
   }
-  return snap;
+  if (!snapshotEmbedsDoquet2(snap)) {
+    throw new BlindIsolationError("blind_mode_leakage", BLIND_REFUSAL_TEXT);
+  }
+  const loaded = loadReply(snap);
+  if (!loaded.ok) {
+    const first = loaded.errors[0];
+    if (first?.path === "$.epistemic_mode") {
+      throw new Error(first.message);
+    }
+    throw new BlindIsolationError(
+      first?.code === "blind_leak" ? "forbidden_key" : "blind_mode_leakage",
+      first?.message ?? "Blind Mode refuses a leaky v2 snapshot",
+      first?.path,
+    );
+  }
+  if (expectedMode && loaded.packet.epistemic_mode !== expectedMode) {
+    throw new Error(
+      `epistemic_mode_mismatch: expected ${expectedMode}, received ${loaded.packet.epistemic_mode}`,
+    );
+  }
+  const currentItems = Array.isArray(snap.items)
+    ? selectV2Slice(loaded.packet.items, snap.items)
+    : loaded.packet.items;
+  const packet = { ...loaded.packet, items: currentItems };
+  return {
+    ...snap,
+    epistemic_mode: loaded.packet.epistemic_mode,
+    items: currentItems as unknown as RulingPacket["items"],
+    packet: packet as unknown as RulingPacket,
+    answers: loaded.packet.answers ?? snap.answers,
+    revs: loaded.packet.revs ?? snap.revs,
+    waivers: undefined,
+  };
 }
 
 function snapshotFromPacket(packet: RulingPacket): WorkbenchSnapshot {
@@ -189,7 +253,9 @@ function snapshotFromPacket(packet: RulingPacket): WorkbenchSnapshot {
  * be used in this mode); anything else means the server could not be reached.
  */
 export function statusForRefusal(msg: string): "error" | "unreachable" {
-  return msg.includes("epistemic_mode_mismatch") ? "error" : "unreachable";
+  return msg.includes("epistemic_mode_mismatch") || msg.includes("epistemic_mode mismatch")
+    ? "error"
+    : "unreachable";
 }
 
 export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}): RulingChannel {
@@ -242,7 +308,7 @@ export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}
   let accessNote = "Connecting to local workbench…";
   let lastError: string | null = null;
   let snapshot: WorkbenchSnapshot | null = options.initialPacket
-    ? sanitizeSnapshotForMode(snapshotFromPacket(options.initialPacket), expectedMode)
+    ? sanitizeSnapshotForMode(snapshotFromPacket(options.initialPacket), expectedMode, true)
     : null;
   let destroyed = false;
   let es: LocalEventSource | null = null;
@@ -252,7 +318,7 @@ export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}
     for (const fn of [...listeners]) fn();
   };
 
-  const applySnapshot = (rawSnap: WorkbenchSnapshot) => {
+  const applySnapshot = (rawSnap: WorkbenchSnapshot): boolean => {
     try {
       const checked = sanitizeSnapshotForMode(rawSnap, expectedMode);
       snapshot = checked;
@@ -274,13 +340,16 @@ export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}
         }
         lastError = null;
       }
+      notify();
+      return true;
     } catch (err) {
       status = "error";
       readOnly = true;
       lastError = refusalText(err);
       accessNote = lastError;
+      notify();
+      return false;
     }
-    notify();
   };
 
   function authHeaders(withJson = false): Record<string, string> {
@@ -300,6 +369,8 @@ export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}
         if (destroyed) return;
         try {
           const parsed = JSON.parse(ev.data) as WorkbenchSnapshot;
+          // A save, undo or status event has no page snapshot; leave the current page in place.
+          if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.items)) return;
           applySnapshot(parsed);
         } catch (err) {
           lastError = refusalText(err);
@@ -552,8 +623,7 @@ export function createLocalRulingChannel(options: LocalRulingChannelOptions = {}
           return false;
         }
         const nextSnap = (await res.json()) as WorkbenchSnapshot;
-        applySnapshot(nextSnap);
-        return true;
+        return applySnapshot(nextSnap);
       } catch (err) {
         lastError = refusalText(err);
         notify();

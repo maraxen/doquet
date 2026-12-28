@@ -201,11 +201,21 @@ test("M1: withoutIds drops the given ids and leaves the input set alone", () => 
 
 test("M2: countToRule leaves preview items out of the open count", () => {
   const raw = JSON.parse(
-    readFileSync(join(import.meta.dir, "../fixtures/ruling/triage-mixed.json"), "utf8"),
-  ) as { items: TriageRulingItem[] };
+    readFileSync(join(import.meta.dir, "../fixtures/ruling/producers-v2/triage-mixed.json"), "utf8"),
+  ) as { items: Array<TriageRulingItem & { ruling?: { kind?: string } }> };
   const base = raw.items[0]!;
-  const preview = { ...base, client_id: "prev-1", answer: { kind: "preview" } } as unknown as TriageRulingItem;
-  const plain = { ...base, client_id: "tags-1", answer: { kind: "tags", tags: ["t1"] } } as unknown as TriageRulingItem;
+  const preview = {
+    ...base,
+    client_id: "prev-1",
+    item_id: "prev-1",
+    answer: { kind: "preview" },
+  } as unknown as TriageRulingItem;
+  const plain = {
+    ...base,
+    client_id: "tags-1",
+    item_id: "tags-1",
+    answer: { kind: "tags", tags: ["t1"] },
+  } as unknown as TriageRulingItem;
   expect(countToRule([preview, plain], {}, new Set())).toBe(1);
   expect(countToRule([preview], {}, new Set())).toBe(0);
 });
