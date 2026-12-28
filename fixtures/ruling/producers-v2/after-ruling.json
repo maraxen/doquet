@@ -1,0 +1,122 @@
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "triage",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "views": [
+    {
+      "id": "list",
+      "type": "list"
+    },
+    {
+      "id": "stack",
+      "type": "stack"
+    }
+  ],
+  "default_view": "list",
+  "items": [
+    {
+      "item_id": "after_item_001",
+      "inputs_sha256": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+      "ruling": {
+        "kind": "choice",
+        "choices": [
+          {
+            "value": "promote_to_spec",
+            "label": "Write a spec",
+            "key": "y"
+          },
+          {
+            "value": "defer",
+            "label": "Park it",
+            "key": "n"
+          }
+        ],
+        "positive": "promote_to_spec",
+        "negative": "defer",
+        "labels": {
+          "promote_to_spec": "Write a spec",
+          "defer": "Park it"
+        }
+      },
+      "data": {
+        "item": {
+          "title": "Reveal the agent suggestion only after a ruling.",
+          "text": "Reveal the agent suggestion only after a ruling.",
+          "adapter": "ideas.triage"
+        },
+        "agent": {
+          "triage_meta": {
+            "suggestion": "Hidden until the owner rules.",
+            "suggested_value": "promote_to_spec",
+            "suggestion_reveal": "after_ruling"
+          },
+          "suggested": "promote_to_spec",
+          "reason": "Hidden until the owner rules."
+        }
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": {
+            "@path": "/item/title"
+          },
+          "children": [
+            "text",
+            "adapter",
+            "suggestion-reveal",
+            "choices"
+          ]
+        },
+        {
+          "id": "text",
+          "component": "Text",
+          "text": "Reveal the agent suggestion only after a ruling."
+        },
+        {
+          "id": "adapter",
+          "component": "Text",
+          "text": "ideas.triage"
+        },
+        {
+          "id": "suggestion",
+          "component": "Suggestion",
+          "value": {
+            "@path": "/agent/suggested"
+          },
+          "text": {
+            "@path": "/agent/reason"
+          }
+        },
+        {
+          "id": "suggestion-reveal",
+          "component": "Reveal",
+          "when": {
+            "@call": "isRuled",
+            "args": {
+              "ruling": {
+                "@path": "/ruling"
+              }
+            }
+          },
+          "child": "suggestion"
+        },
+        {
+          "id": "choices",
+          "component": "Choices"
+        }
+      ]
+    }
+  ],
+  "origin": {
+    "host": "local",
+    "store_kind": "idea_store",
+    "store_path": "store/after",
+    "session_id": "sess-after",
+    "task_id": "task-after"
+  },
+  "packet_id": "pkt-after-ruling",
+  "created_at": "2026-12-18T00:00:00Z",
+  "title": "After ruling suggestion"
+}

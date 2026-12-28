@@ -1,0 +1,98 @@
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "triage",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "views": [
+    {
+      "id": "list",
+      "type": "list"
+    },
+    {
+      "id": "stack",
+      "type": "stack"
+    }
+  ],
+  "default_view": "list",
+  "items": [
+    {
+      "item_id": "w22_fresh",
+      "inputs_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+      "ruling": {
+        "kind": "preview",
+        "command": "mrx flow figure update backup_grid --file new.svg"
+      },
+      "data": {
+        "item": {
+          "title": "Figure 'backup_grid' source artifact is stale",
+          "text": "Figure 'backup_grid' source artifact is stale",
+          "context": "Deck: wave1 | Figure: backup_grid | State: stale",
+          "adapter": "prose.flow"
+        },
+        "agent": {
+          "triage_meta": {
+            "source_freshness": {
+              "state": "fresh",
+              "figure_id": "fig_fresh"
+            }
+          }
+        }
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": {
+            "@path": "/item/title"
+          },
+          "children": [
+            "text",
+            "context",
+            "adapter",
+            "fresh-state",
+            "fresh-figure",
+            "preview"
+          ]
+        },
+        {
+          "id": "text",
+          "component": "Text",
+          "text": "Figure 'backup_grid' source artifact is stale"
+        },
+        {
+          "id": "context",
+          "component": "Text",
+          "text": "Deck: wave1 | Figure: backup_grid | State: stale"
+        },
+        {
+          "id": "adapter",
+          "component": "Text",
+          "text": "prose.flow"
+        },
+        {
+          "id": "fresh-state",
+          "component": "Text",
+          "text": "fresh"
+        },
+        {
+          "id": "fresh-figure",
+          "component": "Text",
+          "text": "fig_fresh"
+        },
+        {
+          "id": "preview",
+          "component": "CommandPreview"
+        }
+      ]
+    }
+  ],
+  "origin": {
+    "host": "local",
+    "store_kind": "x",
+    "store_path": "y",
+    "session_id": "s",
+    "task_id": "t"
+  },
+  "packet_id": "p",
+  "created_at": "2026-12-18T00:00:00Z"
+}

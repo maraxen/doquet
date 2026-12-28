@@ -52,6 +52,22 @@ function uvOnPath(): boolean {
   return false;
 }
 
+function githubHeadingSlug(heading: string): string {
+  return heading
+    .trim()
+    .toLowerCase()
+    .replace(/[^\w\s-]/g, "")
+    .replace(/\s+/g, "-");
+}
+
+test("README has a heading whose anchor is moving-from-rulingv1", () => {
+  const markdown = readFileSync(README, "utf8");
+  const headings = [...markdown.matchAll(/^#{1,6}\s+(.+?)\s*$/gm)].map((match) => match[1]!);
+  const slugs = headings.map(githubHeadingSlug);
+  expect(slugs).toContain("moving-from-rulingv1");
+  expect(markdown).toMatch(/^### Moving from ruling\.v1\s*$/m);
+});
+
 test("B2-11: README says identity keys are refused anywhere in a blind packet", () => {
   const markdown = readFileSync(README, "utf8");
   expect(markdown).toContain(
@@ -62,8 +78,7 @@ test("B2-11: README says identity keys are refused anywhere in a blind packet", 
 test("README Packet v2 example loads with ok:true", () => {
   const markdown = readFileSync(README, "utf8");
   const section = packetV2Section(markdown);
-  expect(section).toContain("translator");
-  expect(section).toContain("src/ruling/v2/TRANSLATOR_MAP.md");
+  expect(section).toContain("doquet/2");
 
   const raw = JSON.parse(firstJsonFence(section));
   expect(raw.schema).toBe("doquet/2");

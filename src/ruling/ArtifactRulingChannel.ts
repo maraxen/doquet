@@ -1,5 +1,5 @@
-import { assertBlindSafePacket, BlindIsolationError, refusalText } from "./blind-filter";
-import { loadPacket } from "./v2/load";
+import { assertBlindSafePacket, BlindIsolationError, BLIND_REFUSAL_TEXT, refusalText } from "./blind-filter";
+import { isChannelAdapterPacket, loadPacket } from "./v2/load";
 import type {
   ChannelStatus,
   EpistemicMode,
@@ -86,8 +86,10 @@ function initialSnapshotFromPacket(
         );
       }
       packet = loaded.packet as unknown as RulingPacket;
-    } else {
+    } else if (isChannelAdapterPacket(rawPacket)) {
       packet = assertBlindSafePacket(rawPacket);
+    } else {
+      throw new BlindIsolationError("blind_mode_leakage", BLIND_REFUSAL_TEXT);
     }
   }
   const answers: Record<string, SavedAnswerEntry> = { ...(packet.answers ?? {}) };
@@ -246,6 +248,7 @@ export function createArtifactRulingChannel(
     snapshot = initialSnapshotFromPacket(rawPacket, expectedMode);
     epistemicMode = snapshot.epistemic_mode;
   } catch (err) {
+    if (err instanceof BlindIsolationError) throw err;
     status = "error";
     lastError = refusalText(err);
     accessNote = lastError;

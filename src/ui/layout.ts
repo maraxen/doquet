@@ -80,6 +80,18 @@ export function keysBlockedByTarget(target: EventTarget | null): boolean {
 /** How far a pointer must travel sideways, in CSS pixels, to count as a swipe. */
 export const SWIPE_PX = 48;
 
+/** A swipe starts only from a finger or a pen. Empty or unknown types do not count. */
+export function isSwipePointerType(pointerType: string): boolean {
+  return pointerType === "touch" || pointerType === "pen";
+}
+
+/** Selecting text at pointer up means the drag was a selection, not a swipe. */
+export function selectionAllowsSwipe(selection: Selection | null): boolean {
+  if (selection === null) return true;
+  if (selection.rangeCount === 0) return true;
+  return selection.isCollapsed;
+}
+
 /** The swipe a pointer moved `dx` pixels made, or null for none. */
 export function swipeDirection(dx: number): "left" | "right" | null {
   if (dx >= SWIPE_PX) return "right";

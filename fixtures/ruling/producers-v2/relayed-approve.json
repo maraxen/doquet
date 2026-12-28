@@ -1,0 +1,279 @@
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "triage",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "views": [
+    {
+      "id": "list",
+      "type": "list"
+    },
+    {
+      "id": "stack",
+      "type": "stack"
+    }
+  ],
+  "default_view": "list",
+  "items": [
+    {
+      "item_id": "approve_item_001",
+      "inputs_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+      "ruling": {
+        "kind": "approve",
+        "actions": [
+          "approve",
+          "dismiss",
+          "graduate_to_figure"
+        ],
+        "candidates": [
+          {
+            "figure_id": "fig-alpha",
+            "path": "https://example.org/figures/fig-alpha.toml",
+            "title": "Alpha panel"
+          }
+        ],
+        "allow_dismiss": true,
+        "labels": {
+          "approve": "Approve pin",
+          "dismiss": "Dismiss pin"
+        },
+        "flow_lock": true
+      },
+      "data": {
+        "item": {
+          "title": "Repin the overview figure after the source refresh.",
+          "text": "Repin the overview figure after the source refresh.",
+          "adapter": "repin.requests"
+        },
+        "agent": {
+          "triage_meta": {
+            "workflow_status": "relayed",
+            "source": "session_relayed",
+            "flow_lock": true,
+            "run_id": "run-repin-9",
+            "output_path": "https://example.org/outputs/overview.svg",
+            "sha256": "9999999999999999999999999999999999999999999999999999999999999999",
+            "fresh": false,
+            "relayed_candidates": [
+              {
+                "ruling_id": "rel-approve-1",
+                "verdicts": {
+                  "claim_scope": "mild"
+                },
+                "rewrite": "Pin the overview figure to the refreshed source.",
+                "owner_rewrite": "Owner pin note.",
+                "ruled_at": "2026-12-17T00:00:00Z",
+                "idempotency_key": "idem-1",
+                "source": "relay"
+              }
+            ],
+            "source_freshness": {
+              "state": "stale",
+              "figure_id": "fig-alpha",
+              "source_path": "https://example.org/sources/overview.csv",
+              "pinned_sha256": "aaaaaaaaaaaabbbbbbbbbbbbccccccccccccddddddddddddeeeeeeeeeeeeffff",
+              "current_sha256": "ffffeeeeeeeeddddddddddddccccccccccccbbbbbbbbbbbbaaaaaaaaaaaa0000",
+              "failed_assertions": [
+                {
+                  "name": "row_count",
+                  "expected": 10,
+                  "actual": 8,
+                  "op": "eq"
+                }
+              ],
+              "failed_series_assertions": [
+                {
+                  "name": "peak_value",
+                  "caption_label": "Peak",
+                  "op": "lte",
+                  "scope": "series",
+                  "mode": "frames",
+                  "threshold": 1.5,
+                  "actual_value": 2,
+                  "unit": "u",
+                  "source_id": "src-1",
+                  "source_path": "https://example.org/sources/overview.csv"
+                }
+              ],
+              "errors": [
+                "Source digest changed."
+              ]
+            },
+            "editor_ref": {
+              "deck_dir": "decks/demo",
+              "slide_id": "slide-09",
+              "element_id": "fig-alpha"
+            },
+            "audit_trail": [
+              {
+                "event": "relayed",
+                "actor": "reviewer-a"
+              }
+            ],
+            "prediction": {
+              "label": "approve",
+              "score": 0.8
+            }
+          }
+        }
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": {
+            "@path": "/item/title"
+          },
+          "children": [
+            "text",
+            "adapter",
+            "run-id",
+            "output-path",
+            "sha256",
+            "fresh",
+            "workflow",
+            "source",
+            "fresh-state",
+            "fresh-figure",
+            "fresh-path",
+            "fresh-pinned",
+            "fresh-current",
+            "fresh-count-0",
+            "fresh-count-detail-0",
+            "fresh-series-0",
+            "fresh-series-detail-0",
+            "fresh-err-0",
+            "relay-id-0",
+            "relay-verdicts-0",
+            "relay-rewrite-0",
+            "candidates",
+            "choices"
+          ]
+        },
+        {
+          "id": "text",
+          "component": "Text",
+          "text": "Repin the overview figure after the source refresh."
+        },
+        {
+          "id": "adapter",
+          "component": "Text",
+          "text": "repin.requests"
+        },
+        {
+          "id": "run-id",
+          "component": "Text",
+          "text": "run-repin-9"
+        },
+        {
+          "id": "output-path",
+          "component": "Text",
+          "text": "https://example.org/outputs/overview.svg"
+        },
+        {
+          "id": "sha256",
+          "component": "Text",
+          "text": "9999999999999999999999999999999999999999999999999999999999999999"
+        },
+        {
+          "id": "fresh",
+          "component": "Text",
+          "text": "stale"
+        },
+        {
+          "id": "workflow",
+          "component": "Text",
+          "text": "relayed"
+        },
+        {
+          "id": "source",
+          "component": "Text",
+          "text": "session_relayed"
+        },
+        {
+          "id": "fresh-state",
+          "component": "Text",
+          "text": "stale"
+        },
+        {
+          "id": "fresh-figure",
+          "component": "Text",
+          "text": "fig-alpha"
+        },
+        {
+          "id": "fresh-path",
+          "component": "Text",
+          "text": "https://example.org/sources/overview.csv"
+        },
+        {
+          "id": "fresh-pinned",
+          "component": "Text",
+          "text": "aaaaaaaaaaaa"
+        },
+        {
+          "id": "fresh-current",
+          "component": "Text",
+          "text": "ffffeeeeeeee"
+        },
+        {
+          "id": "fresh-count-0",
+          "component": "Text",
+          "text": "row_count"
+        },
+        {
+          "id": "fresh-count-detail-0",
+          "component": "Text",
+          "text": "expected 10, actual 8"
+        },
+        {
+          "id": "fresh-series-0",
+          "component": "Text",
+          "text": "peak_value"
+        },
+        {
+          "id": "fresh-series-detail-0",
+          "component": "Text",
+          "text": " (\"Peak\"): expected lte 1.5, actual 2 u · series/frames"
+        },
+        {
+          "id": "fresh-err-0",
+          "component": "Text",
+          "text": "Source digest changed."
+        },
+        {
+          "id": "relay-id-0",
+          "component": "Text",
+          "text": "rel-approve-1"
+        },
+        {
+          "id": "relay-verdicts-0",
+          "component": "Text",
+          "text": "{\"claim_scope\":\"mild\"}"
+        },
+        {
+          "id": "relay-rewrite-0",
+          "component": "Text",
+          "text": "Pin the overview figure to the refreshed source."
+        },
+        {
+          "id": "candidates",
+          "component": "Candidates"
+        },
+        {
+          "id": "choices",
+          "component": "Choices"
+        }
+      ]
+    }
+  ],
+  "origin": {
+    "host": "local",
+    "store_kind": "figure_store",
+    "store_path": "store/repin",
+    "session_id": "sess-repin",
+    "task_id": "task-repin"
+  },
+  "packet_id": "pkt-relayed-approve",
+  "created_at": "2026-12-18T00:00:00Z",
+  "title": "Relayed approve"
+}

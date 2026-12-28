@@ -1,0 +1,89 @@
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "triage",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "views": [
+    {
+      "id": "list",
+      "type": "list"
+    },
+    {
+      "id": "stack",
+      "type": "stack"
+    }
+  ],
+  "default_view": "list",
+  "items": [
+    {
+      "item_id": "s4_flow",
+      "inputs_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+      "ruling": {
+        "kind": "approve",
+        "actions": [
+          "lock_outline"
+        ],
+        "flow_lock": true
+      },
+      "data": {
+        "item": {
+          "title": "Lock outline",
+          "text": "Lock outline",
+          "adapter": "prose.flow"
+        },
+        "agent": {
+          "triage_meta": {
+            "needs_quote": true,
+            "flow_lock": true,
+            "quote": "Approved outline quote",
+            "reviewed": "v1",
+            "candidate": "cand-1"
+          }
+        }
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": {
+            "@path": "/item/title"
+          },
+          "children": [
+            "text",
+            "adapter",
+            "quote",
+            "choices"
+          ]
+        },
+        {
+          "id": "text",
+          "component": "Text",
+          "text": "Lock outline"
+        },
+        {
+          "id": "adapter",
+          "component": "Text",
+          "text": "prose.flow"
+        },
+        {
+          "id": "quote",
+          "component": "Quote",
+          "text": "Approved outline quote"
+        },
+        {
+          "id": "choices",
+          "component": "Choices"
+        }
+      ]
+    }
+  ],
+  "origin": {
+    "host": "local",
+    "store_kind": "x",
+    "store_path": "y",
+    "session_id": "s",
+    "task_id": "t"
+  },
+  "packet_id": "p",
+  "created_at": "2026-12-18T00:00:00Z"
+}

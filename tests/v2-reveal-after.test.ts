@@ -6,8 +6,6 @@ import { FORBIDDEN_SHOW_KEYS } from "../src/ruling/blind-filter";
 import { findBlindLeaks } from "../src/ruling/v2/blind";
 import { rulingCatalog } from "../src/ruling/v2/catalog";
 import { loadPacket } from "../src/ruling/v2/load";
-import { translateV1 } from "../src/ruling/v2/translate";
-import type { RulingPacket } from "../src/ruling/types";
 import type { ItemV2, PacketV2 } from "../src/ruling/v2/types";
 import { CATALOG_ID } from "../src/ruling/v2/catalog";
 import { loadOrThrow, renderV2Cards, renderV2List } from "./helpers/v2-ssr";
@@ -34,45 +32,6 @@ plugin({
 
 const SUGGESTION = "Agent suggests Dismiss \u2014 done: the hook writes the log itself (hooks/a.sh:10).";
 const MARKER = "the hook writes the log itself";
-
-function v1Item(
-  id: string,
-  reveal?: "always" | "after_ruling",
-  extra: Record<string, unknown> = {},
-): Record<string, unknown> {
-  return {
-    client_id: id,
-    item_id: `item|${id}`,
-    feature: "idea.triage",
-    adapter: "idea.triage",
-    inputs_sha256: "5".repeat(64),
-    answer: { kind: "ack", actions: ["keep", "dismiss"] },
-    show: { text: `Idea text ${id}.` },
-    triage_meta: {
-      suggestion: SUGGESTION,
-      suggested_value: "dismiss",
-      ...(reveal ? { suggestion_reveal: reveal } : {}),
-      ...extra,
-    },
-  };
-}
-
-function v1Packet(
-  items: Record<string, unknown>[],
-  answers: RulingPacket["answers"] = {},
-): RulingPacket {
-  return {
-    schema_version: "ruling.v1",
-    packet_v: 2,
-    packet_id: "pkt-reveal",
-    created_at: "2026-12-18T00:00:00Z",
-    epistemic_mode: "triage",
-    origin: { host: "local", store_kind: "x", store_path: "y", session_id: "s", task_id: "t" },
-    items: items as RulingPacket["items"],
-    answers,
-    revs: Object.fromEntries(Object.keys(answers ?? {}).map((id) => [id, 1])),
-  };
-}
 
 function nativeItem(
   id: string,
@@ -153,18 +112,13 @@ function assertJustRuled(html: string, agreement: "agree" | "differ"): void {
 
 test("held back: an unruled after_ruling item has no suggestion anywhere in the DOM", async () => {
   assertHeldBack(await htmlOf(nativePacket([nativeItem("a"), nativeItem("b")])));
-  assertHeldBack(await htmlOf(v1Packet([v1Item("a", "after_ruling"), v1Item("b", "after_ruling")])));
 });
 
 test("revealed: once ruled, the suggestion shows with the chosen answer", async () => {
   const native = nativePacket([nativeItem("a")], [
     { item_id: "a", answer: { action: "dismiss" }, rev: 1 },
   ] as PacketV2["saved_answers"]);
-  const translated = v1Packet([v1Item("a", "after_ruling")], {
-    a: { answer: { action: "dismiss" }, rev: 1 },
-  });
   assertJustRuled(await htmlOf(native, true), "agree");
-  assertJustRuled(await htmlOf(translated, true), "agree");
 });
 
 test("agree and differ are marked differently", async () => {
@@ -174,44 +128,27 @@ test("agree and differ are marked differently", async () => {
   const nativeOther = nativePacket([nativeItem("a")], [
     { item_id: "a", answer: { action: "keep" }, rev: 1 },
   ] as PacketV2["saved_answers"]);
-  const v1Same = v1Packet([v1Item("a", "after_ruling")], { a: { answer: { action: "dismiss" }, rev: 1 } });
-  const v1Other = v1Packet([v1Item("a", "after_ruling")], { a: { answer: { action: "keep" }, rev: 1 } });
   const sameNative = await htmlOf(nativeSame, true);
   const otherNative = await htmlOf(nativeOther, true);
   expect(sameNative).toContain('data-suggestion-agreement="agree"');
   expect(sameNative).not.toContain('data-suggestion-agreement="differ"');
   expect(otherNative).toContain('data-suggestion-agreement="differ"');
   expect(otherNative).not.toContain('data-suggestion-agreement="agree"');
-  const sameV1 = await htmlOf(v1Same, true);
-  const otherV1 = await htmlOf(v1Other, true);
-  expect(sameV1).toContain('data-suggestion-agreement="agree"');
-  expect(otherV1).toContain('data-suggestion-agreement="differ"');
 });
 
 test("a skipped item is not ruled, so the suggestion stays held back", async () => {
   const native = nativePacket([nativeItem("a")], [
     { item_id: "a", answer: { skipped: true }, skipped: true, rev: 1 },
   ] as PacketV2["saved_answers"]);
-  const translated = v1Packet([v1Item("a", "after_ruling")], {
-    a: { answer: { skipped: true }, skipped: true, rev: 1 },
-  });
   assertHeldBack(await htmlOf(native, true));
-  assertHeldBack(await htmlOf(translated, true));
 });
 
 test("absent or always: shown before ruling, as before", async () => {
-  for (const reveal of [undefined, "always"] as const) {
-    const native = nativePacket([nativeItem("a", { revealAfter: false })]);
-    const translated = v1Packet([v1Item("a", reveal)]);
-    const nativeHtml = await htmlOf(native);
-    const v1Html = await htmlOf(translated);
-    expect(nativeHtml).toContain(MARKER);
-    expect(v1Html).toContain(MARKER);
-    expect(nativeHtml).not.toContain("Just ruled");
-    expect(v1Html).not.toContain("Just ruled");
-    expect(nativeHtml).not.toContain("data-suggestion-agreement");
-    expect(v1Html).not.toContain("data-suggestion-agreement");
-  }
+  const native = nativePacket([nativeItem("a", { revealAfter: false })]);
+  const nativeHtml = await htmlOf(native);
+  expect(nativeHtml).toContain(MARKER);
+  expect(nativeHtml).not.toContain("Just ruled");
+  expect(nativeHtml).not.toContain("data-suggestion-agreement");
 });
 
 test("reveal helpers", () => {
@@ -246,56 +183,15 @@ test("suggested_value drives agreement and the chip label, not the text", async 
   );
   nativeDiffer.items[0]!.ruling = { kind: "ack", actions: ["seen", "dismiss"], labels: { seen: "Seen, no action" } };
 
-  const v1Agree = v1Packet(
-    [
-      {
-        ...v1Item("v", "after_ruling"),
-        answer: { kind: "ack", actions: ["seen", "dismiss"], labels: { seen: "Seen, no action" } },
-        triage_meta: { suggestion: text, suggestion_reveal: "after_ruling", suggested_value: "seen" },
-      },
-    ],
-    { v: { answer: { action: "seen" }, rev: 1 } },
-  );
-  const v1Differ = v1Packet(
-    [
-      {
-        ...v1Item("v", "after_ruling"),
-        answer: { kind: "ack", actions: ["seen", "dismiss"], labels: { seen: "Seen, no action" } },
-        triage_meta: { suggestion: text, suggestion_reveal: "after_ruling", suggested_value: "dismiss" },
-      },
-    ],
-    { v: { answer: { action: "seen" }, rev: 1 } },
-  );
-
-  expect(await htmlOf(nativeAgree, true)).toContain('data-suggestion-agreement="agree"');
-  expect(await htmlOf(nativeDiffer, true)).toContain('data-suggestion-agreement="differ"');
-  expect(await htmlOf(v1Agree, true)).toContain('data-suggestion-agreement="agree"');
-  expect(await htmlOf(v1Differ, true)).toContain('data-suggestion-agreement="differ"');
-  const translated = translateV1(v1Agree);
-  expect(translated.items[0]?.data.agent?.suggested).toBe("seen");
-});
-
-test("text fallback keeps commas inside a label", () => {
-  const translated = translateV1(
-    v1Packet([
-      {
-        ...v1Item("v", "after_ruling"),
-        answer: {
-          kind: "ack",
-          actions: ["seen", "dismiss"],
-          labels: { seen: "Seen, no action" },
-        },
-        triage_meta: {
-          suggestion: "Agent suggests Seen, no action \u2014 x",
-          suggestion_reveal: "after_ruling",
-        },
-      },
-    ]),
-  );
-  expect(translated.items[0]?.data.agent?.suggested).toBe("Agent suggests Seen, no action \u2014 x");
-  expect(translated.items[0]?.data.agent?.reason).toBe("Agent suggests Seen, no action \u2014 x");
-  const loaded = loadPacket(translated);
-  expect(loaded.ok).toBe(true);
+  const agreeHtml = await htmlOf(nativeAgree, true);
+  const differHtml = await htmlOf(nativeDiffer, true);
+  expect(agreeHtml).toContain('data-suggestion-agreement="agree"');
+  expect(differHtml).toContain('data-suggestion-agreement="differ"');
+  expect(agreeHtml).toContain("Matches the agent");
+  expect(differHtml).toContain("Differs from the agent");
+  expect(agreeHtml).toContain("Seen, no action");
+  expect(agreeHtml).toContain(text);
+  expect(differHtml).toContain(text);
 });
 
 test("blind mode: the filter blocks suggestion and suggestion_reveal", () => {
@@ -336,26 +232,42 @@ test("blind mode: the filter blocks suggestion and suggestion_reveal", () => {
   const loaded = loadPacket(leaky);
   expect(loaded.ok).toBe(false);
 
-  const v1Blind: RulingPacket = {
-    schema_version: "ruling.v1",
-    packet_v: 2,
-    packet_id: "pkt-blind-reveal",
-    created_at: "2026-12-18T00:00:00Z",
+  const cleanBlind: PacketV2 = {
+    schema: "doquet/2",
     epistemic_mode: "blind",
-    origin: { host: "local", store_kind: "x", store_path: "y", session_id: "s", task_id: "t" },
+    catalog: CATALOG_ID,
+    a2ui_version: "1.0",
+    packet_id: "pkt-blind-reveal",
     items: [
       {
-        client_id: "blind_0123456789abcdef",
-        feature: "prose.rubric",
-        adapter: "prose.text",
+        item_id: "blind_0123456789abcdef",
         inputs_sha256: "a".repeat(64),
-        answer: { kind: "binary", positive: "present", negative: "absent" },
-        show: { text: "Blind sentence." },
+        ruling: {
+          kind: "choice",
+          choices: [
+            { value: "present", label: "Yes, defect present", key: "y" },
+            { value: "absent", label: "No, absent", key: "n" },
+          ],
+        },
+        data: { item: { title: "Blind sentence.", text: "Blind sentence." } },
+        card: [
+          { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["body", "choices"] },
+          { id: "body", component: "Text", text: { "@path": "/item/text" } },
+          { id: "choices", component: "Choices" },
+        ],
         facets: { deck: "demo", surface: "slide_text", adapter: "prose.text" },
       },
     ],
   };
-  const translated = translateV1(v1Blind);
-  expect(translated.items[0]?.data.agent ?? {}).toEqual({});
-  expect(findBlindLeaks(translated)).toEqual([]);
+  const savedBlind = JSON.parse(
+    readFileSync(new URL("../fixtures/ruling/producers-v2/blind-prose.json", import.meta.url), "utf8"),
+  ) as PacketV2;
+  const loadedBlind = loadPacket(savedBlind);
+  expect(loadedBlind.ok).toBe(true);
+  if (loadedBlind.ok) {
+    expect(loadedBlind.packet.items[0]?.data.agent ?? {}).toEqual({});
+    expect(findBlindLeaks(loadedBlind.packet)).toEqual([]);
+  }
+  expect(findBlindLeaks(cleanBlind)).toEqual([]);
+  expect(loadPacket(cleanBlind).ok).toBe(true);
 });

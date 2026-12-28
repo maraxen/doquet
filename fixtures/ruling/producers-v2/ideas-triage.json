@@ -1,0 +1,174 @@
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "triage",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "views": [
+    {
+      "id": "list",
+      "type": "list"
+    },
+    {
+      "id": "stack",
+      "type": "stack"
+    }
+  ],
+  "default_view": "list",
+  "items": [
+    {
+      "item_id": "idea_item_001",
+      "inputs_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "ruling": {
+        "kind": "choice",
+        "choices": [
+          {
+            "value": "promote_to_spec",
+            "label": "Write a spec",
+            "key": "y",
+            "swipe": "right"
+          },
+          {
+            "value": "defer",
+            "label": "Park it",
+            "key": "n",
+            "swipe": "left"
+          }
+        ],
+        "positive": "promote_to_spec",
+        "negative": "defer",
+        "labels": {
+          "promote_to_spec": "Write a spec",
+          "defer": "Park it"
+        },
+        "swipe": {
+          "left": "defer",
+          "right": "promote_to_spec"
+        },
+        "irreversible": [
+          "promote_to_spec"
+        ]
+      },
+      "data": {
+        "item": {
+          "title": "Cache the ruling queue between visits.",
+          "text": "Cache the ruling queue between visits.",
+          "context": "Deck: ideas. Surface: card.",
+          "surface": "card",
+          "idea_body": "Keep the last packet in memory so a reload does not refetch.",
+          "adapter": "ideas.triage"
+        },
+        "agent": {
+          "triage_meta": {
+            "workflow_status": "open",
+            "source": "idea_inbox",
+            "suggestion": "Promote this idea to a spec.",
+            "suggested_value": "promote_to_spec"
+          },
+          "suggested": "promote_to_spec",
+          "reason": "Promote this idea to a spec."
+        }
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": {
+            "@path": "/item/title"
+          },
+          "children": [
+            "text",
+            "context",
+            "surface",
+            "adapter",
+            "workflow",
+            "source",
+            "suggestion",
+            "choices"
+          ]
+        },
+        {
+          "id": "text",
+          "component": "Text",
+          "text": "Cache the ruling queue between visits."
+        },
+        {
+          "id": "context",
+          "component": "Text",
+          "text": "Deck: ideas. Surface: card."
+        },
+        {
+          "id": "surface",
+          "component": "Text",
+          "text": "card"
+        },
+        {
+          "id": "adapter",
+          "component": "Text",
+          "text": "ideas.triage"
+        },
+        {
+          "id": "workflow",
+          "component": "Text",
+          "text": "open"
+        },
+        {
+          "id": "source",
+          "component": "Text",
+          "text": "idea_inbox"
+        },
+        {
+          "id": "suggestion",
+          "component": "Suggestion",
+          "value": {
+            "@path": "/agent/suggested"
+          },
+          "text": {
+            "@path": "/agent/reason"
+          }
+        },
+        {
+          "id": "choices",
+          "component": "Choices"
+        }
+      ],
+      "facets": {
+        "deck": "ideas",
+        "surface": "card",
+        "adapter": "ideas.triage",
+        "feature": "ideas.triage"
+      }
+    }
+  ],
+  "origin": {
+    "host": "local",
+    "store_kind": "idea_store",
+    "store_path": "store/ideas",
+    "session_id": "sess-ideas",
+    "task_id": "task-ideas"
+  },
+  "packet_id": "pkt-ideas-triage",
+  "created_at": "2026-12-18T00:00:00Z",
+  "title": "Ideas queue",
+  "answers": {
+    "idea_item_001": {
+      "answer": {
+        "value": "defer"
+      },
+      "rev": 2,
+      "ruled_at": "2026-12-18T01:00:00Z"
+    }
+  },
+  "revs": {
+    "idea_item_001": 2
+  },
+  "saved_answers": [
+    {
+      "answer": {
+        "value": "defer"
+      },
+      "rev": 2,
+      "ruled_at": "2026-12-18T01:00:00Z",
+      "item_id": "idea_item_001"
+    }
+  ]
+}

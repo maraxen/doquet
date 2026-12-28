@@ -16,6 +16,7 @@ import {
 } from "../src/ruling/triage-filter";
 import type { SeriesAssertionFailure, TriageRulingItem } from "../src/ruling/types";
 import { loadPacket } from "../src/ruling/v2/load";
+import type { PacketV2 } from "../src/ruling/v2/types";
 import { loadOrThrow, renderPacketHtml, renderV2List, renderV2Shell } from "./helpers/v2-ssr";
 
 plugin({
@@ -40,37 +41,145 @@ plugin({
 
 const root = import.meta.dir + "/..";
 
-function origin() {
-  return { host: "local", store_kind: "x", store_path: "y", session_id: "s", task_id: "t" };
-}
-
 function makeTriageItems(): TriageRulingItem[] {
-  const raw = JSON.parse(
-    readFileSync(root + "/fixtures/ruling/triage-mixed.json", "utf8"),
-  ) as { items: TriageRulingItem[] };
-  return raw.items;
+  return [
+    {
+      client_id: "triage_item_001",
+      item_id: "prose.rubric|run1-f1",
+      feature: "prose.rubric",
+      subject_key: "run1-f1",
+      adapter: "prose.triage",
+      inputs_sha256: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      is_probe: false,
+      answer_status: "unruled",
+      answer: {
+        kind: "conflict_choice",
+        tags: ["claim_scope", "evidence_gap"],
+        severities: ["clear", "mild"],
+        allow_rewrite: true,
+      },
+      show: {
+        text: "The benchmark proves 10x speedup on every hardware target.",
+        context: "Deck: demo-deck. Surface: slide_text.",
+      },
+      facets: {
+        deck: "demo-deck",
+        surface: "slide_text",
+        adapter: "prose.triage",
+        severity: "clear",
+        tag: "claim_scope",
+        source: "session_relayed",
+        disagreement: "conflict",
+      },
+      triage_meta: {
+        batch_kind: "promote_relayed",
+        workflow_status: "conflict",
+        source: "session_relayed",
+        tag: "claim_scope",
+        severity: "clear",
+        quote: "proves 10x speedup on every hardware target",
+        reason: "Generalizes beyond tested A100 hardware.",
+        suggestion: "Scope to A100 measurements.",
+        detector_rules: ["R_UNIVERSAL_QUANTIFIER"],
+        disagreement: "conflict",
+        is_probe: false,
+        pattern_cluster: {
+          cluster_id: "cl_scope_1",
+          label: "Universal hardware claim",
+          tag: "claim_scope",
+          surface: "slide_text",
+          sentence_shape: "proves <X> on every <Y>",
+          n: 4,
+          n_clear: 3,
+          n_mild: 1,
+          cohort_share: 0.25,
+        },
+        relayed_candidates: [
+          {
+            ruling_id: "rel-1",
+            verdicts: { claim_scope: "clear" },
+            rewrite: "The benchmark achieves 10x speedup on A100 GPUs.",
+          },
+          {
+            ruling_id: "rel-2",
+            verdicts: { claim_scope: "mild" },
+            rewrite: "The benchmark shows up to 10x speedup on A100 GPUs.",
+          },
+        ],
+        editor_ref: {
+          deck_dir: "presentation/demo-deck",
+          slide_id: "slide-04",
+        },
+      },
+    },
+    {
+      client_id: "triage_item_002",
+      item_id: "prose.rubric|run1-f2",
+      feature: "prose.rubric",
+      subject_key: "run1-f2",
+      adapter: "prose.triage",
+      inputs_sha256: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      is_probe: false,
+      answer_status: "unruled",
+      answer: {
+        kind: "tags",
+        tags: ["hedge_discipline"],
+        severities: ["clear", "mild"],
+        allow_rewrite: true,
+      },
+      show: {
+        text: "Latency drops noticeably after quantization.",
+        context: "Deck: demo-deck. Surface: speaker_notes.",
+      },
+      facets: {
+        deck: "demo-deck",
+        surface: "speaker_notes",
+        adapter: "prose.triage",
+        severity: "mild",
+        tag: "hedge_discipline",
+        source: "session_relayed",
+        disagreement: "tp",
+      },
+      triage_meta: {
+        batch_kind: "promote_relayed",
+        workflow_status: "relayed",
+        source: "session_relayed",
+        tag: "hedge_discipline",
+        severity: "mild",
+        quote: "drops noticeably",
+        reason: "Vague qualifier without percentage.",
+        disagreement: "tp",
+        is_probe: false,
+        relayed_candidates: [
+          {
+            ruling_id: "rel-3",
+            verdicts: { hedge_discipline: "mild" },
+            rewrite: "Latency drops by 34% after INT8 quantization.",
+          },
+        ],
+      },
+    },
+  ] as unknown as TriageRulingItem[];
 }
 
-function triagePacket(
-  items: TriageRulingItem[],
-  extra: Record<string, unknown> = {},
-): Record<string, unknown> {
-  return {
-    packet_id: "p",
-    created_at: "2026-12-18T00:00:00Z",
-    epistemic_mode: "triage",
-    origin: origin(),
-    items,
-    ...extra,
-  };
+function loadTriageFixture(name: string): PacketV2 {
+  return JSON.parse(readFileSync(root + "/fixtures/ruling/triage-ui-v2/" + name, "utf8")) as PacketV2;
 }
 
-async function renderTriage(
-  items: TriageRulingItem[],
-  extra: Record<string, unknown> = {},
-  ruledCards = false,
-): Promise<string> {
-  return (await renderPacketHtml(triagePacket(items, extra), { stack: true, ruledCards })).html;
+function withSavedAnswers(
+  packet: PacketV2,
+  answers: Record<string, { answer: Record<string, unknown>; rev: number; skipped?: boolean }>,
+): PacketV2 {
+  const saved_answers = Object.entries(answers).map(([id, entry]) => ({
+    ...entry,
+    item_id: id,
+  }));
+  const revs = Object.fromEntries(Object.entries(answers).map(([id, entry]) => [id, entry.rev]));
+  return { ...packet, answers, revs, saved_answers } as PacketV2;
+}
+
+async function renderTriage(packet: PacketV2, ruledCards = false): Promise<string> {
+  return (await renderPacketHtml(packet, { stack: true, ruledCards })).html;
 }
 
 test("filterTriageItems supports full triage facets and keyword search", () => {
@@ -138,10 +247,9 @@ test("adapter name alone grants nothing", () => {
 });
 
 test("needs_quote and flow_lock flags drive the controls", async () => {
-  const approve = { kind: "approve", actions: ["graduate_to_figure"] } as TriageRulingItem["answer"];
-  const withFlags = await renderTriage([flagged("prose.flow", approve, { needs_quote: true, flow_lock: true })]);
+  const withFlags = await renderTriage(loadTriageFixture("flags-with.json"));
   expect(withFlags).toContain("Lock quote");
-  const without = await renderTriage([flagged("prose.flow", approve, {})]);
+  const without = await renderTriage(loadTriageFixture("flags-without.json"));
   expect(without).not.toContain("Lock quote");
 });
 
@@ -153,7 +261,7 @@ test("computeWordDiff computes word-level insertions and deletions", () => {
 });
 
 test("v2 triage cards render triage context and a read-only waivers preview (OQ-3)", async () => {
-  const raw = JSON.parse(readFileSync(root + "/fixtures/ruling/triage-mixed.json", "utf8"));
+  const raw = JSON.parse(readFileSync(root + "/fixtures/ruling/producers-v2/triage-mixed.json", "utf8"));
   const html = (await renderPacketHtml(raw, { stack: true })).html;
 
   expect(html).toContain("Universal hardware claim");
@@ -165,27 +273,12 @@ test("v2 triage cards render triage context and a read-only waivers preview (OQ-
   expect(html).toContain("Open in Editor");
 });
 
-test("a blind v1 packet loads through the translator onto the v2 shell", () => {
-  const loaded = loadPacket({
-    packet_id: "pkt-blind",
-    created_at: "2026-12-18T00:00:00Z",
-    epistemic_mode: "blind",
-    origin: origin(),
-    items: [
-      {
-        client_id: "blind_0123456789abcdef",
-        feature: "prose.rubric",
-        adapter: "prose.text",
-        inputs_sha256: "a".repeat(64),
-        answer: { kind: "binary", positive: "present", negative: "absent" },
-        show: { text: "Blind sentence." },
-        facets: { deck: "demo", surface: "slide_text", adapter: "prose.text" },
-      },
-    ],
-  });
+test("a blind v2 packet loads onto the v2 shell", () => {
+  const loaded = loadPacket(
+    JSON.parse(readFileSync(root + "/fixtures/ruling/producers-v2/blind-prose.json", "utf8")),
+  );
   expect(loaded.ok).toBe(true);
   if (loaded.ok) {
-    expect(loaded.translated).toBe(true);
     expect(loaded.packet.epistemic_mode).toBe("blind");
   }
 });
@@ -216,106 +309,34 @@ test("M4: getBlindAnswerStatus and getTriageAnswerStatus classify skip_* ruling_
 });
 
 test("B2, B3, M3, m1, m4: v2 cards render S4 metadata, owner_rewrite fallback, default rewrite, flow inputs, and non-CLI preview audit", async () => {
-  const s4Items: TriageRulingItem[] = [
-    {
-      client_id: "s4_prose_conflict",
-      item_id: "prose.rubric|conflict:run1:u1:slide_text",
-      feature: "prose.rubric",
-      adapter: "prose.triage",
-      inputs_sha256: "1".repeat(64),
-      answer: {
-        kind: "conflict_choice",
-        tags: ["claim_scope"],
-        severities: ["clear", "mild"],
-        default_verdicts: { claim_scope: "clear" },
-        default_rewrite: "Scoped prose default.",
-      },
-      show: { text: "Original prose sentence." },
-      triage_meta: {
-        batch_kind: "promote_relayed",
-        workflow_status: "conflict",
-        relayed_candidates: [
-          { ruling_id: "rel-a", verdicts: { claim_scope: "clear" }, owner_rewrite: "Fallback owner rewrite." },
-          { ruling_id: "rel-b", verdicts: { claim_scope: "mild" }, owner_rewrite: "Second rewrite." },
-        ],
-      },
-    },
-    {
-      client_id: "s4_repin",
-      item_id: "prose.repin_requests|rk1",
-      feature: "prose.repin_requests",
-      adapter: "prose.repin_requests",
-      inputs_sha256: "2".repeat(64),
-      answer: { kind: "approve", actions: ["graduate_to_figure", "dismiss_request"], candidates: [] },
-      show: { text: "Repin fig_a" },
-      triage_meta: { run_id: "run-9", output_path: "out/fig.svg", sha256: "abcd", fresh: true },
-    },
-    {
-      client_id: "s4_reader",
-      item_id: "prose.reader_text|rt1",
-      feature: "prose.reader_text",
-      adapter: "prose.reader_text",
-      inputs_sha256: "3".repeat(64),
-      answer: { kind: "classify", options: ["fixed", "false_positive", "accepted"] },
-      show: { text: "Reader text hit" },
-      triage_meta: { batch_kind: "classify", rule: "R3", match: "truncate", field: "takeaway", panel: "A" },
-    },
-    {
-      client_id: "s4_flow",
-      item_id: "prose.flow|fl1",
-      feature: "prose.flow",
-      adapter: "prose.flow",
-      inputs_sha256: "4".repeat(64),
-      answer: { kind: "approve", actions: ["lock_outline"] },
-      show: { text: "Lock outline" },
-      triage_meta: {
-        needs_quote: true,
-        flow_lock: true,
-        quote: "Approved outline quote",
-        reviewed: "v1",
-        candidate: "cand-1",
-      },
-    },
-    {
-      client_id: "s4_waiver",
-      item_id: "prose.waivers|wv1",
-      feature: "prose.waivers",
-      adapter: "prose.waivers",
-      inputs_sha256: "5".repeat(64),
-      answer: { kind: "preview" },
-      show: { text: "Waiver W-01" },
-      triage_meta: { cli_command: "! mrx waive W-01 --target s1" },
-    },
-    {
-      client_id: "s4_audit_preview",
-      item_id: "prose.rubric|audit:u2",
-      feature: "prose.rubric",
-      adapter: "prose.triage",
-      inputs_sha256: "6".repeat(64),
-      answer: { kind: "preview" },
-      show: { text: "Confirmed audit sentence." },
-    },
+  const cases: Array<{ file: string; id: string }> = [
+    { file: "s4-prose-conflict.json", id: "s4_prose_conflict" },
+    { file: "s4-repin.json", id: "s4_repin" },
+    { file: "s4-reader.json", id: "s4_reader" },
+    { file: "s4-flow.json", id: "s4_flow" },
+    { file: "s4-waiver.json", id: "s4_waiver" },
+    { file: "s4-audit-preview.json", id: "s4_audit_preview" },
   ];
 
-  for (const it of s4Items) {
-    const html = await renderTriage([it]);
-    if (it.client_id === "s4_prose_conflict") {
+  for (const entry of cases) {
+    const html = await renderTriage(loadTriageFixture(entry.file));
+    if (entry.id === "s4_prose_conflict") {
       expect(html).toContain("Fallback owner rewrite.");
       expect(html).toContain("Scoped prose default.");
-    } else if (it.client_id === "s4_repin") {
+    } else if (entry.id === "s4_repin") {
       expect(html).toContain("run-9");
       expect(html).toContain("out/fig.svg");
-    } else if (it.client_id === "s4_reader") {
+    } else if (entry.id === "s4_reader") {
       expect(html).toContain("R3");
       expect(html).toContain("truncate");
       expect(html).toContain("takeaway");
-    } else if (it.client_id === "s4_flow") {
+    } else if (entry.id === "s4_flow") {
       expect(html).toContain("Lock quote");
       expect(html).toContain("Approved outline quote");
-    } else if (it.client_id === "s4_waiver") {
+    } else if (entry.id === "s4_waiver") {
       expect(html).toContain("! mrx waive W-01 --target s1");
       expect(html).toContain("Copy command");
-    } else if (it.client_id === "s4_audit_preview") {
+    } else if (entry.id === "s4_audit_preview") {
       expect(html).toContain("Read-only audit item (already owner-confirmed).");
       expect(html).not.toContain("Read-only CLI command");
     }
@@ -323,34 +344,7 @@ test("B2, B3, M3, m1, m4: v2 cards render S4 metadata, owner_rewrite fallback, d
 });
 
 test("Wave 22 §2.4: v2 cards render source_freshness state, figure, path, and failed assertions", async () => {
-  const staleItem: TriageRulingItem = {
-    client_id: "w22_stale_fig",
-    item_id: "prose.flow|freshness:backup_grid",
-    feature: "prose.flow",
-    adapter: "prose.flow",
-    inputs_sha256: "7".repeat(64),
-    answer: {
-      kind: "preview",
-      command: "mrx flow figure update backup_grid --file new.svg",
-    },
-    show: {
-      text: "Figure 'backup_grid' source artifact is stale",
-      context: "Deck: wave1 | Figure: backup_grid | State: stale",
-    },
-    triage_meta: {
-      editor_ref: { deck_dir: "/tmp/deck", slide_id: "sl-00000001" },
-      source_freshness: {
-        state: "stale",
-        figure_id: "backup_grid",
-        source_path: "data/signed_table.csv",
-        pinned_sha256: "a1b2c3d4e5f60000",
-        current_sha256: "e5f6071899990000",
-        failed_assertions: [{ name: "total_tubes", expected: 19, actual: 31, op: "eq" }],
-      },
-    },
-  };
-
-  const html = await renderTriage([staleItem]);
+  const html = await renderTriage(loadTriageFixture("w22-stale.json"));
   expect(html).toContain("stale");
   expect(html).toContain("backup_grid");
   expect(html).toContain("data/signed_table.csv");
@@ -359,18 +353,7 @@ test("Wave 22 §2.4: v2 cards render source_freshness state, figure, path, and f
   expect(html).toContain("Open in Editor");
 
   for (const state of ["fresh", "error", "unpinned"] as const) {
-    const item: TriageRulingItem = {
-      ...staleItem,
-      client_id: `w22_${state}`,
-      triage_meta: {
-        source_freshness: {
-          state,
-          figure_id: `fig_${state}`,
-          ...(state === "error" ? { errors: ["source path escapes project root"] } : {}),
-        },
-      },
-    };
-    const out = await renderTriage([item]);
+    const out = await renderTriage(loadTriageFixture(`w22-${state}.json`));
     expect(out).toContain(state);
     expect(out).toContain(`fig_${state}`);
     if (state === "error") {
@@ -486,46 +469,7 @@ test("Wave 25 I5 (AC-5): freshness badge helpers distinguish series-only vs comb
 });
 
 test("Wave 25 I5 (AC-5): v2 cards render failed series assertions and omit the series text when absent", async () => {
-  const seriesOnlyItem: TriageRulingItem = {
-    client_id: "w25_series_only",
-    item_id: "prose.flow|freshness:s8_strip",
-    feature: "prose.flow",
-    adapter: "prose.flow",
-    inputs_sha256: "8".repeat(64),
-    answer: { kind: "preview", command: "mrx flow figure update s8_strip --file s8.svg" },
-    show: {
-      text: "Figure 's8_strip' featured series assertion failed",
-      context: "Deck: wave25 | Figure: s8_strip | State: stale",
-    },
-    triage_meta: {
-      source_freshness: {
-        state: "stale",
-        figure_id: "s8_strip",
-        source_path: "data/s8_subunit_dist.csv",
-        pinned_sha256: "f1f2f3f4f5f60000",
-        current_sha256: "f1f2f3f4f5f60000",
-        failed_assertions: [],
-        failed_series_assertions: [
-          {
-            name: "s8_run07_stays_intact",
-            caption_label: "stays intact",
-            op: "max_abs_delta_from_t0",
-            scope: "both",
-            mode: "frames",
-            threshold: 5,
-            actual_value: 46,
-            offending_time: 100,
-            baseline_value: 35,
-            unit: "A",
-            source_id: "s8_subunit_dist",
-            source_path: "data/s8_subunit_dist.csv",
-          },
-        ],
-      },
-    },
-  };
-
-  const seriesOnlyHtml = await renderTriage([seriesOnlyItem]);
+  const seriesOnlyHtml = await renderTriage(loadTriageFixture("w25-series-only.json"));
   expect(seriesOnlyHtml).toContain("stale");
   expect(seriesOnlyHtml).toContain("s8_run07_stays_intact");
   expect(seriesOnlyHtml).toContain("stays intact");
@@ -535,52 +479,7 @@ test("Wave 25 I5 (AC-5): v2 cards render failed series assertions and omit the s
   expect(seriesOnlyHtml).toContain("at t=100");
   expect(seriesOnlyHtml).toContain("both/frames");
 
-  const combinedItem: TriageRulingItem = {
-    ...seriesOnlyItem,
-    client_id: "w25_combined",
-    triage_meta: {
-      source_freshness: {
-        state: "stale",
-        figure_id: "s8_env_fig",
-        source_path: "data/s8_env.csv",
-        pinned_sha256: "1111111111111111",
-        current_sha256: "2222222222222222",
-        failed_assertions: [{ name: "n_runs", expected: 8, actual: 7, op: "eq" }],
-        failed_series_assertions: [
-          {
-            name: "s8_envelope_bounds",
-            caption_label: null,
-            op: "between",
-            scope: "full_series",
-            mode: "envelope",
-            threshold: null,
-            min_value: 30,
-            max_value: 40,
-            actual_value: 46,
-            offending_time: null,
-            baseline_value: null,
-            unit: null,
-            source_id: "s8_env",
-            source_path: "data/s8_env.csv",
-          },
-          {
-            name: "s8_zero_origin",
-            op: "max_rise_from_t0",
-            scope: "shown_frames",
-            mode: "frames",
-            threshold: 0,
-            actual_value: 2,
-            offending_time: 0,
-            baseline_value: 0,
-            unit: "nm",
-            source_path: "data/s8_env.csv",
-          },
-        ],
-      },
-    },
-  };
-
-  const combinedHtml = await renderTriage([combinedItem]);
+  const combinedHtml = await renderTriage(loadTriageFixture("w25-combined.json"));
   expect(combinedHtml).toContain("stale");
   expect(combinedHtml).toContain("n_runs");
   expect(combinedHtml).toContain("expected 8, actual 7");
@@ -591,20 +490,7 @@ test("Wave 25 I5 (AC-5): v2 cards render failed series assertions and omit the s
   expect(combinedHtml).toContain("expected max_rise_from_t0 0, actual 2 nm");
   expect(combinedHtml).toContain("shown_frames/frames");
 
-  const noSeriesItem: TriageRulingItem = {
-    ...seriesOnlyItem,
-    client_id: "w25_no_series",
-    triage_meta: {
-      source_freshness: {
-        state: "stale",
-        figure_id: "legacy_stale_fig",
-        source_path: "data/legacy.csv",
-        pinned_sha256: "aaaa1111aaaa1111",
-        current_sha256: "bbbb2222bbbb2222",
-      },
-    },
-  };
-  const noSeriesHtml = await renderTriage([noSeriesItem]);
+  const noSeriesHtml = await renderTriage(loadTriageFixture("w25-no-series.json"));
   expect(noSeriesHtml).toContain("stale");
   expect(noSeriesHtml).not.toContain("s8_run07_stays_intact");
   expect(noSeriesHtml).not.toContain("series check failed");
@@ -640,78 +526,44 @@ function pressedOf(html: string, text: string): string | undefined {
   return m?.[1];
 }
 
-function a2Item(answer: Record<string, unknown>): TriageRulingItem {
-  return {
-    client_id: "a2_item",
-    item_id: "a2|1",
-    feature: "a2",
-    adapter: "prose.feedback",
-    inputs_sha256: "7".repeat(64),
-    answer,
-    show: { text: "Sample sentence." },
-  } as unknown as TriageRulingItem;
-}
-
-async function renderA2(item: TriageRulingItem, entry?: { answer: Record<string, unknown>; rev: number }) {
-  const id = item.client_id!;
-  return renderV2List(
-    loadOrThrow(
-      triagePacket(
-        [item],
-        entry ? { answers: { [id]: entry }, revs: { [id]: entry.rev } } : {},
-      ),
-    ),
-  );
+async function renderA2(file: string, entry?: { answer: Record<string, unknown>; rev: number }) {
+  const packet = loadTriageFixture(file);
+  const id = packet.items[0]!.item_id;
+  return renderV2List(loadOrThrow(entry ? withSavedAnswers(packet, { [id]: entry }) : packet));
 }
 
 test("A2: ack shows the chosen action and moves aria-pressed", async () => {
-  const item = a2Item({
-    kind: "ack",
-    actions: ["ack", "dismiss"],
-    labels: { dismiss: "Dismiss it" },
-  });
-  const unruled = await renderA2(item);
+  const unruled = await renderA2("a2-ack.json");
   expect(pressedOf(unruled, "Dismiss it")).toBe("false");
 
-  const dismissed = await renderA2(item, { answer: { action: "dismiss" }, rev: 3 });
+  const dismissed = await renderA2("a2-ack.json", { answer: { action: "dismiss" }, rev: 3 });
   expect(pressedOf(dismissed, "Dismiss it")).toBe("true");
   expect(pressedOf(dismissed, "Ack")).toBe("false");
 
-  const acked = await renderA2(item, { answer: { action: "ack" }, rev: 4 });
+  const acked = await renderA2("a2-ack.json", { answer: { action: "ack" }, rev: 4 });
   expect(pressedOf(acked, "Ack")).toBe("true");
   expect(pressedOf(acked, "Dismiss it")).toBe("false");
 });
 
 test("A2: approve shows the chosen action and moves aria-pressed", async () => {
-  const item = a2Item({
-    kind: "approve",
-    actions: ["approve", "dismiss"],
-    labels: { approve: "Approve it" },
-  });
-  const html = await renderA2(item, { answer: { action: "approve" }, rev: 2 });
+  const html = await renderA2("a2-approve.json", { answer: { action: "approve" }, rev: 2 });
   expect(pressedOf(html, "Approve it")).toBe("true");
   expect(pressedOf(html, "Dismiss")).toBe("false");
   expect(html).toMatch(/class="rl-choice [^"]*"[^>]*aria-pressed="true"[^>]*>\s*Approve it/);
 
-  const moved = await renderA2(item, { answer: { action: "dismiss" }, rev: 3 });
+  const moved = await renderA2("a2-approve.json", { answer: { action: "dismiss" }, rev: 3 });
   expect(pressedOf(moved, "Dismiss")).toBe("true");
   expect(pressedOf(moved, "Approve it")).toBe("false");
 });
 
 test("A2: classify shows the chosen classification on buttons", async () => {
-  const item = a2Item({
-    kind: "classify",
-    options: ["fixed", "false_positive"],
-    labels: { fixed: "Fixed in source" },
-  });
-  const html = await renderA2(item, { answer: { classification: "fixed" }, rev: 2 });
+  const html = await renderA2("a2-classify.json", { answer: { classification: "fixed" }, rev: 2 });
   expect(pressedOf(html, "Fixed in source")).toBe("true");
   expect(pressedOf(html, "False positive")).toBe("false");
 });
 
 test("A2: binary shows the chosen value and moves aria-pressed", async () => {
-  const item = a2Item({ kind: "binary", positive: "present", negative: "absent" });
-  const html = await renderA2(item, { answer: { value: "absent" }, rev: 2 });
+  const html = await renderA2("a2-binary.json", { answer: { value: "absent" }, rev: 2 });
   expect(pressedOf(html, "No, absent")).toBe("true");
   expect(pressedOf(html, "Yes, defect present")).toBe("false");
 });
@@ -755,35 +607,12 @@ test("A2 fix 1: a chosen verdict is visible among primary buttons", () => {
   expect(checkMark).toContain(`content: "✓ "`);
 });
 
-function a3Item(id: string, answer: TriageRulingItem["answer"], extra: Record<string, unknown> = {}) {
-  return {
-    client_id: id,
-    item_id: `item|${id}`,
-    feature: "prose.feedback",
-    adapter: "prose.feedback",
-    inputs_sha256: "5".repeat(64),
-    answer,
-    show: { text: `Text of ${id}.` },
-    ...extra,
-  } as unknown as TriageRulingItem;
-}
-
-const a3Binary = { kind: "binary", positive: "present", negative: "absent" } as const;
-
 test("A3: list groups sit under headings for To rule, Decide later and Done", async () => {
-  const items = [
-    a3Item("open_1", a3Binary),
-    a3Item("open_2", a3Binary),
-    a3Item("done_1", a3Binary),
-    a3Item("later_1", a3Binary),
-  ];
   const html = await renderV2List(
     loadOrThrow(
-      triagePacket(items, {
-        answers: {
-          done_1: { answer: { value: "present" }, rev: 1 },
-          later_1: { answer: { skipped: true }, skipped: true, rev: 1 },
-        },
+      withSavedAnswers(loadTriageFixture("a3-groups.json"), {
+        done_1: { answer: { value: "present" }, rev: 1 },
+        later_1: { answer: { skipped: true }, skipped: true, rev: 1 },
       }),
     ),
   );
@@ -797,38 +626,29 @@ test("A3: list groups sit under headings for To rule, Decide later and Done", as
 });
 
 test("A3: search and filters are a button, closed until pressed, with the filters out of the page", async () => {
-  const html = await renderTriage([a3Item("open_1", a3Binary)]);
+  const html = await renderTriage(loadTriageFixture("a3-open.json"));
   expect(html).toContain('aria-label="Search and filters"');
   expect(html).not.toContain("wb-filters-body");
   expect(html).not.toContain('aria-label="Filter by deck"');
 });
 
 test("A3: a binary card has a Your ruling region", async () => {
-  const html = await renderTriage([a3Item("open_1", a3Binary)]);
+  const html = await renderTriage(loadTriageFixture("a3-open.json"));
   expect(html).toContain('aria-label="Your ruling"');
 });
 
 test("A3: a packet title is carried on the translated packet", () => {
-  const packet = loadOrThrow(triagePacket([a3Item("open_1", a3Binary)], { title: "Ideas to triage" }));
+  const packet = loadOrThrow(loadTriageFixture("a3-title.json"));
   expect(packet.title).toBe("Ideas to triage");
 });
 
 test("A3: a packet title is drawn in the v2 shell header", async () => {
-  const html = await renderV2List(
-    loadOrThrow(triagePacket([a3Item("open_1", a3Binary)], { title: "Ideas to triage" })),
-  );
+  const html = await renderV2List(loadOrThrow(loadTriageFixture("a3-title.json")));
   expect(html).toContain("Ideas to triage");
 });
 
 test("A3: producer metadata is visible on the card", async () => {
-  const item = a3Item("open_1", a3Binary, {
-    triage_meta: {
-      reason: "REASON_TEXT_A3",
-      severity: "clear",
-      source_freshness: { state: "stale", figure_id: "fig_x", errors: [] },
-    },
-  });
-  const html = await renderTriage([item]);
+  const html = await renderTriage(loadTriageFixture("a3-meta.json"));
   expect(html).toContain("REASON_TEXT_A3");
   expect(html).toContain("stale");
   expect(html).toContain("fig_x");
@@ -837,8 +657,8 @@ test("A3: producer metadata is visible on the card", async () => {
 test("A3: queue rows drop the answer-status chip", async () => {
   const html = await renderV2List(
     loadOrThrow(
-      triagePacket([a3Item("done_1", a3Binary)], {
-        answers: { done_1: { answer: { value: "present" }, rev: 1 } },
+      withSavedAnswers(loadTriageFixture("a3-done.json"), {
+        done_1: { answer: { value: "present" }, rev: 1 },
       }),
     ),
   );
@@ -846,21 +666,17 @@ test("A3: queue rows drop the answer-status chip", async () => {
 });
 
 test("A3: skip is not labelled (skip) [s]", async () => {
-  const html = await renderTriage([a3Item("open_1", a3Binary)]);
+  const html = await renderTriage(loadTriageFixture("a3-open.json"));
   expect(html).not.toContain("(skip) [s]");
 });
 
 test("A3 fix 3: no empty warnings box when the item has no warnings", async () => {
-  const html = await renderTriage([a3Item("open_1", a3Binary, { triage_meta: { reason: "plain" } })]);
+  const html = await renderTriage(loadTriageFixture("a3-plain.json"));
   expect(html).not.toContain("wb-warnings");
 });
 
 test("A3 fix 3: a stale source is visible on the card", async () => {
-  const html = await renderTriage([
-    a3Item("open_1", a3Binary, {
-      triage_meta: { source_freshness: { state: "stale", figure_id: "fig_x", errors: [] } },
-    }),
-  ]);
+  const html = await renderTriage(loadTriageFixture("a3-stale.json"));
   expect(html).toContain("stale");
   expect(html).toContain("fig_x");
 });
@@ -873,62 +689,22 @@ test("A3 fix 4: the Details summary carries a disclosure marker that changes whe
 });
 
 test("A3 fix 5: ack, approve and classify cards show their choice buttons", async () => {
-  const ack = await renderTriage([a3Item("ack_1", { kind: "ack", actions: ["ack", "dismiss"] } as TriageRulingItem["answer"])]);
+  const ack = await renderTriage(loadTriageFixture("a3-ack.json"));
   expect(ack).toContain('aria-label="Your ruling"');
-  const approve = await renderTriage([
-    a3Item("approve_1", { kind: "approve", actions: ["approve", "dismiss"] } as TriageRulingItem["answer"]),
-  ]);
+  const approve = await renderTriage(loadTriageFixture("a3-approve.json"));
   expect(approve).toContain('aria-label="Your ruling"');
-  const classify = await renderTriage([
-    a3Item("classify_1", { kind: "classify", options: ["fixed", "false_positive"] } as TriageRulingItem["answer"]),
-  ]);
+  const classify = await renderTriage(loadTriageFixture("a3-classify.json"));
   expect(classify).toContain('aria-label="Your ruling"');
 });
 
 test("A4: sheet-only ids stay out of the v2 DOM", async () => {
-  const html = await renderTriage([], {
-    sheet_only: ["sheet_id_a4_one", "sheet_id_a4_two"],
-    sheet_items: [
-      {
-        client_id: "sheet_id_a4_one",
-        feature: "prose.flow",
-        adapter: "prose.flow",
-        inputs_sha256: "8".repeat(64),
-        answer: { kind: "approve", actions: ["graduate_to_figure"] },
-        show: { text: "First sheet figure" },
-        triage_meta: {},
-      },
-    ],
-  });
+  const html = await renderTriage(loadTriageFixture("a4-ids.json"));
   expect(html).not.toContain("sheet_id_a4_one");
   expect(html).not.toContain("sheet_id_a4_two");
 });
 
 test("A4: triage sheet-only items show their text in every view and hide ids", async () => {
-  const extra = {
-    sheet_only: ["sheet_id_a4_one", "sheet_id_a4_two"],
-    sheet_items: [
-      {
-        client_id: "sheet_id_a4_one",
-        feature: "prose.flow",
-        adapter: "prose.flow",
-        inputs_sha256: "8".repeat(64),
-        answer: { kind: "approve", actions: ["graduate_to_figure"] },
-        show: { text: "First sheet figure" },
-        triage_meta: {},
-      },
-      {
-        client_id: "sheet_id_a4_two",
-        feature: "prose.flow",
-        adapter: "prose.flow",
-        inputs_sha256: "9".repeat(64),
-        answer: { kind: "approve", actions: ["graduate_to_figure"] },
-        show: {},
-        triage_meta: {},
-      },
-    ],
-  };
-  const packet = loadOrThrow(triagePacket([a3Item("open_1", a3Binary)], extra));
+  const packet = loadOrThrow(loadTriageFixture("a4-views.json"));
   for (const view of ["list", "stack", "board"] as const) {
     const html = await renderV2Shell({
       ...packet,
@@ -944,6 +720,6 @@ test("A4: triage sheet-only items show their text in every view and hide ids", a
 });
 
 test("triage cards offer Open in Editor", async () => {
-  const html = await renderTriage([a3Item("open_1", a3Binary)]);
+  const html = await renderTriage(loadTriageFixture("a3-open.json"));
   expect(html).toContain("Open in Editor");
 });

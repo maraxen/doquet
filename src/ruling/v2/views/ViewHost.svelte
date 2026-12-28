@@ -14,7 +14,6 @@
     surfaces: Map<string, ItemSurface>;
     states: Map<string, RulingState>;
     touch: boolean;
-    translated?: boolean;
     pageEpoch?: number;
     actionsLocked?: boolean;
     onRule: (itemId: string, ruling: { value: unknown; note: string | undefined }) => void;
@@ -38,7 +37,6 @@
     surfaces,
     states,
     touch,
-    translated = false,
     pageEpoch = 0,
     actionsLocked = false,
     onRule,
@@ -165,7 +163,6 @@
       groupBy={active.group_by}
       sortBy={active.sort_by}
       {blind}
-      {translated}
       {pageEpoch}
       {actionsLocked}
       {onRule}

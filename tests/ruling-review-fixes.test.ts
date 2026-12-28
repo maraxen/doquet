@@ -350,20 +350,25 @@ test("A6: each ruling in the offline labels.json has exactly the keys the downlo
   URL.revokeObjectURL = () => {};
   try {
     const packet = {
-      schema_version: "ruling.v1",
-      packet_v: 2,
+      schema: "doquet/2",
+      epistemic_mode: "blind",
+      catalog: "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+      a2ui_version: "1.0",
       packet_id: "pkt-labels",
       created_at: "2026-12-03T00:00:00Z",
-      epistemic_mode: "blind",
       origin: { host: "local", store_kind: "rubric_store", store_path: "/tmp/s", session_id: "s", task_id: "t" },
       items: [
         {
+          item_id: "blind_1111222233334444",
           client_id: "blind_1111222233334444",
-          feature: "prose.rubric",
-          adapter: "prose.text",
           inputs_sha256: "a".repeat(64),
-          answer: { kind: "tags", tags: ["claim_scope"], severities: ["clear", "mild"] },
-          show: { text: "Sample sentence." },
+          ruling: { kind: "tags", tags: ["claim_scope"], severities: ["clear", "mild"] },
+          data: { item: { title: "Sample sentence.", text: "Sample sentence." } },
+          card: [
+            { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["text", "tags"] },
+            { id: "text", component: "Text", text: { "@path": "/item/text" } },
+            { id: "tags", component: "TagVerdicts" },
+          ],
         },
       ],
     } as unknown as Parameters<typeof createOfflineSheetChannel>[0];

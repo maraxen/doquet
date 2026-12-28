@@ -830,3 +830,31 @@ kbd {
   color: var(--on-verdict-neutral);
 }
 
+.a2ui-text {
+  margin: 0;
+  font-size: var(--text-m);
+  font-weight: 400;
+  color: var(--fg);
+}
+
+h2.a2ui-card-title {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.a2ui-card > * + *, .a2ui-column > * + *, .a2ui-choices > * + *, .a2ui-row > * + *, .a2ui-section > * + * { margin-top: var(--space-3); }
+
+.a2ui-field {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: var(--space-1);
+}
+
+.a2ui-field .wb-input,
+.a2ui-field .wb-textarea {
+  width: 100%;
+  box-sizing: border-box;
+}

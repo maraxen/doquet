@@ -2,7 +2,6 @@
 
 from doquet.shell import (
     FORBIDDEN_SHOW_KEYS,
-    RULING_SCHEMA_PATH,
     RULING_V2_SCHEMA_PATH,
     PacketError,
     assert_blind_safe,
@@ -13,7 +12,6 @@ from doquet.shell import (
 
 __all__ = [
     "FORBIDDEN_SHOW_KEYS",
-    "RULING_SCHEMA_PATH",
     "RULING_V2_SCHEMA_PATH",
     "PacketError",
     "assert_blind_safe",

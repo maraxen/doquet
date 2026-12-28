@@ -1,0 +1,84 @@
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "triage",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "views": [
+    {
+      "id": "list",
+      "type": "list"
+    },
+    {
+      "id": "stack",
+      "type": "stack"
+    }
+  ],
+  "default_view": "list",
+  "items": [
+    {
+      "item_id": "preview_item_001",
+      "inputs_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+      "ruling": {
+        "kind": "preview",
+        "command": "tool audit show --id cmd-1"
+      },
+      "data": {
+        "item": {
+          "title": "Read-only audit command for the confirmed item.",
+          "text": "Read-only audit command for the confirmed item.",
+          "adapter": "audit.preview"
+        },
+        "agent": {
+          "triage_meta": {
+            "workflow_status": "acked",
+            "cli_command": "tool audit show --id cmd-1"
+          }
+        }
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": {
+            "@path": "/item/title"
+          },
+          "children": [
+            "text",
+            "adapter",
+            "workflow",
+            "preview"
+          ]
+        },
+        {
+          "id": "text",
+          "component": "Text",
+          "text": "Read-only audit command for the confirmed item."
+        },
+        {
+          "id": "adapter",
+          "component": "Text",
+          "text": "audit.preview"
+        },
+        {
+          "id": "workflow",
+          "component": "Text",
+          "text": "acked"
+        },
+        {
+          "id": "preview",
+          "component": "CommandPreview"
+        }
+      ]
+    }
+  ],
+  "origin": {
+    "host": "local",
+    "store_kind": "audit_store",
+    "store_path": "store/audit",
+    "session_id": "sess-audit",
+    "task_id": "task-audit"
+  },
+  "packet_id": "pkt-preview-command",
+  "created_at": "2026-12-18T00:00:00Z",
+  "title": "Preview command"
+}

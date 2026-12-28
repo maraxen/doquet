@@ -1,0 +1,193 @@
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "triage",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "views": [
+    {
+      "id": "list",
+      "type": "list"
+    },
+    {
+      "id": "stack",
+      "type": "stack"
+    }
+  ],
+  "default_view": "list",
+  "items": [
+    {
+      "item_id": "w25_combined",
+      "inputs_sha256": "8888888888888888888888888888888888888888888888888888888888888888",
+      "ruling": {
+        "kind": "preview",
+        "command": "mrx flow figure update s8_strip --file s8.svg"
+      },
+      "data": {
+        "item": {
+          "title": "Figure 's8_strip' featured series assertion failed",
+          "text": "Figure 's8_strip' featured series assertion failed",
+          "context": "Deck: wave25 | Figure: s8_strip | State: stale",
+          "adapter": "prose.flow"
+        },
+        "agent": {
+          "triage_meta": {
+            "source_freshness": {
+              "state": "stale",
+              "figure_id": "s8_env_fig",
+              "source_path": "data/s8_env.csv",
+              "pinned_sha256": "1111111111111111",
+              "current_sha256": "2222222222222222",
+              "failed_assertions": [
+                {
+                  "name": "n_runs",
+                  "expected": 8,
+                  "actual": 7,
+                  "op": "eq"
+                }
+              ],
+              "failed_series_assertions": [
+                {
+                  "name": "s8_envelope_bounds",
+                  "caption_label": null,
+                  "op": "between",
+                  "scope": "full_series",
+                  "mode": "envelope",
+                  "threshold": null,
+                  "min_value": 30,
+                  "max_value": 40,
+                  "actual_value": 46,
+                  "offending_time": null,
+                  "baseline_value": null,
+                  "unit": null,
+                  "source_id": "s8_env",
+                  "source_path": "data/s8_env.csv"
+                },
+                {
+                  "name": "s8_zero_origin",
+                  "op": "max_rise_from_t0",
+                  "scope": "shown_frames",
+                  "mode": "frames",
+                  "threshold": 0,
+                  "actual_value": 2,
+                  "offending_time": 0,
+                  "baseline_value": 0,
+                  "unit": "nm",
+                  "source_path": "data/s8_env.csv"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": {
+            "@path": "/item/title"
+          },
+          "children": [
+            "text",
+            "context",
+            "adapter",
+            "fresh-state",
+            "fresh-figure",
+            "fresh-path",
+            "fresh-pinned",
+            "fresh-current",
+            "fresh-count-0",
+            "fresh-count-detail-0",
+            "fresh-series-0",
+            "fresh-series-detail-0",
+            "fresh-series-1",
+            "fresh-series-detail-1",
+            "preview"
+          ]
+        },
+        {
+          "id": "text",
+          "component": "Text",
+          "text": "Figure 's8_strip' featured series assertion failed"
+        },
+        {
+          "id": "context",
+          "component": "Text",
+          "text": "Deck: wave25 | Figure: s8_strip | State: stale"
+        },
+        {
+          "id": "adapter",
+          "component": "Text",
+          "text": "prose.flow"
+        },
+        {
+          "id": "fresh-state",
+          "component": "Text",
+          "text": "stale"
+        },
+        {
+          "id": "fresh-figure",
+          "component": "Text",
+          "text": "s8_env_fig"
+        },
+        {
+          "id": "fresh-path",
+          "component": "Text",
+          "text": "data/s8_env.csv"
+        },
+        {
+          "id": "fresh-pinned",
+          "component": "Text",
+          "text": "111111111111"
+        },
+        {
+          "id": "fresh-current",
+          "component": "Text",
+          "text": "222222222222"
+        },
+        {
+          "id": "fresh-count-0",
+          "component": "Text",
+          "text": "n_runs"
+        },
+        {
+          "id": "fresh-count-detail-0",
+          "component": "Text",
+          "text": "expected 8, actual 7"
+        },
+        {
+          "id": "fresh-series-0",
+          "component": "Text",
+          "text": "s8_envelope_bounds"
+        },
+        {
+          "id": "fresh-series-detail-0",
+          "component": "Text",
+          "text": ": expected between [30, 40], actual 46 · full_series/envelope"
+        },
+        {
+          "id": "fresh-series-1",
+          "component": "Text",
+          "text": "s8_zero_origin"
+        },
+        {
+          "id": "fresh-series-detail-1",
+          "component": "Text",
+          "text": ": expected max_rise_from_t0 0, actual 2 nm (baseline 0 nm) at t=0 · shown_frames/frames"
+        },
+        {
+          "id": "preview",
+          "component": "CommandPreview"
+        }
+      ]
+    }
+  ],
+  "origin": {
+    "host": "local",
+    "store_kind": "x",
+    "store_path": "y",
+    "session_id": "s",
+    "task_id": "t"
+  },
+  "packet_id": "p",
+  "created_at": "2026-12-18T00:00:00Z"
+}

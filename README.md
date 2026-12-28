@@ -17,11 +17,11 @@ Fonts live in `public/assets/fonts/` (OFL, see `OFL.txt`). Fixtures for the test
 
 JavaScript:
 
-    bun add git+https://github.com/maraxen/doquet.git#v0.3.1
+    bun add git+https://github.com/maraxen/doquet.git#v0.4.0
 
 Python:
 
-    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.3.1#subdirectory=python"
+    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.4.0#subdirectory=python"
 
 ## Packet contract
 
@@ -31,27 +31,37 @@ A page carries its data in one tag:
 
 The JSON is escaped so it cannot close the tag: `<`, `>` and `&` are written as `\u003c`, `\u003e` and `\u0026`. `doquet.shell.inject_packet` does this on the Python side.
 
+A packet must set `"schema": "doquet/2"`. The loader and `inject_packet` refuse any other schema. A packet with `"schema_version": "ruling.v1"`, or with no `schema` and an `items` list, is refused with: `ruling.v1 packets are no longer supported; doquet 0.3.x is the last release that reads them. See https://github.com/maraxen/doquet#moving-from-rulingv1`
+
+Required fields: `schema`, `epistemic_mode`, `catalog`, `a2ui_version`, `packet_id`, `items`. `catalog` must be `https://github.com/maraxen/doquet/catalogs/ruling/v1`. `a2ui_version` must be `"1.0"`. `packet_id` must be a non-empty string. Each item needs `item_id`, `inputs_sha256`, `ruling`, `data` and `card`. Every card needs a node with id `root`.
+
 A packet has an `epistemic_mode`:
 
-- `blind`: the reviewer rules without seeing any prior judgement. The packet may not contain judge fields (the `FORBIDDEN_SHOW_KEYS` set); `assert_blind_safe` refuses one that does. On blind packets `subject_key`, `client_id_map` and `packet_salt` are refused anywhere in the packet (every top-level key, sheet items and saved answers), in any casing. The schema requires `triage_meta` to be null on blind items, so the flags below never reach a blind packet.
-- `triage`: the reviewer sees prior findings and acts on them. Extra display and behaviour data goes in each item's `triage_meta`.
+- `blind`: the reviewer rules without seeing any prior judgement. The packet may not contain judge fields (the `FORBIDDEN_SHOW_KEYS` set); `assert_blind_safe` refuses one that does. On blind packets `subject_key`, `client_id_map` and `packet_salt` are refused anywhere in the packet (every top-level key, sheet items and saved answers), in any casing. Blind packets also refuse a non-empty `data.agent`, facet keys other than `deck`, `surface`, `adapter` and `feature`, top-level `seed`, and non-empty `waivers`.
+- `triage`: the reviewer sees prior findings and acts on them.
 
-Three optional `triage_meta` flags control behaviour. `adapter` is display and filter text only and never changes behaviour.
+Each item's `ruling.kind` is one of `choice`, `tags`, `conflict`, `ack`, `approve` or `preview`. A `choice` ruling needs a non-empty `choices` list with string `value` and `label`. A `tags` ruling needs non-empty `tags` and `severities`. Optional fields on the ruling control behaviour:
 
-- `batch_kind`: `"promote_relayed"`, `"ack"` or `"classify"`. Without it the item cannot be batched. `promote_relayed` allows an ack, or a relayed item with exactly one candidate; `ack` allows an ack; `classify` allows a classify answer.
-- `needs_quote`: show the verbatim-quote control.
-- `flow_lock`: show the lock controls (quote, reviewed, candidate).
+- `batch_kind`: `"promote_relayed"`, `"ack"` or `"classify"`. An item with no batch kind is not batched. `ack` batches only an ack ruling. An ack can be selected for batch at any workflow status except conflict, confirmed or acked, when it has at most one relayed candidate. `classify` batches only a classify choice: a choice ruling that does not set both `positive` and `negative`. `promote_relayed` batches an item that is not yet ruled whose `data.agent.triage_meta.workflow_status` is absent or "relayed", whatever its kind, except a conflict ruling with `note: "required"`. Items set aside for later are included. `data.agent.triage_meta.batch_kind` wins over the ruling's when both are set.
+- `needs_quote`: on an `ack` ruling, show the verbatim-quote control.
+- `flow_lock`: on an `approve` ruling, show the lock controls (quote, reviewed, candidate). `doquet.v2.approve()` has no argument for it, so set `ruling["flow_lock"] = True` on the returned dict.
+- Swipe and the primary button:
+  - A choice's own `swipe` (`"left"` or `"right"`) is what a stack swipe saves.
+  - A right swipe with no right choice saves nothing. A left swipe with no left choice skips the item (Decide later). That holds for a choice ruling and for the other kinds.
+  - The ruling's `swipe.right` names the primary button on choice, ack and approve. Without it, a choice whose own swipe is `"right"` is primary.
+  - The ruling's `swipe` makes no gesture for a choice ruling.
+  - A stack swipe counts only for a one-finger touch or a pen drag.
+- `irreversible` stops the choice from being styled as primary and gives its button the warning colours. It does not stop a swipe or a key from saving it.
 
 ### Optional display fields
 
 These change only what the reader sees. None of them changes what is submitted.
 
 - `title` (packet): the page heading. Without it the page uses its default heading ("Calibration Workbench" on blind pages, "Triage & Audit Workbench" on triage pages). Blind pages show `title` and `labels` as written, so neither may give away a prior judgement.
-- `labels` (on an answer): raw value to button text. The submitted value is always the raw one. Without a label, the button shows the raw id with underscores as spaces and a capital first letter. A binary answer of exactly `present` and `absent` keeps its built-in wording ("Yes, defect present", "No, absent"). `labels` has no effect on tags and conflict_choice answers.
-- `sheet_items` and `sheet_only` (on the packet): listed under the queue as text, never ruled on the page.
-- `swipe` picks the swipe direction's choice. `irreversible` keeps a choice from being styled as the primary one.
+- `labels` (on an `ack` or `approve` ruling): raw value to button text. The submitted value is always the raw one. Without a label, the button shows the raw id with underscores as spaces and a capital first letter. A `choice` ruling uses each choice's own `label`. A binary helper of exactly `present` and `absent` keeps its built-in wording ("Yes, defect present", "No, absent") when it writes those choice labels. `labels` has no effect on `tags` and `conflict` rulings.
+- `sheet_items` (on the packet): entries are `{item_id, text}` and are listed under the queue as text, never ruled on the page. `sheet_only` is a list of ids and is not shown; the page says how many items need the offline sheet, using the longer of the two lists.
 
-An ack answer with one label and one unlabelled action:
+An ack ruling with one label and one unlabelled action:
 
 ```json
 {
@@ -65,7 +75,7 @@ The first button reads "Seen, no action". The second reads "Promote to spec", fr
 
 ## Packet v2
 
-A doquet/2 packet names `"schema": "doquet/2"` and carries one card tree per item. Bindings use `{"@path": "..."}`. v1 packets still load through the translator; the field map is in `src/ruling/v2/TRANSLATOR_MAP.md`.
+A doquet/2 packet names `"schema": "doquet/2"` and carries one card tree per item. Bindings use `{"@path": "..."}`.
 
 A ruling may set `note` to `"none"`, `"optional"` or `"required"`. Ack, approve and choice rulings may also set `note_required_for` to the action or choice values that need a non-blank note. The page shows the note field whenever that list is non-empty, labels it with the matching button text, and refuses to save a listed action until the note is filled. `note: "required"` still means every action. `note: "none"` with a non-empty list is refused. A conflict ruling may set `candidates` to earlier rulings (`ruling_id`, `verdicts`, optional `rewrite` or `owner_rewrite`). The conflict card lists each candidate with a Promote candidate button that saves `{tags, promoted_from_ruling_id}` and the candidate rewrite. Blind packets refuse a conflict ruling that carries candidates.
 
@@ -231,7 +241,6 @@ Run each file once; do not run a whole suite at once.
     bun test tests/v2-shell.test.ts
     bun test tests/v2-views.test.ts
     bun test tests/v2-answers.test.ts
-    bun test tests/v2-translate.test.ts
     bun test tests/v2-reveal-after.test.ts
     bun test tests/v2-readme-packet.test.ts
     bun test tests/v2-size-gate.test.ts
@@ -244,6 +253,21 @@ Python:
     uv run --directory python pytest tests/test_packet_v2.py
 
 ## Changes
+
+### 0.4.0
+
+- Old packets are refused in both the page loader and the Python package.
+- `loadPacket` no longer returns a `translated` field.
+- `RULING_SCHEMA_PATH` is removed. `RULING_V2_SCHEMA_PATH` still points at the doquet/2 schema.
+- A server reply is loaded from its embedded doquet/2 packet, and refused when the reply's mode differs from that packet's mode.
+- A stack swipe counts only for touch and pen.
+- Card titles are larger and heavier than body text. Quote, reviewed, candidate and note fields stack in one column. A read-only preview can now copy its command.
+- `read_only` on a preview ruling is accepted and has no effect on the page.
+- A swipe saves nothing when a second touch or pen pointer is down, or when the card changed during the swipe.
+
+### Moving from ruling.v1
+
+Build new packets with `doquet.v2`. Stay on 0.3.x if you still need to read old packets. Pages that were already built keep working.
 
 ### 0.3.1
 
@@ -266,7 +290,8 @@ Python:
 ### 0.2.0
 
 - Packet v2: a `doquet/2` packet carries `packet_id` and one card tree per item, built from A2UI components in the ruling catalog (`Card`, `Text`, `Reveal`, `Suggestion` and others), with values bound by `{"@path": "..."}`. See "Packet v2".
-- v1 packets still load: a translator maps them to v2 and keeps the packet-derived text the v1 page showed (`src/ruling/v2/TRANSLATOR_MAP.md`). A malformed packet reports an error instead of throwing.
+- v1 packets still loaded: a translator mapped them to v2 and kept the packet-derived text the v1 page showed.
+- A malformed packet reports an error instead of throwing.
 - Views: stack (one card at a time), list and board. Undo and saves apply only after the channel accepts them.
 - The triage and blind workbenches are retired. Carried over: the sheet list, batch rulings, filters and search, the editor link, the key legend, paging, and the offline `labels.json` download.
 - `inject_packet` and `standalone_page` accept v1 and v2. A blind packet that would show agent data is refused with `PacketError` before any page is built.

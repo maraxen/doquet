@@ -1,42 +1,31 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { assertBlindSafePacket, BLIND_REFUSAL_TEXT, refusalText } from "../blind-filter";
+  import { BLIND_REFUSAL_TEXT, refusalText } from "../blind-filter";
   import { readEmbeddedPacket, readWorkbenchApiMeta } from "../channel-factory";
-  import { loadPacket } from "../v2/load";
+  import { loadPacket, loadReply } from "../v2/load";
   import type { LoadError, PacketV2 } from "../v2/types";
   import V2Shell from "../v2/V2Shell.svelte";
 
   let errorMsg = $state<string | null>(null);
   let v2Packet = $state<PacketV2 | null>(null);
-  let v2Translated = $state(false);
   let loadErrors = $state<LoadError[] | null>(null);
-
-  function isRecord(value: unknown): value is Record<string, unknown> {
-    return value !== null && typeof value === "object" && !Array.isArray(value);
-  }
 
   function loadErrorMessage(err: LoadError): string {
     if (err.code === "blind_leak") return BLIND_REFUSAL_TEXT;
     return err.message;
   }
 
-  /**
-   * Every packet, v1 or doquet/2, goes through loadPacket. A v1 blind packet
-   * still passes the v1 blind gate first so a forbidden key is refused rather
-   * than dropped by the translator.
-   */
-  function acceptRaw(raw: unknown): void {
-    let input = raw;
-    if (isRecord(raw) && raw.schema !== "doquet/2" && raw.epistemic_mode === "blind") {
-      input = assertBlindSafePacket(raw as never);
-    }
-    const loaded = loadPacket(input);
+  /** Every packet goes through loadPacket. Old packets are refused there. */
+  function acceptLoaded(loaded: ReturnType<typeof loadPacket>): void {
     if (!loaded.ok) {
       loadErrors = loaded.errors;
       return;
     }
     v2Packet = loaded.packet;
-    v2Translated = loaded.translated;
+  }
+
+  function acceptRaw(raw: unknown): void {
+    acceptLoaded(loadPacket(raw));
   }
 
   /**
@@ -69,7 +58,7 @@
         if (!res.ok) {
           throw new Error(`Failed to fetch workbench packet (${res.status})`);
         }
-        acceptRaw(await res.json());
+        acceptLoaded(loadReply(await res.json()));
       }
     } catch (err) {
       errorMsg = refusalText(err);
@@ -93,7 +82,7 @@
 {:else if errorMsg}
   <div class="wb-banner bad" role="alert">{errorMsg}</div>
 {:else if v2Packet}
-  <V2Shell packet={v2Packet} translated={v2Translated} />
+  <V2Shell packet={v2Packet} />
 {:else}
   <div class="wb-banner" role="status">Loading workbench…</div>
 {/if}

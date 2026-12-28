@@ -23,7 +23,10 @@ export function savedAnswersOf(packet: PacketV2): Record<string, SavedAnswerEntr
   saved.forEach((entry, index) => {
     const row = entry as SavedAnswerEntry & { item_id?: string; client_id?: string };
     const id = row.item_id ?? row.client_id ?? packet.items[index]?.item_id;
-    if (typeof id === "string" && id !== "") out[id] = row;
+    if (typeof id === "string" && id !== "") {
+      const { item_id: _itemId, client_id: _clientId, ...rest } = row;
+      out[id] = rest;
+    }
   });
   return out;
 }

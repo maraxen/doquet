@@ -157,6 +157,7 @@
       class="v2-stack-card"
       bind:element={cardEl}
       onSwipe={handleSwipe}
+      identity={current.item_id}
       data-note-scope={surface.noteScope}
     >
       <A2uiCard {surface} {actionsLocked} />

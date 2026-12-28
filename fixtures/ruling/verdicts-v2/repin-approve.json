@@ -1,0 +1,81 @@
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "triage",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "views": [
+    {
+      "id": "list",
+      "type": "list"
+    },
+    {
+      "id": "stack",
+      "type": "stack"
+    }
+  ],
+  "default_view": "list",
+  "items": [
+    {
+      "item_id": "rp",
+      "inputs_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+      "ruling": {
+        "kind": "approve",
+        "actions": [
+          "approve",
+          "dismiss"
+        ]
+      },
+      "data": {
+        "item": {
+          "title": "Text of rp.",
+          "text": "Text of rp.",
+          "adapter": "prose.feedback"
+        },
+        "agent": {}
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": {
+            "@path": "/item/title"
+          },
+          "children": [
+            "text",
+            "adapter",
+            "sha256",
+            "choices"
+          ]
+        },
+        {
+          "id": "text",
+          "component": "Text",
+          "text": "Text of rp."
+        },
+        {
+          "id": "adapter",
+          "component": "Text",
+          "text": "prose.feedback"
+        },
+        {
+          "id": "sha256",
+          "component": "Text",
+          "text": "abababababababababababababababababababababababababababababababab"
+        },
+        {
+          "id": "choices",
+          "component": "Choices"
+        }
+      ]
+    }
+  ],
+  "origin": {
+    "host": "local",
+    "store_kind": "x",
+    "store_path": "y",
+    "session_id": "s",
+    "task_id": "t"
+  },
+  "packet_id": "pkt-verdicts",
+  "created_at": "2026-12-18T00:00:00Z"
+}

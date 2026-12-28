@@ -13,7 +13,8 @@ import {
   nextInTab,
 } from "../src/ruling/layout";
 import { groupQueue, TAB_ORDER, tabCounts } from "../src/ruling/queue-groups";
-import type { AnswerStatus, BlindRulingItem, TriageRulingItem } from "../src/ruling/types";
+import type { AnswerStatus } from "../src/ruling/types";
+import type { PacketV2 } from "../src/ruling/v2/types";
 import { loadOrThrow, renderV2List, renderV2Shell } from "./helpers/v2-ssr";
 
 plugin({
@@ -86,63 +87,16 @@ test("identityIndex is stable and within 1..8", () => {
 
 // --- helpers for rendering --------------------------------------------------------------
 
-const binary = { kind: "binary", positive: "present", negative: "absent" } as const;
-
-function origin() {
-  return { host: "local", store_kind: "x", store_path: "y", session_id: "s", task_id: "t" };
+function loadLayoutFixture(name: string): PacketV2 {
+  return JSON.parse(readFileSync(root + "/fixtures/ruling/layout-v2/" + name, "utf8")) as PacketV2;
 }
-
-function triageItem(id: string, adapter = "prose.feedback"): TriageRulingItem {
-  return {
-    client_id: id,
-    item_id: `item|${id}`,
-    feature: "prose.feedback",
-    adapter,
-    inputs_sha256: "5".repeat(64),
-    answer: binary,
-    show: { text: `Text of ${id}.` },
-  } as unknown as TriageRulingItem;
-}
-
-function blindItem(id: string): BlindRulingItem {
-  return {
-    client_id: id,
-    feature: "prose.rubric",
-    adapter: "prose.text",
-    inputs_sha256: "a".repeat(64),
-    answer_status: "unruled",
-    answer: binary,
-    show: { text: `Blind text of ${id}.` },
-    facets: { deck: "demo", surface: "slide_text", adapter: "prose.text" },
-  } as unknown as BlindRulingItem;
-}
-
-const answers = {
-  done_1: { answer: { value: "present" }, rev: 1 },
-  later_1: { answer: { skipped: true }, skipped: true, rev: 1 },
-};
-const triageItems = ["open_1", "open_2", "done_1", "later_1"].map((id) => triageItem(id));
 
 function triagePacket() {
-  return {
-    packet_id: "pkt-layout",
-    created_at: "2026-12-18T00:00:00Z",
-    epistemic_mode: "triage",
-    origin: origin(),
-    items: triageItems,
-    answers,
-  };
+  return loadLayoutFixture("triage.json");
 }
 
 function blindPacket() {
-  return {
-    packet_id: "pkt-layout-blind",
-    created_at: "2026-12-18T00:00:00Z",
-    epistemic_mode: "blind",
-    origin: origin(),
-    items: ["open_1", "open_2", "done_1", "later_1"].map(blindItem),
-    answers,
-  };
+  return loadLayoutFixture("blind.json");
 }
 
 function tabButtons(html: string): { label: string; pressed: string }[] {
@@ -151,6 +105,12 @@ function tabButtons(html: string): { label: string; pressed: string }[] {
   return [...nav![1]!.matchAll(/<button[^>]*aria-pressed="(true|false)"[^>]*>([\s\S]*?)<\/button>/g)].map(
     (m) => ({ pressed: m[1]!, label: m[2]!.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() }),
   );
+}
+
+function cardBodyText(html: string): string {
+  return [...html.matchAll(/<p class="a2ui-text">([\s\S]*?)<\/p>/g)]
+    .map((match) => (match[1] ?? "").replace(/\s+/g, " ").trim())
+    .join(" ");
 }
 
 // --- 2. v2 list groups and view tabs -----------------------------------------------------
@@ -164,6 +124,7 @@ test("list view groups items under To rule, Decide later and Done", async () => 
   expect(html).toContain("Text of open_2.");
   expect(html).toContain("Text of later_1.");
   expect(html).toContain("Text of done_1.");
+  expect(cardBodyText(html)).toContain("Text of open_1.");
   expect(html).toContain('aria-label="Search and filters"');
   expect(html).toContain("wb-queue-groups");
   const tabs = tabButtons(html);
@@ -180,13 +141,7 @@ test("narrow v2 host uses the toolbar tabs", async () => {
 
 test("an empty list shows no group headings", async () => {
   const html = await renderV2List(
-    loadOrThrow({
-      packet_id: "pkt-layout-empty",
-      created_at: "2026-12-18T00:00:00Z",
-      epistemic_mode: "triage",
-      origin: origin(),
-      items: [],
-    }),
+    loadOrThrow(loadLayoutFixture("empty.json")),
   );
   expect(html).not.toContain("To rule");
   expect(html).not.toContain("Decide later");
@@ -204,6 +159,7 @@ test("stack view shows the current unruled item and not a back button", async ()
     true,
   );
   expect(html).toContain("Text of open_1.");
+  expect(cardBodyText(html)).toContain("Text of open_1.");
   expect(html).not.toContain("Text of open_2.");
   expect(html).not.toContain('aria-label="Back to the feed"');
   expect(html).toContain('aria-label="Ruling sections"');
@@ -215,6 +171,7 @@ test("wide: view tabs and the current card render together, and there is no back
   const html = await renderV2Shell(loadOrThrow(triagePacket()), false);
   expect(html).toContain('aria-label="Ruling sections"');
   expect(html).toContain("Text of open_1.");
+  expect(cardBodyText(html)).toContain("Text of open_1.");
   expect(html).not.toContain('aria-label="Back to the feed"');
   expect(html).not.toContain('role="dialog"');
   expect(html).toContain('aria-label="Search and filters"');

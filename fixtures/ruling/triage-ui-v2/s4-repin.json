@@ -1,0 +1,107 @@
+{
+  "schema": "doquet/2",
+  "epistemic_mode": "triage",
+  "catalog": "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+  "a2ui_version": "1.0",
+  "views": [
+    {
+      "id": "list",
+      "type": "list"
+    },
+    {
+      "id": "stack",
+      "type": "stack"
+    }
+  ],
+  "default_view": "list",
+  "items": [
+    {
+      "item_id": "s4_repin",
+      "inputs_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "ruling": {
+        "kind": "approve",
+        "actions": [
+          "graduate_to_figure",
+          "dismiss_request"
+        ],
+        "candidates": []
+      },
+      "data": {
+        "item": {
+          "title": "Repin fig_a",
+          "text": "Repin fig_a",
+          "adapter": "prose.repin_requests"
+        },
+        "agent": {
+          "triage_meta": {
+            "run_id": "run-9",
+            "output_path": "out/fig.svg",
+            "sha256": "abcd",
+            "fresh": true
+          }
+        }
+      },
+      "card": [
+        {
+          "id": "root",
+          "component": "Card",
+          "title": {
+            "@path": "/item/title"
+          },
+          "children": [
+            "text",
+            "adapter",
+            "run-id",
+            "output-path",
+            "sha256",
+            "fresh",
+            "choices"
+          ]
+        },
+        {
+          "id": "text",
+          "component": "Text",
+          "text": "Repin fig_a"
+        },
+        {
+          "id": "adapter",
+          "component": "Text",
+          "text": "prose.repin_requests"
+        },
+        {
+          "id": "run-id",
+          "component": "Text",
+          "text": "run-9"
+        },
+        {
+          "id": "output-path",
+          "component": "Text",
+          "text": "out/fig.svg"
+        },
+        {
+          "id": "sha256",
+          "component": "Text",
+          "text": "abcd"
+        },
+        {
+          "id": "fresh",
+          "component": "Text",
+          "text": "fresh"
+        },
+        {
+          "id": "choices",
+          "component": "Choices"
+        }
+      ]
+    }
+  ],
+  "origin": {
+    "host": "local",
+    "store_kind": "x",
+    "store_path": "y",
+    "session_id": "s",
+    "task_id": "t"
+  },
+  "packet_id": "p",
+  "created_at": "2026-12-18T00:00:00Z"
+}

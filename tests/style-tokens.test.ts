@@ -357,6 +357,75 @@ describe("fonts", () => {
   });
 });
 
+const TEXT_SIZE_ORDER = [
+  "--text-2xs",
+  "--text-xs",
+  "--text-s",
+  "--text-m",
+  "--text-l",
+  "--text-xl",
+  "--text-2xl",
+  "--text-display",
+];
+
+function cssRule(css: string, selector: string): string {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = css.match(new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`));
+  expect(match).not.toBeNull();
+  return match![1]!;
+}
+
+function textToken(rule: string): string {
+  const match = rule.match(/font-size\s*:\s*var\((--text-[\w-]+)\)/);
+  expect(match).not.toBeNull();
+  return match![1]!;
+}
+
+function fontWeight(rule: string): number {
+  const match = rule.match(/font-weight\s*:\s*(\d+)/);
+  expect(match).not.toBeNull();
+  return Number(match![1]);
+}
+
+describe("card title and stacked fields", () => {
+  test("h2.a2ui-card-title is larger and heavier than .a2ui-text, using existing text tokens", () => {
+    const title = cssRule(ruling, "h2.a2ui-card-title");
+    const body = cssRule(ruling, ".a2ui-text");
+    const titleToken = textToken(title);
+    const bodyToken = textToken(body);
+    expect(TEXT_SIZE_ORDER).toContain(titleToken);
+    expect(TEXT_SIZE_ORDER).toContain(bodyToken);
+    expect(TEXT_SIZE_ORDER.indexOf(titleToken)).toBeGreaterThan(TEXT_SIZE_ORDER.indexOf(bodyToken));
+    expect(fontWeight(title)).toBeGreaterThan(fontWeight(body));
+    expect(title).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(body).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+  });
+
+  test(".a2ui-field is a full-width column on phone and desktop", () => {
+    const field = cssRule(ruling, ".a2ui-field");
+    expect(field).toMatch(/display\s*:\s*flex/);
+    expect(field).toMatch(/flex-direction\s*:\s*column/);
+    expect(field).toMatch(/width\s*:\s*100%/);
+    expect(ruling).not.toMatch(/@media[^{]*\{[^}]*\.a2ui-field/);
+    expect(ruling).not.toMatch(/\.a2ui-field[^{]*\{[^}]*flex-direction\s*:\s*row/);
+  });
+
+  test("card, column, choices, row and section space adjacent children with an existing space token after the text rules", () => {
+    const selector = ".a2ui-card > * + *, .a2ui-column > * + *, .a2ui-choices > * + *, .a2ui-row > * + *, .a2ui-section > * + *";
+    const rule = cssRule(ruling, selector);
+    const token = rule.match(/margin-top\s*:\s*var\((--space-[\w-]+)\)/);
+    expect(token).not.toBeNull();
+    expect(bareRoot.has(token![1]!)).toBe(true);
+    const textAt = ruling.search(/(?:^|\n)\.a2ui-text\s*\{/);
+    const titleAt = ruling.search(/(?:^|\n)h2\.a2ui-card-title\s*\{/);
+    const gapAt = ruling.indexOf(selector);
+    expect(textAt).toBeGreaterThan(-1);
+    expect(titleAt).toBeGreaterThan(-1);
+    expect(gapAt).toBeGreaterThan(textAt);
+    expect(gapAt).toBeGreaterThan(titleAt);
+  });
+});
+
 describe("class names", () => {
   test("no CSS class contains -tag-", () => {
     const srcFiles = readdirSync(join(root, "src"), { recursive: true }) as string[];

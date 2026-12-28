@@ -1,5 +1,5 @@
 import { groupQueue, nextOpenId } from "../../queue-groups";
-export { keysBlockedByTarget } from "../../../ui/layout";
+export { isSwipePointerType, keysBlockedByTarget, selectionAllowsSwipe } from "../../../ui/layout";
 import type { AnswerStatus } from "../../types";
 import type { FacetValue, ItemV2, PacketV2, RulingState, ViewSpec } from "../types";
 

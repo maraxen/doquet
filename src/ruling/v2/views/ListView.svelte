@@ -16,7 +16,6 @@
     groupBy?: string;
     sortBy?: string;
     blind?: boolean;
-    translated?: boolean;
     pageEpoch?: number;
     actionsLocked?: boolean;
     onRule: (itemId: string, ruling: { value: unknown; note: string | undefined }) => void;
@@ -41,7 +40,6 @@
     groupBy,
     sortBy,
     blind = false,
-    translated = false,
     pageEpoch = 0,
     actionsLocked = false,
     onRule,
@@ -86,7 +84,7 @@
       selectedItems.every((item) => item.ruling.kind === "choice" && Array.isArray((item.ruling as { options?: string[] }).options)),
   );
   const allPromoteRelayed = $derived(
-    selectedItems.length > 0 && selectedItems.every((item) => promoteRelayedEligible(item, translated)),
+    selectedItems.length > 0 && selectedItems.every((item) => promoteRelayedEligible(item)),
   );
   const batchNoteLabel = $derived.by(() => {
     if (!allAck) return "Resolution note (optional)";
@@ -95,14 +93,14 @@
   });
 
   function toggleBatchSelect(item: ItemV2, shiftKey = false): void {
-    if (!batchEligible(item, states, translated)) return;
+    if (!batchEligible(item, states)) return;
     const next = new Set(batchSelected);
     const id = item.item_id;
     if (shiftKey && lastCheckedId !== null) {
       const orderIds = displayOrder.map((row) => row.item_id);
       for (const rid of rangeIds(orderIds, lastCheckedId, id)) {
         const row = displayOrder.find((entry) => entry.item_id === rid);
-        if (row && batchEligible(row, states, translated)) next.add(rid);
+        if (row && batchEligible(row, states)) next.add(rid);
       }
     } else if (next.has(id)) {
       next.delete(id);
@@ -289,7 +287,7 @@
         {#each group.items as item, i (item.item_id)}
           {@const surface = surfaces.get(item.item_id)}
           {@const currentRow = currentId === item.item_id}
-          {@const eligible = !blind && batchEligible(item, states, translated)}
+          {@const eligible = !blind && batchEligible(item, states)}
           {#snippet body()}
             <div class="wb-queue-snippet">{itemTitle(item)}</div>
           {/snippet}
