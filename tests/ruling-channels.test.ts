@@ -18,6 +18,7 @@ import { canDownloadLabels } from "../src/ruling/labels-download";
 import type { RulingPacket } from "../src/ruling/types";
 import { CATALOG_ID } from "../src/ruling/v2/catalog";
 import type { PacketV2 } from "../src/ruling/v2/types";
+import { loadReply, OLD_PACKET_REFUSAL } from "../src/ruling/v2/load";
 
 function blindSnapshot(extra: Record<string, unknown> = {}): Record<string, unknown> {
   const packet = makePacket("blind");
@@ -1629,4 +1630,70 @@ test("LocalRulingChannel still saves after construction from the adapter packet"
   expect(saved.ok).toBe(true);
   expect(ch.snapshot?.answers[packet.items[0]!.item_id]?.rev).toBe(1);
   ch.destroy();
+});
+
+async function triageNextPageRefusal(bad: Record<string, unknown>) {
+  const packet = triagePacket();
+  const start = triageSnapshot(packet);
+  const fakeFetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/session")) {
+      return new Response(JSON.stringify({ ok: true, epistemic_mode: "triage", read_only: false }), { status: 200 });
+    }
+    if (url.endsWith("/packet")) {
+      return new Response(JSON.stringify(start), { status: 200 });
+    }
+    if (url.endsWith("/next-page")) {
+      return new Response(JSON.stringify(bad), { status: 200 });
+    }
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+  const ch = createLocalRulingChannel(channelOpts(fakeFetch, "triage"));
+  await waitForChannel(ch);
+  expect(ch.status).toBe("live");
+  const ok = await ch.nextPage?.();
+  const result = { ok, lastError: ch.lastError, packetId: ch.snapshot?.packet_id, revs: ch.snapshot?.revs, packet };
+  ch.destroy();
+  return result;
+}
+
+test("triage nextPage refuses a ruling.v1 packet with the old-packet text, not the blind text", async () => {
+  const packet = triagePacket();
+  const bad = triageSnapshot(packet, {
+    packet_id: "pkt-next-v1",
+    remaining_count: 0,
+    packet: { schema_version: "ruling.v1", packet_id: "pkt-next-v1", items: packet.items },
+  });
+  const r = await triageNextPageRefusal(bad);
+  expect(r.ok).toBe(false);
+  expect(r.packetId).toBe(packet.packet_id);
+  expect(r.revs).toEqual({ [packet.items[0]!.item_id]: 3 });
+  expect(r.lastError).toBe(OLD_PACKET_REFUSAL);
+  expect(r.lastError).not.toContain("calibration check");
+});
+
+test("triage nextPage refuses a reply with no packet with the no-doquet/2 text", async () => {
+  const packet = triagePacket();
+  const bad = triageSnapshot(packet, { packet_id: "pkt-next-none", remaining_count: 0 });
+  delete (bad as Record<string, unknown>).packet;
+  const r = await triageNextPageRefusal(bad);
+  expect(r.ok).toBe(false);
+  expect(r.packetId).toBe(packet.packet_id);
+  expect(r.revs).toEqual({ [packet.items[0]!.item_id]: 3 });
+  expect(r.lastError).toBe("This page can't be shown because the reply has no doquet/2 packet.");
+  expect(r.lastError).not.toContain("calibration check");
+});
+
+test("triage nextPage refuses a malformed doquet/2 packet with the validation message", async () => {
+  const packet = triagePacket();
+  const badPacket = { schema: "doquet/2", packet_id: "pkt-next-bad", epistemic_mode: "triage" };
+  const bad = triageSnapshot(packet, { packet_id: "pkt-next-bad", remaining_count: 0, packet: badPacket });
+  const expected = loadReply(bad);
+  expect(expected.ok).toBe(false);
+  const r = await triageNextPageRefusal(bad);
+  expect(r.ok).toBe(false);
+  expect(r.packetId).toBe(packet.packet_id);
+  expect(r.revs).toEqual({ [packet.items[0]!.item_id]: 3 });
+  expect(r.lastError).toBe(expected.ok ? "" : expected.errors[0]!.message);
+  expect(r.lastError).not.toContain("calibration check");
 });

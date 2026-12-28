@@ -12,7 +12,7 @@ import type {
   SavedAnswerEntry,
   WorkbenchSnapshot,
 } from "./types";
-import { isChannelAdapterPacket, loadReply } from "./v2/load";
+import { isChannelAdapterPacket, loadPacket, loadReply } from "./v2/load";
 
 export interface LocalEventSource {
   addEventListener(type: string, listener: (ev: { data: string }) => void): void;
@@ -116,41 +116,35 @@ function sanitizeSnapshotForMode(
   const blind =
     expectedMode === "blind" || snap.epistemic_mode === "blind" || packetMode === "blind";
   if (!blind) {
-    if (!snapshotEmbedsDoquet2(snap)) {
-      if (allowAdapter) {
-        const adapterPacket = snap.packet ?? {
-          packet_id: snap.packet_id,
-          created_at: "",
-          epistemic_mode: snap.epistemic_mode,
-          origin: {
-            host: "",
-            store_kind: "",
-            store_path: "",
-            session_id: "",
-            task_id: "",
-          },
-          items: snap.items,
-        };
-        if (
-          isChannelAdapterPacket(snap.packet) ||
-          (!snapshotEmbedsDoquet2(snap) && isChannelAdapterPacket(adapterPacket))
-        ) {
-          return snap;
-        }
+    if (allowAdapter) {
+      const adapterPacket = snap.packet ?? {
+        packet_id: snap.packet_id,
+        created_at: "",
+        epistemic_mode: snap.epistemic_mode,
+        origin: {
+          host: "",
+          store_kind: "",
+          store_path: "",
+          session_id: "",
+          task_id: "",
+        },
+        items: snap.items,
+      };
+      if (isChannelAdapterPacket(snap.packet) || isChannelAdapterPacket(adapterPacket)) {
+        return snap;
       }
-      throw new BlindIsolationError("blind_mode_leakage", BLIND_REFUSAL_TEXT);
     }
-    if (
-      snapshotEmbedsDoquet2(snap) &&
-      snap.epistemic_mode !== undefined &&
-      packetMode !== undefined &&
-      snap.epistemic_mode !== packetMode
-    ) {
-      throw new Error(
-        `epistemic_mode mismatch: reply is "${String(snap.epistemic_mode)}", packet is "${String(packetMode)}"`,
-      );
+    if (snapshotEmbedsDoquet2(snap)) {
+      const loaded = loadReply(snap);
+      if (!loaded.ok) throw new Error(loaded.errors[0]!.message);
+      return snap;
     }
-    return snap;
+    // Triage refusals name the real problem; the blind-page text is for blind pages only.
+    if (snap.packet != null) {
+      const loaded = loadPacket(snap.packet);
+      if (!loaded.ok) throw new Error(loaded.errors[0]!.message);
+    }
+    throw new Error("This page can't be shown because the reply has no doquet/2 packet.");
   }
   if (allowAdapter) {
     const adapterPacket = snap.packet ?? {

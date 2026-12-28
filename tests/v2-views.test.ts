@@ -1794,3 +1794,42 @@ test("window pointer listeners are gone after StackView is removed", async () =>
     window.removeEventListener = origRemove;
   }
 });
+
+test("pen down with no up, then pen down outside the card, then pen up: a stale swipe saves nothing", async () => {
+  const item = loadItems(packetOf([choiceItem("idea-1")]))[0]!;
+  const rules: unknown[] = [];
+  const skips: string[] = [];
+  const { target, instance, unmount } = await mountStack({
+    item,
+    onRule: (_itemId, ruling) => {
+      rules.push(ruling);
+    },
+    onSkip: (itemId) => {
+      skips.push(itemId);
+    },
+  });
+  const card = target.querySelector("[data-stack-card]") as HTMLElement | null;
+  expect(card).not.toBeNull();
+  firePointer(card!, "pointerdown", {
+    clientX: 40,
+    pointerId: 7,
+    pointerType: "pen",
+    isPrimary: true,
+  });
+  firePointer(document.body, "pointerdown", {
+    clientX: 40,
+    pointerId: 7,
+    pointerType: "pen",
+    isPrimary: true,
+  });
+  firePointer(card!, "pointerup", {
+    clientX: 180,
+    pointerId: 7,
+    pointerType: "pen",
+    isPrimary: true,
+  });
+  expect(rules).toEqual([]);
+  expect(skips).toEqual([]);
+  unmount(instance);
+  target.remove();
+});

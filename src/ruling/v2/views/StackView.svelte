@@ -180,8 +180,14 @@
       pinchBlocked = true;
       return;
     }
-    if (!ev.isPrimary) return;
-    if (!targetInsideCard(ev.target)) return;
+    if (!ev.isPrimary) {
+      dropSwipe();
+      return;
+    }
+    if (!targetInsideCard(ev.target)) {
+      dropSwipe();
+      return;
+    }
     if (keysBlockedByTarget(ev.target)) {
       dropSwipe();
       return;
