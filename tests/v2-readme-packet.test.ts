@@ -119,3 +119,22 @@ test.skipIf(!uvOnPath())("README Building v2 packets example prints a packet loa
   const result = loadPacket(raw);
   expect(result.ok).toBe(true);
 });
+
+test("README says a card listing any box cannot join a batch and when the no-figure message shows", () => {
+  const markdown = readFileSync(README, "utf8");
+  const contract = packetV2Section(markdown);
+  expect(contract).toContain(
+    "A card that lists any box cannot be selected for a batch action, and a batch save or relayed promotion that includes one saves nothing.",
+  );
+  expect(markdown).toContain(
+    "when the list is empty and `graduate_to_figure` is one of its actions, the `graduate_to_figure` button is disabled",
+  );
+  const start = markdown.indexOf("### 0.4.1");
+  const entry = markdown.slice(start, markdown.indexOf("### 0.4.0"));
+  expect(start).toBeGreaterThan(-1);
+  expect(entry).toContain("A card that lists any box cannot be selected for a batch action");
+  expect(entry).toContain("relayed promotion");
+  expect(entry).toContain("when `graduate_to_figure` is one of its actions");
+  expect(markdown).not.toContain("when the action of any selected card lists a box");
+  expect(markdown).not.toContain("when a selected card's action needs a box");
+});

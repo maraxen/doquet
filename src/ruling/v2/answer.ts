@@ -10,6 +10,7 @@ import type {
   ApproveRulingSpec,
   ChoiceRulingSpec,
   NoteRequirement,
+  RequiredField,
   RulingSpecV2,
 } from "./types";
 
@@ -126,7 +127,7 @@ export function answerValue(spec: RulingSpecV2, input: AnswerInput): unknown {
       if (input.kind !== "ack") return null;
       const choice = choicesFor(asAck(spec)).find((entry) => entry.value === input.action);
       const payload = choice ? { ...choice.payload } : { action: input.action };
-      const quote = trimText(input.quote);
+      const quote = savesField(spec, "quote") ? trimText(input.quote) : "";
       return quote ? { ...payload, quote } : payload;
     }
     case "approve": {
@@ -136,9 +137,9 @@ export function answerValue(spec: RulingSpecV2, input: AnswerInput): unknown {
       if (typeof input.figure_id === "string" && input.figure_id !== "") {
         payload.figure_id = input.figure_id;
       }
-      const quote = trimText(input.quote);
-      const reviewed = trimText(input.reviewed);
-      const candidate = trimText(input.candidate);
+      const quote = savesField(spec, "quote") ? trimText(input.quote) : "";
+      const reviewed = savesField(spec, "reviewed") ? trimText(input.reviewed) : "";
+      const candidate = savesField(spec, "candidate") ? trimText(input.candidate) : "";
       if (quote) payload.quote = quote;
       if (reviewed) payload.reviewed = reviewed;
       if (candidate) payload.candidate = candidate;
@@ -199,6 +200,85 @@ export function noteBlocksDispatch(spec: RulingSpecV2, note: string, chosen?: un
   if (noteRequirementOf(spec) === "required") return true;
   if (typeof chosen !== "string" || chosen === "") return false;
   return noteRequiredForOf(spec).includes(chosen);
+}
+
+const REQUIRED_FIELDS: readonly RequiredField[] = ["quote", "reviewed", "candidate"];
+
+const REQUIRED_FIELD_NAMES: Record<RequiredField, string> = {
+  quote: "Quote",
+  reviewed: "Version reviewed",
+  candidate: "Option chosen",
+};
+
+export type FieldDraft = Partial<Record<RequiredField, string | null>>;
+
+function fieldsRequiredForOf(spec: RulingSpecV2): Record<string, RequiredField[]> | null {
+  if (spec.kind !== "ack" && spec.kind !== "approve") return null;
+  return isRecord(spec.fields_required_for) ? spec.fields_required_for : null;
+}
+
+export function hasFieldsRequiredFor(spec: RulingSpecV2): boolean {
+  return fieldsRequiredForOf(spec) !== null;
+}
+
+function fieldsForAction(listed: Record<string, RequiredField[]>, action: string): RequiredField[] {
+  if (!Object.prototype.hasOwnProperty.call(listed, action)) return [];
+  const fields = listed[action];
+  return Array.isArray(fields) ? fields : [];
+}
+
+/** The boxes shown when fields_required_for is present: every box some action lists. */
+export function shownRequiredFields(spec: RulingSpecV2): RequiredField[] {
+  const listed = fieldsRequiredForOf(spec);
+  if (listed === null) return [];
+  return REQUIRED_FIELDS.filter((field) =>
+    Object.keys(listed).some((action) => fieldsForAction(listed, action).includes(field)),
+  );
+}
+
+/** Whether any action in fields_required_for lists a box. */
+export function listsRequiredField(spec: RulingSpecV2): boolean {
+  const listed = fieldsRequiredForOf(spec);
+  if (listed === null) return false;
+  return Object.keys(listed).some((action) => fieldsForAction(listed, action).length > 0);
+}
+
+function savesField(spec: RulingSpecV2, field: RequiredField): boolean {
+  return !hasFieldsRequiredFor(spec) || shownRequiredFields(spec).includes(field);
+}
+
+function choicesNeeding(spec: RulingSpecV2, field: RequiredField) {
+  const listed = fieldsRequiredForOf(spec) ?? {};
+  const choices = asChoiceList(spec);
+  const needing = choices.filter((choice) => fieldsForAction(listed, choice.value).includes(field));
+  return { choices, needing };
+}
+
+/** Whether every action of the ruling needs this box. */
+export function fieldAlwaysRequired(spec: RulingSpecV2, field: RequiredField): boolean {
+  const { choices, needing } = choicesNeeding(spec, field);
+  return choices.length > 0 && needing.length === choices.length;
+}
+
+export function requiredFieldLabel(spec: RulingSpecV2, field: RequiredField): string {
+  const name = REQUIRED_FIELD_NAMES[field];
+  const { choices, needing } = choicesNeeding(spec, field);
+  if (needing.length === choices.length) return `${name} (required)`;
+  return `${name} (required for ${needing.map((choice) => choice.label).join(", ")})`;
+}
+
+/** The boxes this action needs that are blank in the draft, in display order. */
+export function missingRequiredFields(spec: RulingSpecV2, draft: FieldDraft, chosen: unknown): RequiredField[] {
+  const listed = fieldsRequiredForOf(spec);
+  if (listed === null || typeof chosen !== "string") return [];
+  const fields = fieldsForAction(listed, chosen);
+  return REQUIRED_FIELDS.filter((field) => fields.includes(field) && trimText(draft[field]) === "");
+}
+
+export function fieldsRequiredMessage(fields: readonly RequiredField[]): string {
+  const names = fields.map((field) => REQUIRED_FIELD_NAMES[field]);
+  if (names.length === 1) return `${names[0]} is required.`;
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} are required.`;
 }
 
 export function dispatchNote(note: string): string | null {

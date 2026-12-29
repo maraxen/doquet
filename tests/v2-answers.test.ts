@@ -554,6 +554,56 @@ test("importing answers.ts does not register components", async () => {
   expect(registry.getComponent("Waivers")).toBeUndefined();
 });
 
+function legacyFieldRulings(): Record<string, ItemV2["ruling"]> {
+  return {
+    ack: { kind: "ack", actions: ["ack", "dismiss"] },
+    ackQuote: { kind: "ack", actions: ["ack", "dismiss"], needs_quote: true },
+    approve: { kind: "approve", actions: ["graduate_to_figure", "dismiss"] },
+    approveLock: { kind: "approve", flow_lock: true } as ItemV2["ruling"],
+    approveCandidates: {
+      kind: "approve",
+      actions: ["graduate_to_figure", "dismiss"],
+      candidates: [{ figure_id: "fig-a" }],
+    },
+  };
+}
+
+async function legacyFieldHtml(): Promise<Record<string, string>> {
+  const { createItemSurface } = await loadSurfaceApi();
+  const A2uiCard = await loadA2uiCard();
+  const out: Record<string, string> = {};
+  for (const [name, ruling] of Object.entries(legacyFieldRulings())) {
+    const item = v2Item(ruling, [
+      { id: "root", component: "Card", children: ["candidates", "choices"] },
+      { id: "candidates", component: "Candidates" },
+      { id: "choices", component: "Choices" },
+    ]);
+    const surface = createItemSurface(item, { mode: "triage", onAction: () => {} });
+    out[name] = render(A2uiCard, { props: { surface } }).body.replaceAll(`${surface.noteScope}-`, "scope-");
+  }
+  return out;
+}
+
+test("a ruling without fields_required_for renders the same HTML as before", async () => {
+  const expected = JSON.parse(
+    readFileSync(join(fixtures, "fields-required-for/legacy-html.json"), "utf8"),
+  ) as Record<string, string>;
+  const withoutComments = (html: Record<string, string>) =>
+    Object.fromEntries(Object.entries(html).map(([name, body]) => [name, body.replace(/<!--[\s\S]*?-->/g, "")]));
+  expect(withoutComments(await legacyFieldHtml())).toEqual(withoutComments(expected));
+});
+
+test("Choices keeps the flow_lock fields inline and one separate no-figure line", () => {
+  const source = readFileSync(join(import.meta.dir, "../src/ruling/v2/components/Choices.svelte"), "utf8");
+  expect(source).not.toContain("lockFields");
+  expect(source).not.toContain("{#snippet");
+  expect(source).not.toContain("{@render");
+  expect(source).toContain('{#if showLock}\n      <div class="a2ui-field">\n        <label class="wb-pane-label" for={`${surface.noteScope}-${id}-lock-quote`}>Lock quote</label>');
+  const lines = source.split("\n").filter((line) => line.includes("No figure to choose from."));
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toMatch(/\{#if noCandidates\}<p class="wb-pane-label">No figure to choose from\.<\/p>\{\/if\}/);
+});
+
 test("registerAnswerSurfaces registers all seven answer names", async () => {
   const { createItemSurface } = await loadSurfaceApi();
   createItemSurface(
@@ -1276,3 +1326,58 @@ test("editing the note or choosing another action clears the note-required messa
   target.remove();
 });
 
+
+test("missingRequiredFields lists the blank boxes an action needs", async () => {
+  const { missingRequiredFields } = await loadAnswerApi();
+  const spec: ApproveRulingSpec = {
+    kind: "approve",
+    actions: ["approve", "revise", "dismiss"],
+    fields_required_for: { approve: ["reviewed", "quote"], revise: [] },
+  };
+  expect(missingRequiredFields(spec, {}, "approve")).toEqual(["quote", "reviewed"]);
+  expect(missingRequiredFields(spec, { quote: "   ", reviewed: "v2" }, "approve")).toEqual(["quote"]);
+  expect(missingRequiredFields(spec, { quote: "q", reviewed: "v2" }, "approve")).toEqual([]);
+  expect(missingRequiredFields(spec, {}, "dismiss")).toEqual([]);
+  expect(missingRequiredFields(spec, {}, "revise")).toEqual([]);
+  expect(missingRequiredFields(spec, {}, "toString")).toEqual([]);
+  expect(missingRequiredFields({ kind: "approve" }, {}, "approve")).toEqual([]);
+  expect(missingRequiredFields({ kind: "ack", needs_quote: true }, {}, "ack")).toEqual([]);
+  expect(
+    missingRequiredFields({ kind: "ack", fields_required_for: { ack: ["quote"] } }, { quote: " " }, "ack"),
+  ).toEqual(["quote"]);
+  expect(
+    missingRequiredFields({ kind: "choice", choices: [{ value: "keep", label: "Keep" }] }, {}, "keep"),
+  ).toEqual([]);
+});
+
+test("fieldsRequiredMessage names one, two or three boxes", async () => {
+  const { fieldsRequiredMessage } = await loadAnswerApi();
+  expect(fieldsRequiredMessage(["quote"])).toBe("Quote is required.");
+  expect(fieldsRequiredMessage(["quote", "reviewed"])).toBe("Quote and Version reviewed are required.");
+  expect(fieldsRequiredMessage(["quote", "reviewed", "candidate"])).toBe(
+    "Quote, Version reviewed and Option chosen are required.",
+  );
+});
+
+test("answerValue drops hidden boxes only when fields_required_for is present", async () => {
+  const { answerValue } = await loadAnswerApi();
+  const input = {
+    kind: "approve" as const,
+    action: "dismiss",
+    quote: "q",
+    reviewed: "r",
+    candidate: "c",
+  };
+  expect(answerValue({ kind: "approve" }, input)).toEqual({
+    action: "dismiss",
+    quote: "q",
+    reviewed: "r",
+    candidate: "c",
+  });
+  expect(
+    answerValue({ kind: "approve", fields_required_for: { approve: ["reviewed"] } }, input),
+  ).toEqual({ action: "dismiss", reviewed: "r" });
+  expect(
+    answerValue({ kind: "ack", fields_required_for: {} }, { kind: "ack", action: "ack", quote: "q" }),
+  ).toEqual({ action: "ack" });
+});

@@ -23,6 +23,7 @@ _RULING_KINDS = frozenset({"choice", "tags", "conflict", "ack", "approve", "prev
 _NOTE_VALUES = frozenset({"none", "optional", "required"})
 _FEEDBACK_KINDS = frozenset({"general", "algedonic"})
 _BATCH_KINDS = frozenset({"promote_relayed", "ack", "classify"})
+_REQUIRED_FIELDS = frozenset({"quote", "reviewed", "candidate"})
 _COMPONENT_NAMES = component_names()
 _FUNCTION_NAMES = function_names()
 
@@ -500,6 +501,35 @@ def _check_note_required_for(
             )
 
 
+def _check_fields_required_for(
+    ruling: dict[str, Any], path: str, item_id: str, errors: list[Problem]
+) -> None:
+    if "fields_required_for" not in ruling:
+        return
+
+    def refuse(detail: str) -> None:
+        errors.append(_ruling_error(f"{path}.fields_required_for", item_id, "fields_required_for", detail))
+
+    kind = ruling.get("kind")
+    if kind not in {"ack", "approve"}:
+        refuse("fields_required_for is only allowed on ack and approve")
+        return
+    listed = ruling["fields_required_for"]
+    if not _is_record(listed) or not all(_is_string_array(fields) for fields in listed.values()):
+        refuse("must be an object of string arrays")
+        return
+    allowed = set(_own_action_values(ruling))
+    for action in sorted(listed, key=str):
+        fields = listed[action]
+        if action not in allowed:
+            refuse(f'"{action}" is not one of this ruling\'s actions')
+        for field in fields:
+            if field not in _REQUIRED_FIELDS:
+                refuse(f'"{field}" is not quote, reviewed or candidate')
+            elif kind == "ack" and field != "quote":
+                refuse(f'"{field}" is not allowed on ack, which may list only quote')
+
+
 def _check_conflict_candidates(
     ruling: dict[str, Any], path: str, item_id: str, errors: list[Problem]
 ) -> None:
@@ -614,6 +644,7 @@ def _check_ruling_shape(ruling: object, path: str, item_id: str, errors: list[Pr
         )
 
     _check_note_required_for(ruling, path, item_id, errors)
+    _check_fields_required_for(ruling, path, item_id, errors)
 
     kind = ruling["kind"]
     if kind == "choice":
