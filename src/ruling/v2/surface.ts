@@ -19,6 +19,8 @@ export type ItemSurface = {
   components: ReadonlyMap<string, A2uiComponent>;
   readonly ruling: RulingSpecV2;
   draft: AnswerDraft;
+  /** Called when a required box is edited. */
+  onFieldEdit?: () => void;
   setRuling(state: RulingState): void;
   dispatch(componentId: string, action: unknown): void;
 };

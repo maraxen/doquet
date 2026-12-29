@@ -16,6 +16,7 @@ import type {
   TriageMeta,
   TriageRulingItem,
 } from "../types";
+import { listsRequiredField } from "./answer";
 import type { ItemV2, PacketV2, RulingSpecV2, RulingState } from "./types";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -243,10 +244,13 @@ export function promoteRelayedEligible(item: ItemV2): boolean {
   const meta = metaOf(item);
   if (meta?.batch_kind !== "promote_relayed") return false;
   if (refusesRequiredNoteConflictPromote(item)) return false;
+  if (listsRequiredField(item.ruling)) return false;
   return meta.workflow_status === undefined || meta.workflow_status === "relayed";
 }
 
+/** A card that lists any required box is answered on its own, never in a batch. */
 export function batchEligible(item: ItemV2, states: Map<string, RulingState>): boolean {
+  if (listsRequiredField(item.ruling)) return false;
   if (isBatchEligible(asTriageItem(item, statusOf(item, states)), answersFromStates(states))) {
     if (refusesRequiredNoteConflictPromote(item)) return false;
     return true;

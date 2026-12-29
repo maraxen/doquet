@@ -22,9 +22,9 @@
     answerValue,
     asChoiceList,
     fieldsRequiredMessage,
-    hasFieldsRequiredFor,
-    missingRequiredFields,
+    listsRequiredField,
     noteBlocksDispatch,
+    shownRequiredFields,
   } from "./answer";
   import { registerAnswerSurfaces } from "./components/answers";
   import { sheetCountOf, sheetItemsOf } from "./item-adapt";
@@ -80,6 +80,7 @@
   let detectedTouch = $state(initialNarrow(browserMatchMedia()));
   const touch = $derived(touchProp ?? detectedTouch);
   let saveError = $state<string | null>(null);
+  let missingBoxError: string | null = null;
   let undoNotice = $state<string | null>(null);
   let editorHint = $state<string | null>(null);
   let showShortcuts = $state(false);
@@ -264,17 +265,21 @@
     void saveAnswer(itemId, answer, rewrite, typeof note === "string" ? note : undefined);
   }
 
+  function clearMissingBoxError(): void {
+    if (missingBoxError !== null && saveError === missingBoxError) saveError = null;
+    missingBoxError = null;
+  }
+
   function mountItems(next: PacketV2): void {
     surfaces.clear();
     states = new Map();
     for (const item of next.items) {
-      surfaces.set(
-        item.item_id,
-        createItemSurface(item, {
-          mode: next.epistemic_mode,
-          onAction: (action) => onSurfaceAction(item.item_id, action),
-        }),
-      );
+      const surface = createItemSurface(item, {
+        mode: next.epistemic_mode,
+        onAction: (action) => onSurfaceAction(item.item_id, action),
+      });
+      surface.onFieldEdit = clearMissingBoxError;
+      surfaces.set(item.item_id, surface);
       applyState(item.item_id, { status: "unruled", value: null });
     }
     lastAnswersKey = "";
@@ -417,27 +422,9 @@
       if (surface) surface.draft.noteError = NOTE_REQUIRED_MESSAGE;
       return;
     }
-    const missing = missingRequiredFields(item.ruling, surface?.draft ?? {}, ruling.value);
-    if (missing.length > 0) {
-      if (surface) surface.draft.noteError = fieldsRequiredMessage(missing);
-      return;
-    }
     let payload: unknown = ruling.value;
     if (item.ruling.kind === "choice" && typeof ruling.value === "string") {
       payload = answerValue(item.ruling, { kind: "choice", value: ruling.value });
-    } else if (hasFieldsRequiredFor(item.ruling) && typeof ruling.value === "string") {
-      const draft = surface?.draft;
-      payload =
-        item.ruling.kind === "ack"
-          ? answerValue(item.ruling, { kind: "ack", action: ruling.value, quote: draft?.quote })
-          : answerValue(item.ruling, {
-              kind: "approve",
-              action: ruling.value,
-              figure_id: draft?.figureId,
-              quote: draft?.quote,
-              reviewed: draft?.reviewed,
-              candidate: draft?.candidate,
-            });
     }
     const answer = savedAnswerOf(item.ruling, payload, ruling.note ?? null);
     void saveAnswer(itemId, answer, null, ruling.note);
@@ -607,6 +594,25 @@
     return undefined;
   }
 
+  /** A batch save carries no box values, so any card that lists a box refuses it. */
+  function refuseListedBoxes(itemIds: string[]): boolean {
+    for (const itemId of itemIds) {
+      const item = itemById(packet, itemId);
+      if (!item || !listsRequiredField(item.ruling)) continue;
+      const fields = shownRequiredFields(item.ruling);
+      const message = fieldsRequiredMessage(fields);
+      const surface = surfaces.get(itemId);
+      if (surface) {
+        surface.draft.missingFields = fields;
+        surface.draft.noteError = message;
+      }
+      saveError = message;
+      missingBoxError = message;
+      return true;
+    }
+    return false;
+  }
+
   async function onBatch(itemIds: string[], value: unknown, note = ""): Promise<boolean | string[]> {
     if (paging) return false;
     for (const itemId of itemIds) {
@@ -619,19 +625,7 @@
         return false;
       }
     }
-    for (const itemId of itemIds) {
-      const item = itemById(packet, itemId);
-      if (!item) continue;
-      // A batch save carries no box values, so any listed box refuses it.
-      const missing = missingRequiredFields(item.ruling, {}, value);
-      if (missing.length > 0) {
-        const message = fieldsRequiredMessage(missing);
-        const surface = surfaces.get(itemId);
-        if (surface) surface.draft.noteError = message;
-        saveError = message;
-        return false;
-      }
-    }
+    if (refuseListedBoxes(itemIds)) return false;
     saveError = null;
     const jobs = itemIds
       .map((id) => jobForChoice(id, value, note))
@@ -728,6 +722,7 @@
   async function onPromoteRelayed(itemIds: string[]): Promise<boolean> {
     if (paging) return false;
     if (itemIds.length === 0) return false;
+    if (refuseListedBoxes(itemIds)) return false;
     if (busy) {
       if (promoteQueued) return false;
       promoteQueued = true;

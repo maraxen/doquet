@@ -309,5 +309,54 @@
         "message": "Item \"item-1\" ruling fields_required_for \"candidate\" is not allowed on ack, which may list only quote"
       }
     ]
+  },
+  {
+    "name": "problems are sorted by action name",
+    "ruling": {
+      "kind": "approve",
+      "actions": [
+        "a"
+      ],
+      "fields_required_for": {
+        "c": [],
+        "b": [],
+        "9": [],
+        "10": [],
+        "Ａ": [],
+        "😀": []
+      }
+    },
+    "errors": [
+      {
+        "code": "bad_ruling",
+        "path": "$.items[0].ruling.fields_required_for",
+        "message": "Item \"item-1\" ruling fields_required_for \"10\" is not one of this ruling's actions"
+      },
+      {
+        "code": "bad_ruling",
+        "path": "$.items[0].ruling.fields_required_for",
+        "message": "Item \"item-1\" ruling fields_required_for \"9\" is not one of this ruling's actions"
+      },
+      {
+        "code": "bad_ruling",
+        "path": "$.items[0].ruling.fields_required_for",
+        "message": "Item \"item-1\" ruling fields_required_for \"b\" is not one of this ruling's actions"
+      },
+      {
+        "code": "bad_ruling",
+        "path": "$.items[0].ruling.fields_required_for",
+        "message": "Item \"item-1\" ruling fields_required_for \"c\" is not one of this ruling's actions"
+      },
+      {
+        "code": "bad_ruling",
+        "path": "$.items[0].ruling.fields_required_for",
+        "message": "Item \"item-1\" ruling fields_required_for \"Ａ\" is not one of this ruling's actions"
+      },
+      {
+        "code": "bad_ruling",
+        "path": "$.items[0].ruling.fields_required_for",
+        "message": "Item \"item-1\" ruling fields_required_for \"😀\" is not one of this ruling's actions"
+      }
+    ]
   }
 ]

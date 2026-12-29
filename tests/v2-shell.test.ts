@@ -5478,10 +5478,14 @@ function fieldsItem(itemId: string, ruling: ItemV2["ruling"], data: Record<strin
   };
 }
 
-async function mountFields(items: ItemV2[], view: "list" | "board" = "board") {
+async function mountFields(
+  items: ItemV2[],
+  view: "list" | "board" = "board",
+  componentPath = "src/ruling/v2/V2Shell.svelte",
+) {
   const packet = v2Packet(items, { views: [{ id: view, type: view }], default_view: view });
   const channel = await liveLocalChannel(packet);
-  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+  const mounted = await mountClient(componentPath, {
     packet,
     channelFactory: () => channel,
   });
@@ -5658,26 +5662,219 @@ test("fields_required_for does not save a hidden prefilled box", async () => {
   close();
 });
 
-test("fields_required_for refuses a batch save that includes a card needing a box", async () => {
-  const plain = ackBatchItem("batch-plain");
-  const needing = ackBatchItem("batch-needs");
-  (needing.ruling as { fields_required_for?: Record<string, string[]> }).fields_required_for = {
-    ack: ["quote"],
+function batchFieldsItem(
+  itemId: string,
+  ruling: ItemV2["ruling"],
+  batchKind: "ack" | "classify" | "promote_relayed",
+): ItemV2 {
+  const item = fieldsItem(itemId, ruling);
+  item.data.agent = {
+    triage_meta: {
+      batch_kind: batchKind,
+      workflow_status: batchKind === "promote_relayed" ? "relayed" : "open",
+      ...(batchKind === "promote_relayed" ? { relayed_candidates: [{ ruling_id: "r1", verdicts: {} }] } : {}),
+    },
   };
-  const { channel, mounted, close } = await mountFields([needing, plain], "list");
-  typeField(fieldBox(mounted.target, "Quote"), "filled in", mounted.flushSync);
-  checkboxFor(mounted.target, "batch-plain")?.click();
+  return item;
+}
+
+type ViewHostCalls = {
+  onBatch: (ids: string[], value: unknown, note?: string) => Promise<boolean | string[]>;
+  onPromoteRelayed: (ids: string[]) => Promise<boolean>;
+};
+
+/** Mounts the shell and hands back the callbacks it gives its views. */
+async function mountFieldsWithCalls(items: ItemV2[]) {
+  const probePath = "src/ruling/v2/V2ShellProbe.svelte";
+  if (!(globalThis as { __v2ShellCompiled?: boolean }).__v2ShellCompiled) {
+    compileClientCardTree(clientOut);
+    retargetSvelteClientImports(clientOut);
+    (globalThis as { __v2ShellCompiled?: boolean }).__v2ShellCompiled = true;
+  }
+  const dir = join(clientOut, "src/ruling/v2");
+  writeFileSync(
+    join(dir, "views/ViewHostProbe.js"),
+    `import ViewHost from "./ViewHost.svelte.js";
+export default function (anchor, props) {
+  globalThis.__viewHostCalls = props;
+  return ViewHost(anchor, props);
+}
+`,
+  );
+  const shell = readFileSync(join(dir, "V2Shell.svelte.js"), "utf8");
+  const probe = shell.replace("./views/ViewHost.svelte.js", "./views/ViewHostProbe.js");
+  expect(probe).not.toBe(shell);
+  writeFileSync(join(clientOut, `${probePath}.js`), probe);
+  const result = await mountFields(items, "board", probePath);
+  const calls = (globalThis as { __viewHostCalls?: ViewHostCalls }).__viewHostCalls!;
+  return { ...result, calls };
+}
+
+function pageBanner(root: HTMLElement): string | null {
+  return root.querySelector(":scope > .wb-banner.bad[role='alert']")?.textContent ?? null;
+}
+
+test("a card that lists a box has no batch checkbox and is left out of a range selection", async () => {
+  const plainAck: ItemV2["ruling"] = { kind: "ack", actions: ["reapprove", "dismiss"] };
+  const plainApprove: ItemV2["ruling"] = { kind: "approve", actions: ["approve", "dismiss"] };
+  const { channel, mounted, close } = await mountFields(
+    [
+      batchFieldsItem("sel-1", plainAck, "ack"),
+      batchFieldsItem("sel-2", { ...plainAck, fields_required_for: { reapprove: ["quote"] } }, "ack"),
+      batchFieldsItem("sel-3", { ...plainAck, fields_required_for: {} }, "ack"),
+      batchFieldsItem("sel-4", { ...plainAck, fields_required_for: { reapprove: [] } }, "ack"),
+      batchFieldsItem("sel-5", { ...plainAck, fields_required_for: { dismiss: ["quote"] } }, "promote_relayed"),
+      batchFieldsItem("sel-6", { ...plainApprove, fields_required_for: { approve: ["reviewed"] } }, "promote_relayed"),
+      batchFieldsItem("sel-7", { ...plainApprove, fields_required_for: { approve: [] } }, "promote_relayed"),
+      batchFieldsItem("sel-8", { ...plainAck, fields_required_for: { dismiss: ["quote"] } }, "classify"),
+    ],
+    "list",
+  );
+  for (const id of ["sel-2", "sel-5", "sel-6", "sel-8"]) {
+    expect(checkboxFor(mounted.target, id) === null).toBe(true);
+  }
+  for (const id of ["sel-1", "sel-3", "sel-4", "sel-7"]) {
+    expect(checkboxFor(mounted.target, id)).not.toBeNull();
+  }
+  checkboxFor(mounted.target, "sel-1")?.click();
   mounted.flushSync();
-  checkboxFor(mounted.target, "batch-needs")?.click();
+  checkboxFor(mounted.target, "sel-4")?.dispatchEvent(
+    new window.MouseEvent("click", { bubbles: true, shiftKey: true }),
+  );
   mounted.flushSync();
+  expect(mounted.target.querySelector(".wb-batch-bar strong")?.textContent).toBe("3 selected");
   clickButton(mounted.target, "Acknowledge selected");
-  await settle();
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  await waitFor(() => ["sel-1", "sel-3", "sel-4"].every((id) => channel.snapshot?.answers[id]?.answer !== undefined));
+  expect(channel.snapshot?.answers["sel-2"]?.answer).toBeUndefined();
+  close();
+});
+
+test("fields_required_for refuses a batch save that includes a card needing a box", async () => {
+  const plain = batchFieldsItem("batch-plain", { kind: "ack", actions: ["reapprove", "dismiss"] }, "ack");
+  const needing = batchFieldsItem(
+    "batch-needs",
+    { kind: "ack", actions: ["reapprove", "dismiss"], fields_required_for: { reapprove: ["quote"] } },
+    "ack",
+  );
+  const { channel, mounted, calls, close } = await mountFieldsWithCalls([plain, needing]);
+  typeField(fieldBox(mounted.target, "Quote"), "filled in", mounted.flushSync);
+  for (const value of ["ack", "dismiss", "reapprove", "keep", { action: "ack" }]) {
+    expect(await calls.onBatch(["batch-plain", "batch-needs"], value)).toBe(false);
+    mounted.flushSync();
+    expect(channel.snapshot?.answers["batch-plain"]?.answer).toBeUndefined();
+    expect(channel.snapshot?.answers["batch-needs"]?.answer).toBeUndefined();
+    expect(pageBanner(mounted.target)).toBe("Quote is required.");
+    expect(fieldsCard(mounted.target, "batch-plain").querySelector("[role='alert']")).toBeNull();
+  }
+  expect(await calls.onBatch(["batch-plain"], "ack")).toEqual(["batch-plain"]);
+  close();
+});
+
+test("fields_required_for refuses a relayed promotion that includes a card needing a box", async () => {
+  const plain = batchFieldsItem("rel-plain", { kind: "approve" }, "promote_relayed");
+  const needing = batchFieldsItem(
+    "rel-needs",
+    { kind: "approve", fields_required_for: { approve: ["reviewed"] } },
+    "promote_relayed",
+  );
+  const { channel, mounted, calls, close } = await mountFieldsWithCalls([plain, needing]);
+  expect(await calls.onPromoteRelayed(["rel-plain", "rel-needs"])).toBe(false);
   mounted.flushSync();
-  expect(channel.snapshot?.answers["batch-plain"]?.answer).toBeUndefined();
-  expect(channel.snapshot?.answers["batch-needs"]?.answer).toBeUndefined();
-  expect(alertText(mounted.target)).toContain("Quote is required.");
-  expect(fieldsCard(mounted.target, "batch-plain").querySelector("[role='alert']")).toBeNull();
+  expect(channel.snapshot?.answers["rel-plain"]?.answer).toBeUndefined();
+  expect(channel.snapshot?.answers["rel-needs"]?.answer).toBeUndefined();
+  expect(pageBanner(mounted.target)).toBe("Version reviewed is required.");
+  expect(await calls.onPromoteRelayed(["rel-plain"])).toBe(true);
+  close();
+});
+
+test("typing in a box clears the page banner only when it came from a missing box", async () => {
+  const plain = batchFieldsItem("banner-plain", { kind: "ack", actions: ["ack"] }, "ack");
+  const needing = batchFieldsItem(
+    "banner-needs",
+    { kind: "ack", actions: ["ack", "dismiss"], fields_required_for: { dismiss: ["quote"] } },
+    "ack",
+  );
+  const noted = batchFieldsItem("banner-note", { kind: "ack", actions: ["ack"], note: "required" }, "ack");
+  const { mounted, calls, close } = await mountFieldsWithCalls([plain, needing, noted]);
+  const quote = fieldBox(mounted.target, "Quote");
+  expect(await calls.onBatch(["banner-plain", "banner-needs"], "ack")).toBe(false);
+  mounted.flushSync();
+  expect(pageBanner(mounted.target)).toBe("Quote is required.");
+  typeField(quote, "words", mounted.flushSync);
+  expect(pageBanner(mounted.target)).toBeNull();
+
+  expect(await calls.onBatch(["banner-note"], "ack")).toBe(false);
+  mounted.flushSync();
+  expect(pageBanner(mounted.target)).toBe("A note is required.");
+  typeField(quote, "more words", mounted.flushSync);
+  expect(pageBanner(mounted.target)).toBe("A note is required.");
+  close();
+});
+
+test("onRule carries no required-box handling, which only choice rulings reach", async () => {
+  const source = readFileSync(join(import.meta.dir, "../src/ruling/v2/V2Shell.svelte"), "utf8");
+  const start = source.indexOf("function onRule(");
+  const end = source.indexOf("function onSkip(");
+  expect(start).toBeGreaterThan(-1);
+  expect(end).toBeGreaterThan(start);
+  const body = source.slice(start, end);
+  expect(body).not.toMatch(/RequiredFields|FieldsRequiredFor|kind: "ack"|kind: "approve"/);
+  const { keyMap, swipeMap } = await import("../src/ruling/v2/views/view-model");
+  for (const kind of ["ack", "approve"] as const) {
+    const item = fieldsItem("rule-1", { kind, actions: ["go"], fields_required_for: { go: ["quote"] } });
+    expect(keyMap(item).size).toBe(0);
+    expect(swipeMap(item)).toEqual({});
+  }
+});
+
+test("the no-figure message shows only when graduate_to_figure is one of the actions", async () => {
+  const { mounted, close } = await mountFields([
+    fieldsItem("fig-default", { kind: "approve", candidates: [] }),
+    fieldsItem("fig-other", { kind: "approve", actions: ["approve", "dismiss"], candidates: [] }),
+    fieldsItem("fig-own", { kind: "approve", actions: ["graduate_to_figure"], candidates: [] }),
+  ]);
+  expect(fieldsCard(mounted.target, "fig-default").textContent).not.toContain("No figure to choose from.");
+  expect(fieldsCard(mounted.target, "fig-other").textContent).not.toContain("No figure to choose from.");
+  expect(fieldsCard(mounted.target, "fig-own").textContent).toContain("No figure to choose from.");
+  close();
+});
+
+test("required boxes expose aria-required, aria-invalid and aria-describedby", async () => {
+  const { mounted, close } = await mountFields([
+    fieldsItem("aria-1", {
+      kind: "approve",
+      actions: ["approve", "dismiss"],
+      note: "optional",
+      fields_required_for: { approve: ["quote", "reviewed"], dismiss: ["quote", "candidate"] },
+    }),
+  ]);
+  const quote = fieldBox(mounted.target, "Quote");
+  const reviewed = fieldBox(mounted.target, "Version reviewed");
+  const candidate = fieldBox(mounted.target, "Option chosen");
+  expect(quote.getAttribute("aria-required")).toBe("true");
+  expect(reviewed.hasAttribute("aria-required")).toBe(false);
+  expect(candidate.hasAttribute("aria-required")).toBe(false);
+  for (const box of [quote, reviewed, candidate]) {
+    expect(box.hasAttribute("aria-invalid")).toBe(false);
+    expect(box.hasAttribute("aria-describedby")).toBe(false);
+  }
+
+  typeField(reviewed, "v1", mounted.flushSync);
+  clickButton(mounted.target, "Approve");
+  mounted.flushSync();
+  const alert = mounted.target.querySelector(".a2ui-note-error[role='alert']");
+  expect(alert?.textContent).toBe("Quote is required.");
+  expect(alert?.id).toBeTruthy();
+  expect(quote.getAttribute("aria-invalid")).toBe("true");
+  expect(quote.getAttribute("aria-describedby")).toBe(alert!.id);
+  for (const box of [reviewed, candidate]) {
+    expect(box.hasAttribute("aria-invalid")).toBe(false);
+    expect(box.hasAttribute("aria-describedby")).toBe(false);
+  }
+
+  typeField(quote, "q", mounted.flushSync);
+  expect(quote.hasAttribute("aria-invalid")).toBe(false);
+  expect(quote.hasAttribute("aria-describedby")).toBe(false);
   close();
 });
 

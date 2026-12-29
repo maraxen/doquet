@@ -465,6 +465,17 @@ function checkNoteRequiredFor(
 
 const REQUIRED_FIELDS = new Set(["quote", "reviewed", "candidate"]);
 
+/** Orders strings by code point, as Python's sorted() does. */
+function compareCodePoints(left: string, right: string): number {
+  const a = Array.from(left, (char) => char.codePointAt(0)!);
+  const b = Array.from(right, (char) => char.codePointAt(0)!);
+  const shared = Math.min(a.length, b.length);
+  for (let index = 0; index < shared; index += 1) {
+    if (a[index] !== b[index]) return a[index]! - b[index]!;
+  }
+  return a.length - b.length;
+}
+
 function checkFieldsRequiredFor(
   ruling: Record<string, unknown>,
   path: string,
@@ -485,7 +496,8 @@ function checkFieldsRequiredFor(
     return;
   }
   const allowed = new Set(ownActionValues(ruling));
-  for (const [action, fields] of Object.entries(listed)) {
+  const entries = Object.entries(listed).sort(([left], [right]) => compareCodePoints(left, right));
+  for (const [action, fields] of entries) {
     if (!allowed.has(action)) refuse(`"${action}" is not one of this ruling's actions`);
     for (const field of fields as string[]) {
       if (!REQUIRED_FIELDS.has(field)) {

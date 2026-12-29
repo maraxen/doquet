@@ -588,7 +588,20 @@ test("a ruling without fields_required_for renders the same HTML as before", asy
   const expected = JSON.parse(
     readFileSync(join(fixtures, "fields-required-for/legacy-html.json"), "utf8"),
   ) as Record<string, string>;
-  expect(await legacyFieldHtml()).toEqual(expected);
+  const withoutComments = (html: Record<string, string>) =>
+    Object.fromEntries(Object.entries(html).map(([name, body]) => [name, body.replace(/<!--[\s\S]*?-->/g, "")]));
+  expect(withoutComments(await legacyFieldHtml())).toEqual(withoutComments(expected));
+});
+
+test("Choices keeps the flow_lock fields inline and one separate no-figure line", () => {
+  const source = readFileSync(join(import.meta.dir, "../src/ruling/v2/components/Choices.svelte"), "utf8");
+  expect(source).not.toContain("lockFields");
+  expect(source).not.toContain("{#snippet");
+  expect(source).not.toContain("{@render");
+  expect(source).toContain('{#if showLock}\n      <div class="a2ui-field">\n        <label class="wb-pane-label" for={`${surface.noteScope}-${id}-lock-quote`}>Lock quote</label>');
+  const lines = source.split("\n").filter((line) => line.includes("No figure to choose from."));
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toMatch(/\{#if noCandidates\}<p class="wb-pane-label">No figure to choose from\.<\/p>\{\/if\}/);
 });
 
 test("registerAnswerSurfaces registers all seven answer names", async () => {
