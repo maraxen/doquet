@@ -15,11 +15,11 @@ Fonts live in `public/assets/fonts/` (OFL, see `OFL.txt`). Fixtures for the test
 
 JavaScript:
 
-    bun add git+https://github.com/maraxen/doquet.git#v0.4.0
+    bun add git+https://github.com/maraxen/doquet.git#v0.4.1
 
 Python:
 
-    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.4.0#subdirectory=python"
+    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.4.1#subdirectory=python"
 
 ## Packet contract
 
@@ -49,6 +49,7 @@ Each item's `ruling.kind` is one of `choice`, `tags`, `conflict`, `ack`, `approv
   - The ruling's `swipe.right` names the primary button on choice, ack and approve. Without it, a choice whose own swipe is `"right"` is primary.
   - The ruling's `swipe` makes no gesture for a choice ruling.
   - A stack swipe counts only for a one-finger touch or a pen drag.
+- `candidates` on an `approve` ruling: when the list is empty, the `graduate_to_figure` button is disabled and the card says "No figure to choose from."
 - `irreversible` stops the choice from being styled as primary and gives its button the warning colours. It does not stop a swipe or a key from saving it.
 
 ### Optional display fields
@@ -75,7 +76,7 @@ The first button reads "Seen, no action". The second reads "Promote to spec", fr
 
 A doquet/2 packet names `"schema": "doquet/2"` and carries one card tree per item. Bindings use `{"@path": "..."}`.
 
-A ruling may set `note` to `"none"`, `"optional"` or `"required"`. Ack, approve and choice rulings may also set `note_required_for` to the action or choice values that need a non-blank note. The page shows the note field whenever that list is non-empty, labels it with the matching button text, and refuses to save a listed action until the note is filled. `note: "required"` still means every action. `note: "none"` with a non-empty list is refused. A conflict ruling may set `candidates` to earlier rulings (`ruling_id`, `verdicts`, optional `rewrite` or `owner_rewrite`). The conflict card lists each candidate with a Promote candidate button that saves `{tags, promoted_from_ruling_id}` and the candidate rewrite. Blind packets refuse a conflict ruling that carries candidates.
+A ruling may set `note` to `"none"`, `"optional"` or `"required"`. Ack, approve and choice rulings may also set `note_required_for` to the action or choice values that need a non-blank note. The page shows the note field whenever that list is non-empty, labels it with the matching button text, and refuses to save a listed action until the note is filled. `note: "required"` still means every action. `note: "none"` with a non-empty list is refused. Ack and approve rulings may set `fields_required_for`, an object that maps each action value to the boxes it needs: `"quote"`, `"reviewed"` or `"candidate"`. An ack ruling may list only `"quote"`. An action that needs no box may be left out or given `[]`. When this key is present, the card shows only the boxes that some action lists, as Quote, Version reviewed and Option chosen, and `needs_quote` and `flow_lock` no longer choose the boxes. Each label says which actions need that box. A listed action is not saved while one of its boxes is blank or holds only spaces. The saved answer keeps values only from the boxes shown. A batch save is refused when the action of any selected card lists a box. A conflict ruling may set `candidates` to earlier rulings (`ruling_id`, `verdicts`, optional `rewrite` or `owner_rewrite`). The conflict card lists each candidate with a Promote candidate button that saves `{tags, promoted_from_ruling_id}` and the candidate rewrite. Blind packets refuse a conflict ruling that carries candidates.
 
 ```json
 {
@@ -226,6 +227,13 @@ Python:
     uv run --directory python pytest tests/test_packet_v2.py
 
 ## Changes
+
+### 0.4.1
+
+- Ack and approve rulings may set `fields_required_for` to name the boxes each action needs. The card shows only those boxes and does not save an action while one of them is blank.
+- A batch save is refused when a selected card's action needs a box.
+- An approve ruling with an empty `candidates` list disables `graduate_to_figure` and says there is no figure to choose from.
+- The Python `ack()` and `approve()` helpers accept `fields_required_for`.
 
 ### 0.4.0
 

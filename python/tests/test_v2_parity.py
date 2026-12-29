@@ -103,3 +103,19 @@ def test_blind_fold_nfkc_key() -> None:
     assert any(problem.code == "blind_leak" for problem in problems)
     joined = "\n".join(problem.message for problem in problems)
     assert "ｓｕｂｊｅｃｔ_ｋｅｙ" in joined
+
+
+_FIELDS_REQUIRED_FOR_CASES = json.loads(
+    (FIXTURE_DIR.parent / "fields-required-for" / "validation.json").read_text(encoding="utf-8")
+)
+
+
+@pytest.mark.parametrize("case", _FIELDS_REQUIRED_FOR_CASES, ids=lambda case: case["name"])
+def test_fields_required_for(case: dict) -> None:
+    packet = _valid_packet(data_item={"title": "A card"})
+    packet["items"][0]["ruling"] = case["ruling"]
+    problems = [
+        {"code": problem.code, "path": problem.path, "message": problem.message}
+        for problem in validate(packet)
+    ]
+    assert problems == case["errors"]

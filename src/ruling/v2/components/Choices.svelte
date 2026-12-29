@@ -6,13 +6,19 @@
     answerValue,
     asChoiceList,
     dispatchNote,
+    fieldsRequiredMessage,
+    hasFieldsRequiredFor,
+    missingRequiredFields,
     noteBlocksDispatch,
     noteFieldLabel,
     noteFieldPlaceholder,
     noteFieldVisible,
     primaryChoice,
+    requiredFieldLabel,
+    shownRequiredFields,
   } from "../answer";
   import type { ItemSurface } from "../surface";
+  import type { RequiredField } from "../types";
 
   interface Props {
     surface: ItemSurface;
@@ -51,13 +57,22 @@
     const rec = rulingState as { status?: unknown; value?: unknown };
     return rec.status === "ruled" && typeof rec.value === "string" ? rec.value : null;
   });
-  const showQuote = $derived(spec.kind === "ack" && spec.needs_quote === true);
-  const showLock = $derived(spec.kind === "approve" && spec.flow_lock === true);
+  const perAction = $derived(hasFieldsRequiredFor(spec));
+  const requiredFields = $derived(shownRequiredFields(spec));
+  const showQuote = $derived(!perAction && spec.kind === "ack" && spec.needs_quote === true);
+  const showLock = $derived(!perAction && spec.kind === "approve" && spec.flow_lock === true);
+  const noCandidates = $derived(
+    spec.kind === "approve" && Array.isArray(spec.candidates) && spec.candidates.length === 0,
+  );
   const disabledValues = $derived(
-    spec.kind === "approve" && spec.candidates?.length && !draft.figureId
+    noCandidates || (spec.kind === "approve" && spec.candidates?.length && !draft.figureId)
       ? ["graduate_to_figure"]
       : [],
   );
+
+  function fieldId(field: RequiredField): string {
+    return `${surface.noteScope}-${id}-field-${field}`;
+  }
 
   function ruleChoice(choice: Choice): void {
     if (actionsLocked) return;
@@ -66,6 +81,13 @@
       draft.noteError = NOTE_REQUIRED_MESSAGE;
       const field = document.getElementById(noteId);
       if (field instanceof HTMLTextAreaElement) field.focus();
+      return;
+    }
+    const missing = missingRequiredFields(spec, draft, choice.value);
+    if (missing.length > 0) {
+      draft.noteError = fieldsRequiredMessage(missing);
+      const field = document.getElementById(fieldId(missing[0]!));
+      if (field instanceof HTMLInputElement) field.focus();
       return;
     }
     draft.noteError = "";
@@ -98,6 +120,39 @@
   }
 </script>
 
+{#snippet lockFields()}
+  <div class="a2ui-field">
+    <label class="wb-pane-label" for={`${surface.noteScope}-${id}-lock-quote`}>Lock quote</label>
+    <input
+      id={`${surface.noteScope}-${id}-lock-quote`}
+      type="text"
+      class="wb-input"
+      bind:value={draft.quote}
+      placeholder="Verbatim approval quote…"
+    />
+  </div>
+  <div class="a2ui-field">
+    <label class="wb-pane-label" for={`${surface.noteScope}-${id}-reviewed`}>Reviewed</label>
+    <input
+      id={`${surface.noteScope}-${id}-reviewed`}
+      type="text"
+      class="wb-input"
+      bind:value={draft.reviewed}
+      placeholder="Reviewed ref (outline/visuals)…"
+    />
+  </div>
+  <div class="a2ui-field">
+    <label class="wb-pane-label" for={`${surface.noteScope}-${id}-candidate`}>Candidate</label>
+    <input
+      id={`${surface.noteScope}-${id}-candidate`}
+      type="text"
+      class="wb-input"
+      bind:value={draft.candidate}
+      placeholder="Candidate ref (outline/visuals)…"
+    />
+  </div>
+{/snippet}
+
 {#if spec.kind === "choice" || spec.kind === "ack" || spec.kind === "approve"}
   <div class="a2ui-choices">
     {#if spec.kind === "ack" && spec.feedback_kind === "algedonic"}
@@ -114,38 +169,29 @@
           placeholder="Verbatim quote from storyboard/slide…"
         />
       </div>
+    {:else if requiredFields.length > 0}
+      {#each requiredFields as field (field)}
+        <div class="a2ui-field">
+          <label class="wb-pane-label" for={fieldId(field)}>{requiredFieldLabel(spec, field)}</label>
+          <input
+            id={fieldId(field)}
+            type="text"
+            class="wb-input"
+            bind:value={draft[field]}
+            oninput={() => {
+              draft.noteError = "";
+            }}
+          />
+        </div>
+      {/each}
     {/if}
-    {#if showLock}
-      <div class="a2ui-field">
-        <label class="wb-pane-label" for={`${surface.noteScope}-${id}-lock-quote`}>Lock quote</label>
-        <input
-          id={`${surface.noteScope}-${id}-lock-quote`}
-          type="text"
-          class="wb-input"
-          bind:value={draft.quote}
-          placeholder="Verbatim approval quote…"
-        />
-      </div>
-      <div class="a2ui-field">
-        <label class="wb-pane-label" for={`${surface.noteScope}-${id}-reviewed`}>Reviewed</label>
-        <input
-          id={`${surface.noteScope}-${id}-reviewed`}
-          type="text"
-          class="wb-input"
-          bind:value={draft.reviewed}
-          placeholder="Reviewed ref (outline/visuals)…"
-        />
-      </div>
-      <div class="a2ui-field">
-        <label class="wb-pane-label" for={`${surface.noteScope}-${id}-candidate`}>Candidate</label>
-        <input
-          id={`${surface.noteScope}-${id}-candidate`}
-          type="text"
-          class="wb-input"
-          bind:value={draft.candidate}
-          placeholder="Candidate ref (outline/visuals)…"
-        />
-      </div>
+    {#if showLock && !noCandidates}
+      {@render lockFields()}
+    {:else if showLock}
+      {@render lockFields()}
+      <p class="wb-pane-label">No figure to choose from.</p>
+    {:else if noCandidates}
+      <p class="wb-pane-label">No figure to choose from.</p>
     {/if}
     {#if showNote}
       <div class="a2ui-field">

@@ -17,7 +17,15 @@
     SavedAnswerEntry,
     WorkbenchSnapshot,
   } from "../types";
-  import { NOTE_REQUIRED_MESSAGE, answerValue, asChoiceList, noteBlocksDispatch } from "./answer";
+  import {
+    NOTE_REQUIRED_MESSAGE,
+    answerValue,
+    asChoiceList,
+    fieldsRequiredMessage,
+    hasFieldsRequiredFor,
+    missingRequiredFields,
+    noteBlocksDispatch,
+  } from "./answer";
   import { registerAnswerSurfaces } from "./components/answers";
   import { sheetCountOf, sheetItemsOf } from "./item-adapt";
   import { isSafeUrl, loadReply } from "./load";
@@ -409,9 +417,27 @@
       if (surface) surface.draft.noteError = NOTE_REQUIRED_MESSAGE;
       return;
     }
+    const missing = missingRequiredFields(item.ruling, surface?.draft ?? {}, ruling.value);
+    if (missing.length > 0) {
+      if (surface) surface.draft.noteError = fieldsRequiredMessage(missing);
+      return;
+    }
     let payload: unknown = ruling.value;
     if (item.ruling.kind === "choice" && typeof ruling.value === "string") {
       payload = answerValue(item.ruling, { kind: "choice", value: ruling.value });
+    } else if (hasFieldsRequiredFor(item.ruling) && typeof ruling.value === "string") {
+      const draft = surface?.draft;
+      payload =
+        item.ruling.kind === "ack"
+          ? answerValue(item.ruling, { kind: "ack", action: ruling.value, quote: draft?.quote })
+          : answerValue(item.ruling, {
+              kind: "approve",
+              action: ruling.value,
+              figure_id: draft?.figureId,
+              quote: draft?.quote,
+              reviewed: draft?.reviewed,
+              candidate: draft?.candidate,
+            });
     }
     const answer = savedAnswerOf(item.ruling, payload, ruling.note ?? null);
     void saveAnswer(itemId, answer, null, ruling.note);
@@ -590,6 +616,19 @@
         const surface = surfaces.get(itemId);
         if (surface) surface.draft.noteError = NOTE_REQUIRED_MESSAGE;
         saveError = NOTE_REQUIRED_MESSAGE;
+        return false;
+      }
+    }
+    for (const itemId of itemIds) {
+      const item = itemById(packet, itemId);
+      if (!item) continue;
+      // A batch save carries no box values, so any listed box refuses it.
+      const missing = missingRequiredFields(item.ruling, {}, value);
+      if (missing.length > 0) {
+        const message = fieldsRequiredMessage(missing);
+        const surface = surfaces.get(itemId);
+        if (surface) surface.draft.noteError = message;
+        saveError = message;
         return false;
       }
     }

@@ -1,0 +1,313 @@
+[
+  {
+    "name": "ack accepts quote",
+    "ruling": {
+      "kind": "ack",
+      "actions": [
+        "ack",
+        "reject"
+      ],
+      "fields_required_for": {
+        "ack": [
+          "quote"
+        ],
+        "reject": []
+      }
+    },
+    "errors": []
+  },
+  {
+    "name": "ack accepts default action",
+    "ruling": {
+      "kind": "ack",
+      "fields_required_for": {
+        "ack": [
+          "quote"
+        ]
+      }
+    },
+    "errors": []
+  },
+  {
+    "name": "approve accepts every box",
+    "ruling": {
+      "kind": "approve",
+      "fields_required_for": {
+        "approve": [
+          "quote",
+          "reviewed",
+          "candidate"
+        ]
+      }
+    },
+    "errors": []
+  },
+  {
+    "name": "approve accepts an empty object",
+    "ruling": {
+      "kind": "approve",
+      "fields_required_for": {}
+    },
+    "errors": []
+  },
+  {
+    "name": "choice is refused",
+    "ruling": {
+      "kind": "choice",
+      "choices": [
+        {
+          "value": "keep",
+          "label": "Keep"
+        }
+      ],
+      "fields_required_for": {
+        "keep": [
+          "quote"
+        ]
+      }
+    },
+    "errors": [
+      {
+        "code": "bad_ruling",
+        "path": "$.items[0].ruling.fields_required_for",
+        "message": "Item \"item-1\" ruling fields_required_for fields_required_for is only allowed on ack and approve"
+      }
+    ]
+  },
+  {
+    "name": "tags is refused",
+    "ruling": {
+      "kind": "tags",
+      "tags": [
+        "tone"
+      ],
+      "severities": [
+        "mild"
+      ],
+      "fields_required_for": {}
+    },
+    "errors": [
+      {
+        "code": "bad_ruling",
+        "path": "$.items[0].ruling.fields_required_for",
+        "message": "Item \"item-1\" ruling fields_required_for fields_required_for is only allowed on ack and approve"
+      }
+    ]
+  },
+  {
+    "name": "conflict is refused",
+    "ruling": {
+      "kind": "conflict",
+      "fields_required_for": {}
+    },
+    "errors": [
+      {
+        "code": "bad_ruling",
+        "path": "$.items[0].ruling.fields_required_for",
+        "message": "Item \"item-1\" ruling fields_required_for fields_required_for is only allowed on ack and approve"
+      }
+    ]
+  },
+  {
+    "name": "preview is refused",
+    "ruling": {
+      "kind": "preview",
+      "fields_required_for": {}
+    },
+    "errors": [
+      {
+        "code": "bad_ruling",
+        "path": "$.items[0].ruling.fields_required_for",
+        "message": "Item \"item-1\" ruling fields_required_for fields_required_for is only allowed on ack and approve"
+      }
+    ]
+  },
+  {
+    "name": "null is refused",
+    "ruling": {
+      "kind": "ack",
+      "fields_required_for": null
+    },
+    "errors": [
+      {
+        "code": "bad_ruling",
+        "path": "$.items[0].ruling.fields_required_for",
+        "message": "Item \"item-1\" ruling fields_required_for must be an object of string arrays"
+      }
+    ]
+  },
+  {
+    "name": "array is refused",
+    "ruling": {
+      "kind": "approve",
+      "fields_required_for": [
+        "quote"
+      ]
+    },
+    "errors": [
+      {
+        "code": "bad_ruling",
+        "path": "$.items[0].ruling.fields_required_for",
+        "message": "Item \"item-1\" ruling fields_required_for must be an object of string arrays"
+      }
+    ]
+  },
+  {
+    "name": "string is refused",
+    "ruling": {
+      "kind": "ack",
+      "fields_required_for": "quote"
+    },
+    "errors": [
+      {
+        "code": "bad_ruling",
+        "path": "$.items[0].ruling.fields_required_for",
+        "message": "Item \"item-1\" ruling fields_required_for must be an object of string arrays"
+      }
+    ]
+  },
+  {
+    "name": "non-array value is refused",
+    "ruling": {
+      "kind": "approve",
+      "fields_required_for": {
+        "approve": "quote"
+      }
+    },
+    "errors": [
+      {
+        "code": "bad_ruling",
+        "path": "$.items[0].ruling.fields_required_for",
+        "message": "Item \"item-1\" ruling fields_required_for must be an object of string arrays"
+      }
+    ]
+  },
+  {
+    "name": "non-string entry is refused",
+    "ruling": {
+      "kind": "approve",
+      "fields_required_for": {
+        "approve": [
+          1
+        ]
+      }
+    },
+    "errors": [
+      {
+        "code": "bad_ruling",
+        "path": "$.items[0].ruling.fields_required_for",
+        "message": "Item \"item-1\" ruling fields_required_for must be an object of string arrays"
+      }
+    ]
+  },
+  {
+    "name": "unknown action is refused",
+    "ruling": {
+      "kind": "approve",
+      "fields_required_for": {
+        "reject": [
+          "quote"
+        ]
+      }
+    },
+    "errors": [
+      {
+        "code": "bad_ruling",
+        "path": "$.items[0].ruling.fields_required_for",
+        "message": "Item \"item-1\" ruling fields_required_for \"reject\" is not one of this ruling's actions"
+      }
+    ]
+  },
+  {
+    "name": "unknown action on ack is refused",
+    "ruling": {
+      "kind": "ack",
+      "actions": [
+        "ack"
+      ],
+      "fields_required_for": {
+        "dismiss": []
+      }
+    },
+    "errors": [
+      {
+        "code": "bad_ruling",
+        "path": "$.items[0].ruling.fields_required_for",
+        "message": "Item \"item-1\" ruling fields_required_for \"dismiss\" is not one of this ruling's actions"
+      }
+    ]
+  },
+  {
+    "name": "unknown box is refused",
+    "ruling": {
+      "kind": "approve",
+      "fields_required_for": {
+        "approve": [
+          "note"
+        ]
+      }
+    },
+    "errors": [
+      {
+        "code": "bad_ruling",
+        "path": "$.items[0].ruling.fields_required_for",
+        "message": "Item \"item-1\" ruling fields_required_for \"note\" is not quote, reviewed or candidate"
+      }
+    ]
+  },
+  {
+    "name": "unknown box on ack is refused",
+    "ruling": {
+      "kind": "ack",
+      "fields_required_for": {
+        "ack": [
+          "note"
+        ]
+      }
+    },
+    "errors": [
+      {
+        "code": "bad_ruling",
+        "path": "$.items[0].ruling.fields_required_for",
+        "message": "Item \"item-1\" ruling fields_required_for \"note\" is not quote, reviewed or candidate"
+      }
+    ]
+  },
+  {
+    "name": "reviewed on ack is refused",
+    "ruling": {
+      "kind": "ack",
+      "fields_required_for": {
+        "ack": [
+          "reviewed"
+        ]
+      }
+    },
+    "errors": [
+      {
+        "code": "bad_ruling",
+        "path": "$.items[0].ruling.fields_required_for",
+        "message": "Item \"item-1\" ruling fields_required_for \"reviewed\" is not allowed on ack, which may list only quote"
+      }
+    ]
+  },
+  {
+    "name": "candidate on ack is refused",
+    "ruling": {
+      "kind": "ack",
+      "fields_required_for": {
+        "ack": [
+          "quote",
+          "candidate"
+        ]
+      }
+    },
+    "errors": [
+      {
+        "code": "bad_ruling",
+        "path": "$.items[0].ruling.fields_required_for",
+        "message": "Item \"item-1\" ruling fields_required_for \"candidate\" is not allowed on ack, which may list only quote"
+      }
+    ]
+  }
+]

@@ -5464,3 +5464,265 @@ test("mounting V2Shell with a channelFactory that throws BlindIsolationError sho
   mounted.unmount(mounted.instance);
   mounted.target.remove();
 });
+
+function fieldsItem(itemId: string, ruling: ItemV2["ruling"], data: Record<string, unknown> = {}): ItemV2 {
+  return {
+    item_id: itemId,
+    inputs_sha256: "a".repeat(64),
+    ruling,
+    data: { item: { title: itemId, ...data }, agent: {} },
+    card: [
+      { id: "root", component: "Card", title: { "@path": "/item/title" }, children: ["answer"] },
+      { id: "answer", component: "Choices" },
+    ],
+  };
+}
+
+async function mountFields(items: ItemV2[], view: "list" | "board" = "board") {
+  const packet = v2Packet(items, { views: [{ id: view, type: view }], default_view: view });
+  const channel = await liveLocalChannel(packet);
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+  });
+  await settle();
+  mounted.flushSync();
+  return {
+    channel,
+    mounted,
+    close: () => {
+      mounted.unmount(mounted.instance);
+      mounted.target.remove();
+      channel.destroy();
+    },
+  };
+}
+
+function fieldLabels(root: HTMLElement): string[] {
+  return [...root.querySelectorAll(".a2ui-choices label")].map((entry) => (entry.textContent ?? "").trim());
+}
+
+function fieldBox(root: HTMLElement, name: string): HTMLInputElement {
+  const label = [...root.querySelectorAll(".a2ui-choices label")].find((entry) =>
+    (entry.textContent ?? "").trim().startsWith(`${name} (`),
+  );
+  expect(label).toBeDefined();
+  const id = label?.getAttribute("for") ?? "";
+  const box = [...root.querySelectorAll("input")].find((entry) => entry.id === id);
+  expect(box).toBeDefined();
+  return box as HTMLInputElement;
+}
+
+function fieldsCard(root: HTMLElement, itemId: string): HTMLElement {
+  const card = [...root.querySelectorAll("[data-note-scope]")].find((entry) =>
+    (entry.textContent ?? "").includes(itemId),
+  );
+  expect(card).toBeDefined();
+  return card as HTMLElement;
+}
+
+test("fields_required_for shows only listed boxes in order with their labels", async () => {
+  const { mounted, close } = await mountFields([
+    fieldsItem("labels-1", {
+      kind: "approve",
+      actions: ["approve", "revise", "dismiss"],
+      labels: { approve: "Accept", revise: "Revise" },
+      flow_lock: true,
+      fields_required_for: {
+        approve: ["candidate", "quote"],
+        revise: ["quote", "candidate"],
+        dismiss: ["quote"],
+      },
+    } as ItemV2["ruling"]),
+    fieldsItem("labels-2", {
+      kind: "approve",
+      fields_required_for: { approve: ["reviewed"] },
+    }),
+    fieldsItem("labels-3", { kind: "ack", needs_quote: true, fields_required_for: {} }),
+    fieldsItem("labels-4", { kind: "ack", fields_required_for: { ack: ["quote"] } }),
+  ]);
+  expect(fieldLabels(fieldsCard(mounted.target, "labels-1"))).toEqual([
+    "Quote (required)",
+    "Option chosen (required for Accept, Revise)",
+  ]);
+  expect(fieldLabels(fieldsCard(mounted.target, "labels-2"))).toEqual([
+    "Version reviewed (required for Approve)",
+  ]);
+  expect(fieldLabels(fieldsCard(mounted.target, "labels-3"))).toEqual(["Note (optional)"]);
+  expect(fieldLabels(fieldsCard(mounted.target, "labels-4"))).toEqual(["Quote (required)", "Note (optional)"]);
+  close();
+});
+
+test("fields_required_for treats a spaces-only box as blank and typing clears the message", async () => {
+  const { channel, mounted, close } = await mountFields([
+    fieldsItem("spaces-1", { kind: "ack", actions: ["ack", "dismiss"], fields_required_for: { ack: ["quote"] } }),
+  ]);
+  const quote = fieldBox(mounted.target, "Quote");
+  typeField(quote, "   ", mounted.flushSync);
+  clickButton(mounted.target, "Ack");
+  await settle();
+  mounted.flushSync();
+  expect(channel.snapshot?.answers["spaces-1"]?.answer).toBeUndefined();
+  expect(mounted.target.querySelector(".a2ui-note-error[role='alert']")?.textContent).toBe("Quote is required.");
+  expect(document.activeElement === quote).toBe(true);
+  typeField(quote, "  the exact words ", mounted.flushSync);
+  expect(mounted.target.querySelector(".a2ui-note-error")).toBeNull();
+  clickButton(mounted.target, "Ack");
+  await waitFor(() => channel.snapshot?.answers["spaces-1"]?.answer !== undefined);
+  expect(channel.snapshot?.answers["spaces-1"]?.answer).toEqual({
+    action: "ack",
+    note: null,
+    quote: "the exact words",
+  });
+  close();
+});
+
+test("fields_required_for names two blank boxes and focuses the first blank one", async () => {
+  const { channel, mounted, close } = await mountFields([
+    fieldsItem("two-1", {
+      kind: "approve",
+      fields_required_for: { approve: ["reviewed", "quote", "candidate"] },
+    }),
+  ]);
+  const quote = fieldBox(mounted.target, "Quote");
+  const reviewed = fieldBox(mounted.target, "Version reviewed");
+  const candidate = fieldBox(mounted.target, "Option chosen");
+  typeField(candidate, "b", mounted.flushSync);
+  clickButton(mounted.target, "Approve");
+  await settle();
+  mounted.flushSync();
+  expect(channel.snapshot?.answers["two-1"]?.answer).toBeUndefined();
+  expect(alertText(mounted.target)).toBe("Quote and Version reviewed are required.");
+  expect(document.activeElement === quote).toBe(true);
+  typeField(quote, "q", mounted.flushSync);
+  typeField(candidate, "", mounted.flushSync);
+  clickButton(mounted.target, "Approve");
+  await settle();
+  mounted.flushSync();
+  expect(alertText(mounted.target)).toBe("Version reviewed and Option chosen are required.");
+  expect(document.activeElement === reviewed).toBe(true);
+  typeField(reviewed, "v1", mounted.flushSync);
+  typeField(candidate, "b", mounted.flushSync);
+  clickButton(mounted.target, "Approve");
+  await waitFor(() => channel.snapshot?.answers["two-1"]?.answer !== undefined);
+  expect(channel.snapshot?.answers["two-1"]?.answer).toEqual({
+    action: "approve",
+    quote: "q",
+    reviewed: "v1",
+    candidate: "b",
+  });
+  close();
+});
+
+test("fields_required_for reports a missing note first", async () => {
+  const { channel, mounted, close } = await mountFields([
+    fieldsItem("note-first", {
+      kind: "approve",
+      note: "required",
+      fields_required_for: { approve: ["quote"] },
+    }),
+  ]);
+  clickButton(mounted.target, "Approve");
+  await settle();
+  mounted.flushSync();
+  expect(channel.snapshot?.answers["note-first"]?.answer).toBeUndefined();
+  expect(alertText(mounted.target)).toBe("A note is required.");
+  expect(document.activeElement === cardNoteField(mounted.target)).toBe(true);
+  typeField(cardNoteField(mounted.target)!, "because", mounted.flushSync);
+  clickButton(mounted.target, "Approve");
+  await settle();
+  mounted.flushSync();
+  expect(alertText(mounted.target)).toBe("Quote is required.");
+  close();
+});
+
+test("fields_required_for does not save a hidden prefilled box", async () => {
+  const { channel, mounted, close } = await mountFields([
+    fieldsItem(
+      "hidden-1",
+      { kind: "approve", fields_required_for: { approve: ["reviewed"] } },
+      { quote: "hidden quote", reviewed: "shown version", candidate: "hidden option" },
+    ),
+    fieldsItem("hidden-2", { kind: "ack", fields_required_for: {} }, { quote: "hidden quote" }),
+  ]);
+  expect(fieldBox(mounted.target, "Version reviewed").value).toBe("shown version");
+  clickButton(fieldsCard(mounted.target, "hidden-1"), "Dismiss");
+  await waitFor(() => channel.snapshot?.answers["hidden-1"]?.answer !== undefined);
+  expect(channel.snapshot?.answers["hidden-1"]?.answer).toEqual({
+    action: "dismiss",
+    reviewed: "shown version",
+  });
+  clickButton(fieldsCard(mounted.target, "hidden-2"), "Ack");
+  await waitFor(() => channel.snapshot?.answers["hidden-2"]?.answer !== undefined);
+  expect(channel.snapshot?.answers["hidden-2"]?.answer).toEqual({ action: "ack", note: null });
+  close();
+});
+
+test("fields_required_for refuses a batch save that includes a card needing a box", async () => {
+  const plain = ackBatchItem("batch-plain");
+  const needing = ackBatchItem("batch-needs");
+  (needing.ruling as { fields_required_for?: Record<string, string[]> }).fields_required_for = {
+    ack: ["quote"],
+  };
+  const { channel, mounted, close } = await mountFields([needing, plain], "list");
+  typeField(fieldBox(mounted.target, "Quote"), "filled in", mounted.flushSync);
+  checkboxFor(mounted.target, "batch-plain")?.click();
+  mounted.flushSync();
+  checkboxFor(mounted.target, "batch-needs")?.click();
+  mounted.flushSync();
+  clickButton(mounted.target, "Acknowledge selected");
+  await settle();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  mounted.flushSync();
+  expect(channel.snapshot?.answers["batch-plain"]?.answer).toBeUndefined();
+  expect(channel.snapshot?.answers["batch-needs"]?.answer).toBeUndefined();
+  expect(alertText(mounted.target)).toContain("Quote is required.");
+  expect(fieldsCard(mounted.target, "batch-plain").querySelector("[role='alert']")).toBeNull();
+  close();
+});
+
+test("fields_required_for error on one card does not show on another", async () => {
+  const ruling: ItemV2["ruling"] = { kind: "approve", fields_required_for: { approve: ["quote"] } };
+  const { channel, mounted, close } = await mountFields([
+    fieldsItem("card-one", ruling),
+    fieldsItem("card-two", ruling),
+  ]);
+  const one = fieldsCard(mounted.target, "card-one");
+  const two = fieldsCard(mounted.target, "card-two");
+  clickButton(two, "Approve");
+  await settle();
+  mounted.flushSync();
+  expect(channel.snapshot?.answers["card-two"]?.answer).toBeUndefined();
+  expect(alertText(two)).toBe("Quote is required.");
+  expect(alertText(one)).toBe("");
+  expect(document.activeElement === fieldBox(two, "Quote")).toBe(true);
+  close();
+});
+
+test("an empty candidates list disables graduate_to_figure and says why", async () => {
+  const { channel, mounted, close } = await mountFields([
+    fieldsItem("empty-1", { kind: "approve", actions: ["graduate_to_figure", "dismiss"], candidates: [] }),
+    fieldsItem("empty-2", {
+      kind: "approve",
+      actions: ["graduate_to_figure", "dismiss"],
+      candidates: [],
+      flow_lock: true,
+    } as ItemV2["ruling"]),
+    fieldsItem("absent-1", { kind: "approve", actions: ["graduate_to_figure", "dismiss"] }),
+  ]);
+  const graduate = (root: HTMLElement) =>
+    [...root.querySelectorAll("button")].find((entry) => entry.textContent === "Graduate to figure");
+  for (const id of ["empty-1", "empty-2"]) {
+    const card = fieldsCard(mounted.target, id);
+    expect(graduate(card)?.disabled).toBe(true);
+    expect(card.textContent).toContain("No figure to choose from.");
+    graduate(card)?.click();
+    await settle();
+    expect(channel.snapshot?.answers[id]?.answer).toBeUndefined();
+  }
+  expect(fieldLabels(fieldsCard(mounted.target, "empty-2"))).toEqual(["Lock quote", "Reviewed", "Candidate"]);
+  const absent = fieldsCard(mounted.target, "absent-1");
+  expect(graduate(absent)?.disabled).toBe(false);
+  expect(absent.textContent).not.toContain("No figure to choose from.");
+  close();
+});

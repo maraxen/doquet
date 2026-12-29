@@ -47,16 +47,20 @@ export type ConflictRulingSpec = Omit<ConflictChoiceAnswerSpec, "kind"> & {
   candidates?: ConflictCandidate[];
 };
 
+export type RequiredField = "quote" | "reviewed" | "candidate";
+
 export type AckRulingSpec = Omit<AckAnswerSpec, "kind"> & {
   kind: "ack";
   note?: NoteRequirement;
   note_required_for?: string[];
+  fields_required_for?: Record<string, RequiredField[]>;
 };
 
 export type ApproveRulingSpec = Omit<ApproveAnswerSpec, "kind"> & {
   kind: "approve";
   note?: NoteRequirement;
   note_required_for?: string[];
+  fields_required_for?: Record<string, RequiredField[]>;
 };
 
 export type PreviewRulingSpec = Omit<PreviewAnswerSpec, "kind"> & {
