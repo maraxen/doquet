@@ -17,7 +17,15 @@
     SavedAnswerEntry,
     WorkbenchSnapshot,
   } from "../types";
-  import { NOTE_REQUIRED_MESSAGE, answerValue, asChoiceList, noteBlocksDispatch } from "./answer";
+  import {
+    NOTE_REQUIRED_MESSAGE,
+    answerValue,
+    asChoiceList,
+    fieldsRequiredMessage,
+    listsRequiredField,
+    noteBlocksDispatch,
+    shownRequiredFields,
+  } from "./answer";
   import { registerAnswerSurfaces } from "./components/answers";
   import { sheetCountOf, sheetItemsOf } from "./item-adapt";
   import { isSafeUrl, loadReply } from "./load";
@@ -72,6 +80,7 @@
   let detectedTouch = $state(initialNarrow(browserMatchMedia()));
   const touch = $derived(touchProp ?? detectedTouch);
   let saveError = $state<string | null>(null);
+  let missingBoxError: string | null = null;
   let undoNotice = $state<string | null>(null);
   let editorHint = $state<string | null>(null);
   let showShortcuts = $state(false);
@@ -256,17 +265,21 @@
     void saveAnswer(itemId, answer, rewrite, typeof note === "string" ? note : undefined);
   }
 
+  function clearMissingBoxError(): void {
+    if (missingBoxError !== null && saveError === missingBoxError) saveError = null;
+    missingBoxError = null;
+  }
+
   function mountItems(next: PacketV2): void {
     surfaces.clear();
     states = new Map();
     for (const item of next.items) {
-      surfaces.set(
-        item.item_id,
-        createItemSurface(item, {
-          mode: next.epistemic_mode,
-          onAction: (action) => onSurfaceAction(item.item_id, action),
-        }),
-      );
+      const surface = createItemSurface(item, {
+        mode: next.epistemic_mode,
+        onAction: (action) => onSurfaceAction(item.item_id, action),
+      });
+      surface.onFieldEdit = clearMissingBoxError;
+      surfaces.set(item.item_id, surface);
       applyState(item.item_id, { status: "unruled", value: null });
     }
     lastAnswersKey = "";
@@ -581,6 +594,25 @@
     return undefined;
   }
 
+  /** A batch save carries no box values, so any card that lists a box refuses it. */
+  function refuseListedBoxes(itemIds: string[]): boolean {
+    for (const itemId of itemIds) {
+      const item = itemById(packet, itemId);
+      if (!item || !listsRequiredField(item.ruling)) continue;
+      const fields = shownRequiredFields(item.ruling);
+      const message = fieldsRequiredMessage(fields);
+      const surface = surfaces.get(itemId);
+      if (surface) {
+        surface.draft.missingFields = fields;
+        surface.draft.noteError = message;
+      }
+      saveError = message;
+      missingBoxError = message;
+      return true;
+    }
+    return false;
+  }
+
   async function onBatch(itemIds: string[], value: unknown, note = ""): Promise<boolean | string[]> {
     if (paging) return false;
     for (const itemId of itemIds) {
@@ -593,6 +625,7 @@
         return false;
       }
     }
+    if (refuseListedBoxes(itemIds)) return false;
     saveError = null;
     const jobs = itemIds
       .map((id) => jobForChoice(id, value, note))
@@ -689,6 +722,7 @@
   async function onPromoteRelayed(itemIds: string[]): Promise<boolean> {
     if (paging) return false;
     if (itemIds.length === 0) return false;
+    if (refuseListedBoxes(itemIds)) return false;
     if (busy) {
       if (promoteQueued) return false;
       promoteQueued = true;

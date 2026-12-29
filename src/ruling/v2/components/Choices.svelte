@@ -6,13 +6,20 @@
     answerValue,
     asChoiceList,
     dispatchNote,
+    fieldAlwaysRequired,
+    fieldsRequiredMessage,
+    hasFieldsRequiredFor,
+    missingRequiredFields,
     noteBlocksDispatch,
     noteFieldLabel,
     noteFieldPlaceholder,
     noteFieldVisible,
     primaryChoice,
+    requiredFieldLabel,
+    shownRequiredFields,
   } from "../answer";
   import type { ItemSurface } from "../surface";
+  import type { RequiredField } from "../types";
 
   interface Props {
     surface: ItemSurface;
@@ -51,13 +58,31 @@
     const rec = rulingState as { status?: unknown; value?: unknown };
     return rec.status === "ruled" && typeof rec.value === "string" ? rec.value : null;
   });
-  const showQuote = $derived(spec.kind === "ack" && spec.needs_quote === true);
-  const showLock = $derived(spec.kind === "approve" && spec.flow_lock === true);
+  const perAction = $derived(hasFieldsRequiredFor(spec));
+  const requiredFields = $derived(shownRequiredFields(spec));
+  const showQuote = $derived(!perAction && spec.kind === "ack" && spec.needs_quote === true);
+  const showLock = $derived(!perAction && spec.kind === "approve" && spec.flow_lock === true);
+  const noCandidates = $derived(
+    spec.kind === "approve" &&
+      Array.isArray(spec.candidates) &&
+      spec.candidates.length === 0 &&
+      choices.some((choice) => choice.value === "graduate_to_figure"),
+  );
+  const errorId = $derived(`${surface.noteScope}-${id}-error`);
+  const invalidFields = $derived.by((): RequiredField[] => {
+    const missing = draft.missingFields ?? [];
+    if (missing.length === 0 || draft.noteError !== fieldsRequiredMessage(missing)) return [];
+    return missing.filter((field) => draft[field].trim() === "");
+  });
   const disabledValues = $derived(
-    spec.kind === "approve" && spec.candidates?.length && !draft.figureId
+    noCandidates || (spec.kind === "approve" && spec.candidates?.length && !draft.figureId)
       ? ["graduate_to_figure"]
       : [],
   );
+
+  function fieldId(field: RequiredField): string {
+    return `${surface.noteScope}-${id}-field-${field}`;
+  }
 
   function ruleChoice(choice: Choice): void {
     if (actionsLocked) return;
@@ -66,6 +91,14 @@
       draft.noteError = NOTE_REQUIRED_MESSAGE;
       const field = document.getElementById(noteId);
       if (field instanceof HTMLTextAreaElement) field.focus();
+      return;
+    }
+    const missing = missingRequiredFields(spec, draft, choice.value);
+    if (missing.length > 0) {
+      draft.missingFields = missing;
+      draft.noteError = fieldsRequiredMessage(missing);
+      const field = document.getElementById(fieldId(missing[0]!));
+      if (field instanceof HTMLInputElement) field.focus();
       return;
     }
     draft.noteError = "";
@@ -114,6 +147,25 @@
           placeholder="Verbatim quote from storyboard/slide…"
         />
       </div>
+    {:else if requiredFields.length > 0}
+      {#each requiredFields as field (field)}
+        <div class="a2ui-field">
+          <label class="wb-pane-label" for={fieldId(field)}>{requiredFieldLabel(spec, field)}</label>
+          <input
+            id={fieldId(field)}
+            type="text"
+            class="wb-input"
+            bind:value={draft[field]}
+            aria-required={fieldAlwaysRequired(spec, field) ? "true" : undefined}
+            aria-invalid={invalidFields.includes(field) ? "true" : undefined}
+            aria-describedby={invalidFields.includes(field) ? errorId : undefined}
+            oninput={() => {
+              draft.noteError = "";
+              surface.onFieldEdit?.();
+            }}
+          />
+        </div>
+      {/each}
     {/if}
     {#if showLock}
       <div class="a2ui-field">
@@ -146,7 +198,7 @@
           placeholder="Candidate ref (outline/visuals)…"
         />
       </div>
-    {/if}
+    {/if}{#if noCandidates}<p class="wb-pane-label">No figure to choose from.</p>{/if}
     {#if showNote}
       <div class="a2ui-field">
         <label class="wb-pane-label" for={noteId}>
@@ -166,7 +218,7 @@
       </div>
     {/if}
     {#if draft.noteError}
-      <p class="a2ui-note-error" role="alert">{draft.noteError}</p>
+      <p id={perAction ? errorId : undefined} class="a2ui-note-error" role="alert">{draft.noteError}</p>
     {/if}
     <VerdictGroup
       {choices}

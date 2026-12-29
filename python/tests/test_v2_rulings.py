@@ -286,3 +286,11 @@ def test_new_helper_fixtures_validate() -> None:
     ):
         loaded = json.loads((FIXTURE_DIR / f"{name}.json").read_text(encoding="utf-8"))
         assert validate(loaded["packet"]) == [], name
+
+
+def test_ack_and_approve_emit_fields_required_for() -> None:
+    assert "fields_required_for" not in ack(["ack"])
+    assert "fields_required_for" not in approve()
+    assert ack(["ack"], fields_required_for={"ack": ["quote"]})["fields_required_for"] == {"ack": ["quote"]}
+    wanted = {"approve": ["quote", "reviewed", "candidate"], "dismiss": []}
+    assert approve(fields_required_for=wanted)["fields_required_for"] == wanted

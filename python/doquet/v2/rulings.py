@@ -100,6 +100,7 @@ def ack(
     require_note: bool = False,
     note: NoteRequirement | None = None,
     note_required_for: list[str] | None = None,
+    fields_required_for: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     """Return a v2 ack ruling. Fields match v1 ``AckAnswerSpec``."""
     out: dict[str, Any] = {"kind": "ack"}
@@ -117,6 +118,7 @@ def ack(
             note = "required"
     _put(out, "note", note)
     _put(out, "note_required_for", note_required_for)
+    _put(out, "fields_required_for", fields_required_for)
     return out
 
 
@@ -130,6 +132,7 @@ def approve(
     allow_dismiss: bool | None = None,
     note: NoteRequirement | None = None,
     note_required_for: list[str] | None = None,
+    fields_required_for: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     """Return a v2 approve ruling. Fields match v1 ``ApproveAnswerSpec``."""
     out: dict[str, Any] = {"kind": "approve"}
@@ -139,6 +142,7 @@ def approve(
     _put(out, "allow_dismiss", allow_dismiss)
     _put(out, "note", note)
     _put(out, "note_required_for", note_required_for)
+    _put(out, "fields_required_for", fields_required_for)
     return out
 
 

@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { isSafeUrl, loadPacket, loadReply, packetFromReply } from "../src/ruling/v2/load";
 import type { PacketV2 } from "../src/ruling/v2/types";
 
@@ -1347,6 +1349,18 @@ test("bad_ruling: note_required_for values must be the ruling's own actions", ()
     "$.items[0].ruling.note_required_for",
   );
 });
+
+const fieldsRequiredForCases = JSON.parse(
+  readFileSync(join(import.meta.dir, "../fixtures/ruling/fields-required-for/validation.json"), "utf8"),
+) as Array<{ name: string; ruling: unknown; errors: Array<{ code: string; path: string; message: string }> }>;
+
+for (const entry of fieldsRequiredForCases) {
+  test(`fields_required_for: ${entry.name}`, () => {
+    const result = loadPacket(packetWithRuling(entry.ruling));
+    const errors = result.ok ? [] : result.errors.map(({ code, path, message }) => ({ code, path, message }));
+    expect(errors).toEqual(entry.errors);
+  });
+}
 
 test("packetFromReply unwraps a doquet/2 packet and copies reply fields", () => {
   const packet = validChoicePacket();

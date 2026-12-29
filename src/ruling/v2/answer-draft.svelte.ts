@@ -1,6 +1,6 @@
 import { isSavedSkip, packetPrefill, restoredDrafts, savedEntryIsFine } from "../draft-state";
 import type { SavedAnswerEntry } from "../types";
-import type { RulingSpecV2 } from "./types";
+import type { RequiredField, RulingSpecV2 } from "./types";
 
 export type AnswerDraft = {
   note: string;
@@ -13,6 +13,8 @@ export type AnswerDraft = {
   figureId: string;
   unavailableFigureId: string;
   noteError: string;
+  /** Boxes named by the last missing-box message. */
+  missingFields?: RequiredField[];
 };
 
 function emptyDraft(): AnswerDraft {
@@ -27,6 +29,7 @@ function emptyDraft(): AnswerDraft {
     figureId: "",
     unavailableFigureId: "",
     noteError: "",
+    missingFields: [],
   };
 }
 

@@ -125,6 +125,13 @@
           "type": "array",
           "items": { "type": "string" }
         },
+        "fields_required_for": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": { "type": "string", "enum": ["quote", "reviewed", "candidate"] }
+          }
+        },
         "candidates": { "type": "array" },
         "allow_dismiss": { "type": "boolean" },
         "command": { "type": "string" }

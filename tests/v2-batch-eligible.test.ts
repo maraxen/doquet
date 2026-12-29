@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { batchEligible } from "../src/ruling/v2/item-adapt";
+import { batchEligible, promoteRelayedEligible } from "../src/ruling/v2/item-adapt";
 import type { ItemV2, RulingSpecV2 } from "../src/ruling/v2/types";
 
 type BatchKind = "promote_relayed" | "ack" | "classify";
@@ -299,4 +299,28 @@ test("batchEligible matches 0.3.0 except required-note conflict promote_relayed"
     }
   }
   expect(mismatches).toEqual([]);
+});
+
+function withFields(row: Row, fields: Record<string, string[]>): ItemV2 {
+  const item = itemOf(row);
+  item.ruling = { ...item.ruling, fields_required_for: fields } as RulingSpecV2;
+  return item;
+}
+
+test("a card that lists any box in fields_required_for is not batch eligible", () => {
+  const rows = ROWS.filter((row) => row.kind === "ack" || row.kind === "approve");
+  for (const row of rows) {
+    const action = row.kind === "ack" ? "ack" : "approve";
+    const listed = withFields(row, { dismiss: ["quote"] });
+    expect(batchEligible(listed, new Map())).toBe(false);
+    expect(promoteRelayedEligible(listed)).toBe(false);
+    expect(batchEligible(withFields(row, { [action]: ["quote"] }), new Map())).toBe(false);
+
+    for (const empty of [{}, { [action]: [], dismiss: [] }]) {
+      const plain = itemOf(row);
+      const none = withFields(row, empty);
+      expect(batchEligible(none, new Map())).toBe(row.eligible);
+      expect(promoteRelayedEligible(none)).toBe(promoteRelayedEligible(plain));
+    }
+  }
 });
