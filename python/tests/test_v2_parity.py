@@ -119,3 +119,16 @@ def test_fields_required_for(case: dict) -> None:
         for problem in validate(packet)
     ]
     assert problems == case["errors"]
+
+
+def test_fields_required_for_mixed_keys_reports_problem() -> None:
+    packet = _valid_packet(data_item={"title": "A card"})
+    packet["items"][0]["ruling"] = {
+        "kind": "approve",
+        "fields_required_for": {1: ["quote"], "approve": []},
+    }
+    problems = validate(packet)
+    assert any(
+        problem.code == "bad_ruling" and problem.path.endswith(".ruling.fields_required_for")
+        for problem in problems
+    )

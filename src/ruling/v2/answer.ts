@@ -280,6 +280,7 @@ export function fieldsRequiredMessage(fields: readonly RequiredField[]): string 
   if (names.length === 1) return `${names[0]} is required.`;
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} are required.`;
 }
+
 export function dispatchNote(note: string): string | null {
   const trimmed = note.trim();
   return trimmed === "" ? null : trimmed;

@@ -519,7 +519,7 @@ def _check_fields_required_for(
         refuse("must be an object of string arrays")
         return
     allowed = set(_own_action_values(ruling))
-    for action in sorted(listed):
+    for action in sorted(listed, key=str):
         fields = listed[action]
         if action not in allowed:
             refuse(f'"{action}" is not one of this ruling\'s actions')
