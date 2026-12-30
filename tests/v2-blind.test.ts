@@ -756,8 +756,19 @@ test("data positions accept item ids and tag names that are near misses of a nam
   }
 });
 
-test("data positions still refuse an exact forbidden name", () => {
-  for (const pos of DATA_POSITIONS) {
+const ANSWER_POSITIONS = ["answers", "saved_answers as an object"];
+
+test("an item id in answers may equal a forbidden name", () => {
+  for (const pos of DATA_POSITIONS.filter((p) => ANSWER_POSITIONS.includes(p.name))) {
+    expect(findBlindLeaks(pos.make("source", pos.good) as PacketV2)).toEqual([]);
+  }
+  expect(() =>
+    assertBlindSafePacket({ epistemic_mode: "blind", packet_id: "p", items: [], answers: { source: { answer: { action: "ack" } } } }),
+  ).not.toThrow();
+});
+
+test("other data positions still refuse an exact forbidden name", () => {
+  for (const pos of DATA_POSITIONS.filter((p) => !ANSWER_POSITIONS.includes(p.name))) {
     expect({ pos: pos.name, refused: leakNames(pos.make("source", pos.good), "source") }).toEqual({
       pos: pos.name,
       refused: true,

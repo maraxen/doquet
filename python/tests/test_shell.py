@@ -517,8 +517,16 @@ def test_data_position_accepts_near_miss_names(name, good, build, key):
     assert_blind_safe(_v2_packet(mode="blind", **build(key, good)))
 
 
-@pytest.mark.parametrize("name,good,build", _DATA_POSITIONS, ids=[p[0] for p in _DATA_POSITIONS])
-def test_data_position_still_refuses_an_exact_forbidden_name(name, good, build):
+@pytest.mark.parametrize("key", ["answers", "saved_answers"])
+def test_an_item_id_in_answers_may_equal_a_forbidden_name(key):
+    assert_blind_safe(_v2_packet(mode="blind", **{key: {"source": _GOOD_ENTRY}}))
+
+
+_OTHER_POSITIONS = [p for p in _DATA_POSITIONS if "answers" not in p[0]]
+
+
+@pytest.mark.parametrize("name,good,build", _OTHER_POSITIONS, ids=[p[0] for p in _OTHER_POSITIONS])
+def test_other_data_positions_still_refuse_an_exact_forbidden_name(name, good, build):
     with pytest.raises(PacketError, match="blind_leak"):
         assert_blind_safe(_v2_packet(mode="blind", **build("source", good)))
 

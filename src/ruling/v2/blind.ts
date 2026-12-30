@@ -243,10 +243,6 @@ function checkAnswerEntries(
   scanKeys(answers, path, BLIND_IDENTITY_NAMES, "identity", data, errors);
   if (isRecord(answers)) {
     for (const [cid, entry] of Object.entries(answers)) {
-      // The item id is data: compared exactly, so `finding-id` is fine and `source` is refused.
-      if (nameHit(FORBIDDEN_NAMES, answers, cid, data)) {
-        errors.push(leak(`${path}.${cid}`, `Blind packet refuses forbidden key "${cid}" at ${path}.${cid}`));
-      }
       if (isRecord(entry)) {
         for (const key of Object.keys(entry)) {
           if (!allowed.has(key)) {

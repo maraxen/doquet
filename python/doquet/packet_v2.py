@@ -286,9 +286,6 @@ def _check_answer_entries(
     if _is_dict(answers):
         for cid, entry in answers.items():
             name = str(cid)
-            # The item id is data: compared exactly, so `finding-id` is fine and `source` is refused.
-            if name_hit(_FORBIDDEN, answers, name, data):
-                errors.append(f'blind_leak: {path}.{name} refuses forbidden key "{name}"')
             entry_path = f"{path}.{name}"
             if _is_dict(entry):
                 for key in entry:

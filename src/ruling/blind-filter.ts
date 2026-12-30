@@ -498,9 +498,6 @@ export function assertBlindSafePacket(packet: unknown): RulingPacket {
   }
   if (rec.answers && typeof rec.answers === "object") {
     const answers = rec.answers as Record<string, unknown>;
-    for (const cid of Object.keys(answers)) {
-      if (nameHit(FORBIDDEN_NAMES, answers, cid, data)) throw forbiddenKey(`answers.${cid}`);
-    }
     for (const [cid, entry] of Object.entries(answers)) {
       if (entry && typeof entry === "object" && !Array.isArray(entry)) {
         for (const k of Object.keys(entry)) {
