@@ -159,7 +159,7 @@ The ruling pages are built on a few pieces that know nothing about rulings, so o
 </FeedHost>
 ```
 
-The page decides what is counted. A tab shows a count only when it is given one, and there is a search button only when a `tools` snippet is passed. `ui.css` styles these pieces. `ruling.css` adds only the ruling parts (progress, verdict buttons), so a page outside doquet imports `fonts.css`, `tokens.css` and `ui.css`. `fonts.css` loads the fonts from `/assets/fonts/`, so copy `public/assets/fonts/` there.
+The page decides what is counted. A tab shows a count only when it is given one, and there is a search button only when a `tools` snippet is passed. `ui.css` styles these pieces. `ruling.css` imports it and adds the ruling parts (progress, verdict buttons). A page without rulings imports `fonts.css`, `tokens.css` and `ui.css`. `fonts.css` loads the fonts from `/assets/fonts/`, so copy `public/assets/fonts/` there.
 
 ## Python API
 
@@ -254,6 +254,12 @@ Python:
     uv run --directory python pytest tests/test_packet_v2.py
 
 ## Changes
+
+### Unreleased
+
+- New exports `doquet/ui` and `doquet/ui/components/*`: the card layout without anything about rulings. See "The card layout".
+- **Breaking for TypeScript users:** `doquet/ruling/components/FeedCard.svelte` and `TabBar.svelte` moved to `doquet/ui/components/`. `FeedCard` no longer takes `item` or `blind`, and its `verdicts` snippet is now `choices`. Pass `identity={null}` on a blind page. A `TabBar` tab takes `label` instead of `tab`.
+- On a phone, the search sheet takes focus when it opens and gives it back when it closes.
 
 ### 0.4.1
 

@@ -176,6 +176,12 @@ a.rl-tab[aria-current="page"] .rl-tab-count {
   background: var(--accent-human);
 }
 
+/* On the filled current tab the accent colours are too close to tell apart. */
+.rl-tab[aria-pressed="true"] .rl-tab-dot,
+.rl-tab[aria-current="page"] .rl-tab-dot {
+  background: var(--on-accent);
+}
+
 .rl-sr {
   position: absolute;
   width: 1px;

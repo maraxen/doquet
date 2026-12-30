@@ -54,12 +54,21 @@
     toolsOpen = false;
   }
 
-  // Focus the sheet when it opens, unless something inside already took focus.
+  // Focus the sheet when it opens, unless something inside already took focus. When it closes, give
+  // focus back to what had it before, unless something else has taken it since.
   $effect(() => {
     if (!(shown && narrow)) return;
+    const opener = document.activeElement as HTMLElement | null;
     void tick().then(() => {
       if (sheetEl && !sheetEl.contains(document.activeElement)) sheetEl.focus();
     });
+    return () => {
+      void tick().then(() => {
+        const now = document.activeElement;
+        const lost = !now || now === document.body || !now.isConnected;
+        if (lost && opener?.isConnected) opener.focus();
+      });
+    };
   });
 
   const FOCUSABLE =

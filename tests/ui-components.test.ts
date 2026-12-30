@@ -134,3 +134,16 @@ test("a tab with an href is a link, marked current with aria-current; a dot has 
   expect(html).not.toContain("rl-tab-count");
   expect(html).not.toMatch(/<button[^>]*class="rl-tab"/);
 });
+
+test("ruling.css brings ui.css with it, so a page that imports only ruling.css keeps the card layout", () => {
+  const ruling = readFileSync(join(root, "src/styles/ruling.css"), "utf8");
+  // An @import after any other rule is ignored by browsers.
+  expect(ruling.replace(/\/\*[\s\S]*?\*\//g, "").trimStart()).toMatch(/^@import "\.\/ui\.css";/);
+});
+
+test("the dot on the current tab uses the colour made for the filled tab", () => {
+  const ui = readFileSync(join(root, "src/styles/ui.css"), "utf8");
+  expect(ui).toMatch(
+    /\.rl-tab\[aria-pressed="true"\] \.rl-tab-dot,\s*\.rl-tab\[aria-current="page"\] \.rl-tab-dot \{\s*background: var\(--on-accent\);/,
+  );
+});
