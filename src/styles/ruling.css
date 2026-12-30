@@ -819,6 +819,42 @@ kbd {
   border-radius: var(--radius-pill);
 }
 
+/* An option with a detail: the check mark flows inline with the label, the detail is a block below.
+   Same colour as the label (no lower opacity), so contrast is unchanged. */
+.rl-choice-has-detail {
+  text-align: center;
+}
+
+.rl-choice-label {
+  overflow-wrap: anywhere;
+}
+
+.rl-choice-detail {
+  display: block;
+  font-size: var(--text-s);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+/* Any detail in the group: one column, so each two-line button has the full width. The corners
+   are reset here because the connected-grid corner rules above assume two columns. */
+.rl-choices-detailed {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.rl-choices-detailed .rl-choice {
+  border-radius: var(--radius-l);
+}
+
+.rl-choices-detailed .rl-choice.rl-choice-pill {
+  border-radius: var(--radius-pill);
+}
+
+/* A pill's curve grows with the button's height and would cut into the lines of a long detail. */
+.rl-choices-detailed .rl-choice-has-detail.rl-choice-pill {
+  border-radius: var(--radius-xl);
+}
+
 .rl-decide {
   margin-top: var(--space-2);
 }

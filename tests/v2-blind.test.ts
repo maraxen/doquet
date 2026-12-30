@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { foldBlindKey } from "../src/ruling/blind-filter";
+import {
+  BLIND_IDENTITY_KEYS,
+  FORBIDDEN_SHOW_KEYS,
+  foldBlindKey,
+} from "../src/ruling/blind-filter";
 import { findBlindLeaks } from "../src/ruling/v2/blind";
 import { loadPacket } from "../src/ruling/v2/load";
 import type { PacketV2 } from "../src/ruling/v2/types";
@@ -554,6 +558,51 @@ test("a forbidden key hidden behind an invisible character is refused", () => {
     const key = `ver${ch}dict`;
     expectBlindRefusal(withItem({ data: { item: { title: "A card", [key]: "keep" } } }), `$.items[0].data.item.${key}`, key);
   }
+});
+
+test("a forbidden key disguised by NUL, U+2800, a space, a tab or U+3000 is refused", () => {
+  for (const ch of ["\u0000", "\u2800", " ", "\t", "\u3000"]) {
+    for (const key of [`ver${ch}dict`, `verdict${ch}`, `${ch}verdict`]) {
+      expectBlindRefusal(withItem({ data: { item: { title: "A card", [key]: "keep" } } }), `$.items[0].data.item.${key}`, key);
+    }
+  }
+});
+
+test("the wider fold leaves every forbidden and identity key unchanged", () => {
+  for (const key of [...FORBIDDEN_SHOW_KEYS, ...BLIND_IDENTITY_KEYS]) {
+    expect(foldBlindKey(key)).toBe(key);
+  }
+});
+
+test("the fold removes exactly the code points in the shared fixture, which the Python fold also matches", () => {
+  const { ranges } = JSON.parse(
+    readFileSync(join(import.meta.dir, "../fixtures/ruling/blind-fold-ranges.json"), "utf8"),
+  ) as { ranges: [string, string][] };
+  const expected = new Set<number>();
+  for (const [from, to] of ranges) {
+    for (let c = parseInt(from, 16); c <= parseInt(to, 16); c++) expected.add(c);
+  }
+  const removed: number[] = [];
+  for (let c = 0; c <= 0x10ffff; c++) {
+    if (foldBlindKey(`a${String.fromCodePoint(c)}b`) === "ab") removed.push(c);
+  }
+  expect(removed.length).toBe(expected.size);
+  expect(removed.every((c) => expected.has(c))).toBe(true);
+});
+
+test("the fold maps the same characters to plain letters as the Python fold", () => {
+  const { letters } = JSON.parse(
+    readFileSync(join(import.meta.dir, "../fixtures/ruling/blind-fold-ranges.json"), "utf8"),
+  ) as { letters: { skip: [string, string]; count: number; sha256: string } };
+  const [first, last] = letters.skip.map((code) => parseInt(code, 16)) as [number, number];
+  const lines: string[] = [];
+  for (let c = 0; c <= 0x10ffff; c++) {
+    if (c >= first && c <= last) continue;
+    const folded = foldBlindKey(String.fromCodePoint(c));
+    if (/^[a-z_]+$/.test(folded)) lines.push(`${c.toString(16)}:${folded}\n`);
+  }
+  expect(lines.length).toBe(letters.count);
+  expect(new Bun.CryptoHasher("sha256").update(lines.join("")).digest("hex")).toBe(letters.sha256);
 });
 
 test("the shared range list is exactly the invisible characters outside Cf, and all of them fold away", () => {

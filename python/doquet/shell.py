@@ -128,13 +128,25 @@ _DEFAULT_IGNORABLE_RANGES: tuple[tuple[int, int], ...] = (
 )
 
 
+# Categories JavaScript's \p{Cc} and \p{Z} cover: controls, space, and line and paragraph separators.
+_BLANK_CATEGORIES: frozenset[str] = frozenset({"Cc", "Zs", "Zl", "Zp"})
+# U+2800 BRAILLE PATTERN BLANK: category So, but it shows nothing.
+_BRAILLE_BLANK = 0x2800
+
+
 def _shows_nothing(ch: str) -> bool:
+    """True for characters the blind fold strips. Must match ``\\p{Cf}``, ``\\p{Default_Ignorable_Code_Point}``,
+    ``\\p{Cc}``, ``\\p{Z}`` and U+2800 in src/ruling/blind-filter.ts (see fixtures/ruling/blind-fold-ranges.json).
+
+    The ASCII path does not return early: space and the control characters are stripped too.
+    """
+    category = unicodedata.category(ch)
+    if category in _BLANK_CATEGORIES or ord(ch) == _BRAILLE_BLANK:
+        return True
     if ch.isascii():
         return False
     code = ord(ch)
-    return unicodedata.category(ch) == "Cf" or any(
-        first <= code <= last for first, last in _DEFAULT_IGNORABLE_RANGES
-    )
+    return category == "Cf" or any(first <= code <= last for first, last in _DEFAULT_IGNORABLE_RANGES)
 
 
 def fold_blind_key(key: str) -> str:
@@ -142,6 +154,7 @@ def fold_blind_key(key: str) -> str:
 
     Used for every blind key comparison. ``str.lower`` matches
     JavaScript ``toLowerCase`` on the forbidden and identity key set.
+    Mirrors ``foldBlindKey`` in src/ruling/blind-filter.ts.
     """
     nfkc = unicodedata.normalize("NFKC", key)
     stripped = "".join(ch for ch in nfkc if not _shows_nothing(ch))

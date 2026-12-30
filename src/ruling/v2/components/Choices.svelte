@@ -50,6 +50,15 @@
     }
     return out;
   });
+  // Display-only: a detail is never part of the saved answer.
+  const details = $derived.by(() => {
+    const out: Record<string, string> = {};
+    for (const choice of asChoiceList(spec)) {
+      if (choice.detail !== undefined) out[choice.value] = choice.detail;
+    }
+    return out;
+  });
+  const detailScope = $derived(`${surface.noteScope}-${id}`);
   const rulingState = $derived(surface.model.data.ruling);
   const chosen = $derived.by(() => {
     if (rulingState === null || typeof rulingState !== "object" || Array.isArray(rulingState)) {
@@ -231,6 +240,8 @@
         : []}
       {disabledValues}
       {hints}
+      {details}
+      {detailScope}
       onChoose={ruleChoice}
     />
   </div>

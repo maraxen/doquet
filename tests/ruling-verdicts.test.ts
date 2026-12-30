@@ -347,6 +347,79 @@ test("v2 choices dispatch the chosen value from the card", () => {
   expect(src).toContain('name: "rule"');
 });
 
+// --- option details (D2) -----------------------------------------------------------------
+
+function idOf(open: string, attr: "aria-describedby" | "aria-labelledby"): string | undefined {
+  return new RegExp(`${attr}="([^"]+)"`).exec(open)?.[1];
+}
+
+test("VerdictGroup: a detail is a second line, the button is described by it, and its label stays the name", async () => {
+  const html = await renderGroup({
+    choices: [
+      { value: "keep", label: "Keep", payload: {} },
+      { value: "revise", label: "Revise", payload: {} },
+    ],
+    details: { keep: "Costs 2 hours" },
+    detailScope: "scope-7-item-a",
+  });
+  const keep = buttons(html).find((b) => b.text.startsWith("Keep"))!;
+  expect(keep.text).toContain("Costs 2 hours");
+  const described = idOf(keep.open, "aria-describedby");
+  expect(described).toBeDefined();
+  expect(html).toMatch(new RegExp(`id="${described}"[^>]*>Costs 2 hours<`));
+  const named = idOf(keep.open, "aria-labelledby");
+  expect(named).toBeDefined();
+  expect(html).toMatch(new RegExp(`id="${named}"[^>]*>Keep<`));
+});
+
+test("VerdictGroup: a button without a detail renders as before, with no description", async () => {
+  const html = await renderGroup({
+    choices: [
+      { value: "keep", label: "Keep", payload: {} },
+      { value: "revise", label: "Revise", payload: {} },
+    ],
+    details: { keep: "Costs 2 hours" },
+    detailScope: "scope-7-item-a",
+  });
+  const revise = buttons(html).find((b) => b.text === "Revise")!;
+  expect(revise).toBeDefined();
+  expect(revise.open).not.toContain("aria-describedby");
+  expect(revise.open).not.toContain("aria-labelledby");
+  const plain = await renderGroup({
+    choices: [{ value: "revise", label: "Revise", payload: {} }],
+  });
+  expect(plain).not.toContain("Costs 2 hours");
+  expect(buttons(plain)[0]!.text).toBe("Revise");
+});
+
+test("VerdictGroup: detail ids differ between two scopes, so a board with many cards stays unique", async () => {
+  const one = await renderGroup({
+    choices: [{ value: "keep", label: "Keep", payload: {} }],
+    details: { keep: "Costs 2 hours" },
+    detailScope: "scope-1-item-a",
+  });
+  const two = await renderGroup({
+    choices: [{ value: "keep", label: "Keep", payload: {} }],
+    details: { keep: "Costs 2 hours" },
+    detailScope: "scope-1-item-b",
+  });
+  const idOne = idOf(buttons(one)[0]!.open, "aria-describedby");
+  const idTwo = idOf(buttons(two)[0]!.open, "aria-describedby");
+  expect(idOne).toBeDefined();
+  expect(idOne).not.toBe(idTwo);
+});
+
+test("VerdictGroup: a detail is rendered as text, never as markup", async () => {
+  const html = await renderGroup({
+    choices: [{ value: "keep", label: "Keep", payload: {} }],
+    details: { keep: "<b>bold</b>" },
+    detailScope: "scope-x",
+  });
+  expect(html).not.toContain("<b>bold");
+  expect(html).toContain("&lt;b");
+  expect(html).toContain("bold&lt;/b");
+});
+
 test("verdicts.ts imports only types and choices; the v2 shell stays free of triage workbench code", () => {
   const v = readFileSync(root + "/src/ruling/verdicts.ts", "utf8");
   const imports = [...v.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]);
@@ -354,5 +427,19 @@ test("verdicts.ts imports only types and choices; the v2 shell stays free of tri
   const shell = readFileSync(root + "/src/ruling/v2/V2Shell.svelte", "utf8");
   for (const w of ["triage-filter", "WaiversPreview", "Open in Editor", "TriageWorkbench"]) {
     expect(shell).not.toContain(w);
+  }
+});
+
+test("VerdictGroup: a scope with spaces still gives ids that aria references can name", async () => {
+  const html = await renderGroup({
+    choices: [{ value: "keep", label: "Keep", payload: {} }],
+    details: { keep: "Costs 2 hours" },
+    detailScope: "ns1-the choices",
+  });
+  const labelledBy = /aria-labelledby="([^"]*)"/.exec(html)![1]!;
+  const describedBy = /aria-describedby="([^"]*)"/.exec(html)![1]!;
+  for (const ref of [labelledBy, describedBy]) {
+    expect(ref).not.toMatch(/\s/);
+    expect(html).toContain(` id="${ref}"`);
   }
 });

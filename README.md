@@ -17,11 +17,11 @@ Fonts live in `public/assets/fonts/` (OFL, see `OFL.txt`). Fixtures for the test
 
 JavaScript:
 
-    bun add git+https://github.com/maraxen/doquet.git#v0.5.0
+    bun add git+https://github.com/maraxen/doquet.git#v0.6.0
 
 Python:
 
-    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.5.0#subdirectory=python"
+    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.6.0#subdirectory=python"
 
 ## Packet contract
 
@@ -79,6 +79,8 @@ The first button reads "Seen, no action". The second reads "Promote to spec", fr
 A doquet/2 packet names `"schema": "doquet/2"` and carries one card tree per item. Bindings use `{"@path": "..."}`.
 
 A ruling may set `note` to `"none"`, `"optional"` or `"required"`. Ack, approve and choice rulings may also set `note_required_for` to the action or choice values that need a non-blank note. The page shows the note field whenever that list is non-empty, labels it with the matching button text, and refuses to save a listed action until the note is filled. `note: "required"` still means every action. `note: "none"` with a non-empty list is refused. Ack and approve rulings may set `fields_required_for`, an object that maps each action value to the boxes it needs: `"quote"`, `"reviewed"` or `"candidate"`. An ack ruling may list only `"quote"`. An action that needs no box may be left out or given `[]`. When this key is present, the card shows only the boxes that some action lists, as Quote, Version reviewed and Option chosen, and `needs_quote` and `flow_lock` no longer choose the boxes. Each label says which actions need that box. A listed action is not saved while one of its boxes is blank or holds only spaces. The saved answer keeps values only from the boxes shown. A card that lists any box cannot be selected for a batch action, and a batch save or relayed promotion that includes one saves nothing. A conflict ruling may set `candidates` to earlier rulings (`ruling_id`, `verdicts`, optional `rewrite` or `owner_rewrite`). The conflict card lists each candidate with a Promote candidate button that saves `{tags, promoted_from_ruling_id}` and the candidate rewrite. Blind packets refuse a conflict ruling that carries candidates.
+
+A choice option may set `detail`, a non-blank string shown as a second, smaller line under its label, for example its cost: `{"value": "keep", "label": "Keep", "detail": "About two hours"}`. The detail is display text and is never saved, and a packet without it is unchanged. In Python, pass `detail` in an option or use `details`, as in `choice(["keep", "revise"], details={"keep": "About two hours"})`; `classify()` and `binary()` take `details` too. Blind packets may carry it too. Producers of blind pages should use the same fixed text on every card and leave out anything an agent suggested, because a detail that varies by card can sway a reviewer as a label can.
 
 ```json
 {
@@ -254,6 +256,11 @@ Python:
     uv run --directory python pytest tests/test_packet_v2.py
 
 ## Changes
+
+### 0.6.0
+
+- A choice option may carry `detail`: a second, smaller line under its label, such as its cost. It is display text and is not saved. A blank or non-string `detail` is refused with `bad_ruling`. `choice()`, `classify()` and `binary()` in Python take `details={value: text}`, and a key that names no option raises `ValueError`.
+- Blind checks refuse a forbidden key disguised with spaces, control characters or blank Braille (U+2800). A key that was accepted before only because of one of those characters is now refused. Python and TypeScript strip the same characters.
 
 ### 0.5.0
 

@@ -66,13 +66,27 @@ def _choice_entry(
     *,
     key: str | None = None,
     swipe: str | None = None,
-) -> dict[str, str]:
-    entry: dict[str, str] = {"value": value, "label": label}
+    detail: object = None,
+) -> dict[str, Any]:
+    entry: dict[str, Any] = {"value": value, "label": label}
     if key is not None:
         entry["key"] = key
     if swipe is not None:
         entry["swipe"] = swipe
+    if detail is not None:
+        # Passed through unchanged, so a bad value is refused by the validator and not dropped here.
+        entry["detail"] = detail
     return entry
+
+
+def _check_details(details: dict[str, str] | None, values: list[str]) -> dict[str, str]:
+    """Return ``details`` after refusing a key that names no option."""
+    if not details:
+        return {}
+    unknown = sorted(name for name in details if name not in values)
+    if unknown:
+        raise ValueError(f"details name no option: {', '.join(unknown)}")
+    return details
 
 
 def _display_fields(
@@ -155,25 +169,29 @@ def binary(
     irreversible: list[str] | None = None,
     note: NoteRequirement | None = None,
     note_required_for: list[str] | None = None,
+    details: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Return a choice ruling that carries ``positive`` and ``negative``.
 
     Keeping those two fields is what makes the page save the binary payload
-    ``{value}``.
+    ``{value}``. ``details={value: text}`` sets a detail line per option.
     """
     present_absent = positive == "present" and negative == "absent"
+    detail_map = _check_details(details, [positive, negative])
     choices = [
         _choice_entry(
             positive,
             _label_for(positive, labels, binary_present_absent=present_absent),
             key="y",
             swipe=_swipe_of(swipe, positive),
+            detail=detail_map.get(positive),
         ),
         _choice_entry(
             negative,
             _label_for(negative, labels, binary_present_absent=present_absent),
             key="n",
             swipe=_swipe_of(swipe, negative),
+            detail=detail_map.get(negative),
         ),
     ]
     out: dict[str, Any] = {
@@ -196,8 +214,16 @@ def choice(
     labels: dict[str, str] | None = None,
     note: NoteRequirement | None = None,
     note_required_for: list[str] | None = None,
+    details: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Return a v2 choice ruling. ``choices`` are raw values or choice objects."""
+    """Return a v2 choice ruling. ``choices`` are raw values or choice objects.
+
+    A choice object may carry ``detail``; ``details={value: text}`` sets it per option
+    and wins over an object's own ``detail``. A key that names no option raises ValueError.
+    """
+    choices = list(choices)
+    values = [str(entry["value"]) if not isinstance(entry, str) else entry for entry in choices]
+    detail_map = _check_details(details, values)
     built: list[dict[str, Any]] = []
     for entry in choices:
         if isinstance(entry, str):
@@ -205,6 +231,7 @@ def choice(
             label = _label_for(value, labels)
             key = None
             entry_swipe = _swipe_of(swipe, value)
+            entry_detail = None
         else:
             value = str(entry["value"])
             raw_label = entry.get("label")
@@ -212,7 +239,10 @@ def choice(
             key = entry.get("key") if isinstance(entry.get("key"), str) else None
             raw_swipe = entry.get("swipe")
             entry_swipe = raw_swipe if raw_swipe in ("left", "right") else _swipe_of(swipe, value)
-        built.append(_choice_entry(value, label, key=key, swipe=entry_swipe))
+            entry_detail = entry.get("detail")
+        if value in detail_map:
+            entry_detail = detail_map[value]
+        built.append(_choice_entry(value, label, key=key, swipe=entry_swipe, detail=entry_detail))
     out: dict[str, Any] = {"kind": "choice", "choices": built}
     _display_fields(out, labels=labels, swipe=swipe, irreversible=irreversible)
     _put(out, "note", note)
@@ -228,17 +258,21 @@ def classify(
     irreversible: list[str] | None = None,
     note: NoteRequirement | None = None,
     note_required_for: list[str] | None = None,
+    details: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Return a choice ruling that carries ``options``.
 
     Keeping ``options`` is what makes the page save ``{classification}``.
+    ``details={value: text}`` sets a detail line per option.
     """
     values = list(options) if options else list(_DEFAULT_CLASSIFY_OPTIONS)
+    detail_map = _check_details(details, values)
     choices = [
         _choice_entry(
             value,
             _label_for(value, labels),
             swipe=_swipe_of(swipe, value),
+            detail=detail_map.get(value),
         )
         for value in values
     ]

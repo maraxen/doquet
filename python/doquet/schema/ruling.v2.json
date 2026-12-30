@@ -76,7 +76,8 @@
         "value": { "type": "string" },
         "label": { "type": "string" },
         "key": { "type": "string" },
-        "swipe": { "type": "string", "enum": ["left", "right"] }
+        "swipe": { "type": "string", "enum": ["left", "right"] },
+        "detail": { "type": "string" }
       }
     },
     "note": { "type": "string", "enum": ["none", "optional", "required"] },

@@ -404,6 +404,28 @@ def _ruling_error(path: str, item_id: str, field: str, detail: str) -> Problem:
     return Problem("bad_ruling", path, f'Item "{item_id}" ruling {field} {detail}')
 
 
+# The characters JavaScript's String.prototype.trim() removes. A detail is blank
+# under the same rule in TypeScript (load.ts) and here, so both refuse the same values.
+_JS_TRIM_CODES = (
+    *range(0x09, 0x0E),
+    0x20,
+    0xA0,
+    0x1680,
+    *range(0x2000, 0x200B),
+    0x2028,
+    0x2029,
+    0x202F,
+    0x205F,
+    0x3000,
+    0xFEFF,
+)
+_JS_TRIM_CHARS = "".join(chr(code) for code in _JS_TRIM_CODES)
+
+
+def _is_blank_detail(value: object) -> bool:
+    return not isinstance(value, str) or value.strip(_JS_TRIM_CHARS) == ""
+
+
 def _is_string_array(value: object) -> bool:
     return isinstance(value, list) and all(isinstance(entry, str) for entry in value)
 
@@ -680,6 +702,11 @@ def _check_ruling_shape(ruling: object, path: str, item_id: str, errors: list[Pr
                 if choice["swipe"] != "left" and choice["swipe"] != "right":
                     errors.append(
                         _ruling_error(f"{choice_path}.swipe", item_id, "swipe", 'must be "left" or "right"')
+                    )
+            if "detail" in choice:
+                if _is_blank_detail(choice["detail"]):
+                    errors.append(
+                        _ruling_error(f"{choice_path}.detail", item_id, "detail", "must be a non-blank string")
                     )
             previous = values.get(choice["value"])
             if previous is not None:

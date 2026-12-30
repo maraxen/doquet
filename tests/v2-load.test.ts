@@ -464,6 +464,33 @@ test("bad_ruling: choice swipe if present must be left or right", () => {
   expect(result.errors.find((error) => error.code === "bad_ruling")?.message).toContain("swipe");
 });
 
+test("bad_ruling: choice detail, if present, must be a non-blank string", () => {
+  for (const detail of ["", "   ", 3, null]) {
+    expectLoadError(
+      packetWithRuling({
+        kind: "choice",
+        choices: [{ value: "promote", label: "Promote", detail }],
+      }),
+      "bad_ruling",
+      "item-1",
+      "$.items[0].ruling.choices[0].detail",
+    );
+  }
+});
+
+test("choice detail: a non-blank string is accepted and loads unchanged", () => {
+  const result = loadPacket(
+    packetWithRuling({
+      kind: "choice",
+      choices: [{ value: "promote", label: "Promote", detail: "Costs 2 hours" }],
+    }),
+  );
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  const ruling = result.packet.items[0].ruling;
+  expect(ruling.kind === "choice" && ruling.choices[0].detail).toBe("Costs 2 hours");
+});
+
 test("bad_ruling: choice values must be unique within the item", () => {
   expectLoadError(
     packetWithRuling({

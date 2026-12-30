@@ -5970,6 +5970,48 @@ for (const type of ["stack", "list", "board"] as const) {
   });
 }
 
+test("on a phone one Escape closes only the shortcuts dialog, and a second Escape closes the search sheet", async () => {
+  const packet = v2Packet([choiceItem("idea-1"), choiceItem("idea-2")], {
+    packet_id: "pkt-escape-layers",
+    views: [{ id: "list", type: "list" }],
+    default_view: "list",
+  });
+  const channel = createOfflineSheetChannel(channelPacketFromV2(packet), "triage");
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", {
+    packet,
+    channelFactory: () => channel,
+    touch: true,
+  });
+  // Keys go to the focused element, as they do in a browser, and bubble to window.
+  const press = async (key: string) => {
+    (document.activeElement ?? window).dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+    );
+    mounted.flushSync();
+    await settle();
+  };
+  const sheet = () => mounted.target.querySelector(".rl-sheet");
+  const dialog = () => mounted.target.querySelector('[aria-labelledby="wb-shortcuts-title"]');
+  await settle();
+  (mounted.target.querySelector(".rl-search-btn") as HTMLElement).click();
+  mounted.flushSync();
+  await settle();
+  expect(sheet()).not.toBeNull();
+
+  await press("?");
+  expect(dialog()).not.toBeNull();
+
+  await press("Escape");
+  expect(dialog()).toBeNull();
+  expect(sheet()).not.toBeNull();
+
+  await press("Escape");
+  expect(sheet()).toBeNull();
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});
+
 test("the shortcuts dialog takes focus, keeps it, and gives it back, so Enter cannot press a card button behind it", async () => {
   const packet = v2Packet([choiceItem("idea-1")], { packet_id: "pkt-dialog-focus" });
   const channel = createOfflineSheetChannel(channelPacketFromV2(packet), "triage");
