@@ -633,6 +633,11 @@ function checkRulingShape(ruling: unknown, path: string, itemId: string, errors:
           );
         }
       }
+      if ("detail" in choice && choice.detail !== undefined) {
+        if (typeof choice.detail !== "string" || choice.detail.trim() === "") {
+          errors.push(rulingError(`${choicePath}.detail`, itemId, "detail", "must be a non-blank string"));
+        }
+      }
       const previous = values.get(choice.value);
       if (previous !== undefined) {
         errors.push(

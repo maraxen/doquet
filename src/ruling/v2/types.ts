@@ -17,6 +17,8 @@ export type ChoiceSpec = {
   label: string;
   key?: string;
   swipe?: "left" | "right";
+  /** Display-only second line under the label, for example a cost. Never saved. */
+  detail?: string;
 };
 
 export type ChoiceRulingSpec = {

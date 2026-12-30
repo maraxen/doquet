@@ -292,6 +292,7 @@ export function asChoiceList(spec: RulingSpecV2): Array<{
   payload: Record<string, unknown>;
   key?: string;
   swipe?: "left" | "right";
+  detail?: string;
 }> {
   if (spec.kind === "choice") {
     return spec.choices.map((choice) => ({
@@ -300,6 +301,7 @@ export function asChoiceList(spec: RulingSpecV2): Array<{
       payload: choicePayload(spec, choice.value),
       ...(choice.key !== undefined ? { key: choice.key } : {}),
       ...(choice.swipe !== undefined ? { swipe: choice.swipe } : {}),
+      ...(choice.detail !== undefined ? { detail: choice.detail } : {}),
     }));
   }
   if (spec.kind === "ack") {
