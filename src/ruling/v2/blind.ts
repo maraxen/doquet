@@ -1,19 +1,21 @@
 import {
-  BLIND_IDENTITY_NAMES_LOOSE,
-  FORBIDDEN_NAMES_LOOSE,
+  BLIND_IDENTITY_NAMES,
+  exactKeyObjects,
+  FORBIDDEN_NAMES,
   foldBlindKey,
-  looseBlindKey,
-  looseNameSet,
+  nameHit,
+  nameSet,
 } from "../blind-filter";
+import type { NameSet } from "../blind-filter";
 import { isBinding, isCall } from "./a2ui/resolve";
 import type { LoadError, PacketV2 } from "./types";
 
 const BLIND_FACET_KEYS: ReadonlySet<string> = new Set(["deck", "surface", "adapter", "feature"]);
 const BLIND_CALLS: ReadonlySet<string> = new Set(["agreesWithSuggestion", "isRuledAs"]);
 const BLIND_DATA_ROOTS: ReadonlySet<string> = new Set(["item", "agent"]);
-const BLIND_TOP_LEVEL_KEYS: ReadonlySet<string> = new Set(["seed", "client_id_map", "packet_salt"]);
-/** The top-level names prepared for looseBlindKey lookups. */
-const BLIND_TOP_LEVEL_NAMES_LOOSE: ReadonlySet<string> = looseNameSet(BLIND_TOP_LEVEL_KEYS);
+const BLIND_TOP_LEVEL_NAMES: NameSet = nameSet(["seed", "client_id_map", "packet_salt"]);
+/** `waivers` follows the loose match: a near miss with content is refused too. */
+const WAIVERS_NAME: NameSet = nameSet(["waivers"]);
 const REVIEWER_ANSWER_KEYS: ReadonlySet<string> = new Set(["quote", "note"]);
 const SHEET_ITEM_KEYS: ReadonlySet<string> = new Set(["item_id", "text"]);
 /** Keys a saved-answer entry may hold in Blind Mode (mirrors python/doquet/shell.py). */
@@ -44,32 +46,42 @@ function nestingError(): LoadError {
   return { code: "nesting_too_deep", path: "$", message: "nesting too deep" };
 }
 
+/**
+ * Every key of every object below `value` that names an entry of `names`. A key of a data object
+ * (see exactKeyObjects) is compared exactly; any other key loosely. `data` comes from the packet.
+ */
 function scanKeys(
   value: unknown,
   path: string,
-  keys: ReadonlySet<string>,
+  names: NameSet,
   label: string,
+  data: WeakSet<object>,
   errors: LoadError[],
 ): void {
   if (Array.isArray(value)) {
     for (let i = 0; i < value.length; i++) {
-      scanKeys(value[i], `${path}[${i}]`, keys, label, errors);
+      scanKeys(value[i], `${path}[${i}]`, names, label, data, errors);
     }
     return;
   }
   if (!isRecord(value)) return;
   for (const [key, nested] of Object.entries(value)) {
     const childPath = `${path}.${key}`;
-    if (keys.has(looseBlindKey(key))) {
+    if (nameHit(names, value, key, data)) {
       errors.push(leak(childPath, `Blind packet refuses ${label} key "${key}" at ${childPath}`));
     }
-    scanKeys(nested, childPath, keys, label, errors);
+    scanKeys(nested, childPath, names, label, data, errors);
   }
 }
 
-function scanSavedAnswerForbidden(entry: unknown, path: string, errors: LoadError[]): void {
+function scanSavedAnswerForbidden(
+  entry: unknown,
+  path: string,
+  data: WeakSet<object>,
+  errors: LoadError[],
+): void {
   if (!isRecord(entry)) {
-    scanKeys(entry, path, FORBIDDEN_NAMES_LOOSE, "forbidden", errors);
+    scanKeys(entry, path, FORBIDDEN_NAMES, "forbidden", data, errors);
     return;
   }
   for (const [key, nested] of Object.entries(entry)) {
@@ -77,27 +89,26 @@ function scanSavedAnswerForbidden(entry: unknown, path: string, errors: LoadErro
     if (key === "answer" && isRecord(nested)) {
       for (const [answerKey, answerVal] of Object.entries(nested)) {
         const answerPath = `${childPath}.${answerKey}`;
-        const folded = foldBlindKey(answerKey);
-        if (REVIEWER_ANSWER_KEYS.has(folded)) {
+        // The exception keeps the exact fold: `quo-te` is not `quote` and gets no exception.
+        if (REVIEWER_ANSWER_KEYS.has(foldBlindKey(answerKey))) {
           if (answerVal === null || typeof answerVal === "string") continue;
           errors.push(
             leak(answerPath, `Blind packet refuses non-text reviewer key "${answerKey}" at ${answerPath}`),
           );
-          scanKeys(answerVal, answerPath, FORBIDDEN_NAMES_LOOSE, "forbidden", errors);
+          scanKeys(answerVal, answerPath, FORBIDDEN_NAMES, "forbidden", data, errors);
           continue;
         }
-        // REVIEWER_ANSWER_KEYS above keeps the exact fold; this name check is the loose one.
-        if (FORBIDDEN_NAMES_LOOSE.has(looseBlindKey(answerKey))) {
+        if (nameHit(FORBIDDEN_NAMES, nested, answerKey, data)) {
           errors.push(leak(answerPath, `Blind packet refuses forbidden key "${answerKey}" at ${answerPath}`));
         }
-        scanKeys(answerVal, answerPath, FORBIDDEN_NAMES_LOOSE, "forbidden", errors);
+        scanKeys(answerVal, answerPath, FORBIDDEN_NAMES, "forbidden", data, errors);
       }
       continue;
     }
-    if (FORBIDDEN_NAMES_LOOSE.has(looseBlindKey(key))) {
+    if (nameHit(FORBIDDEN_NAMES, entry, key, data)) {
       errors.push(leak(childPath, `Blind packet refuses forbidden key "${key}" at ${childPath}`));
     }
-    scanKeys(nested, childPath, FORBIDDEN_NAMES_LOOSE, "forbidden", errors);
+    scanKeys(nested, childPath, FORBIDDEN_NAMES, "forbidden", data, errors);
   }
 }
 
@@ -160,7 +171,7 @@ function checkAgent(data: unknown, itemPath: string, errors: LoadError[]): void 
   );
 }
 
-function checkFacets(facets: unknown, itemPath: string, errors: LoadError[]): void {
+function checkFacets(facets: unknown, itemPath: string, data: WeakSet<object>, errors: LoadError[]): void {
   if (!isRecord(facets)) return;
   for (const key of Object.keys(facets)) {
     if (!BLIND_FACET_KEYS.has(key)) {
@@ -172,7 +183,7 @@ function checkFacets(facets: unknown, itemPath: string, errors: LoadError[]): vo
       );
     }
   }
-  scanKeys(facets, `${itemPath}.facets`, FORBIDDEN_NAMES_LOOSE, "forbidden", errors);
+  scanKeys(facets, `${itemPath}.facets`, FORBIDDEN_NAMES, "forbidden", data, errors);
 }
 
 function checkCard(card: unknown, itemPath: string, errors: LoadError[]): void {
@@ -191,28 +202,33 @@ function checkCard(card: unknown, itemPath: string, errors: LoadError[]): void {
   }
 }
 
-function checkItemForbiddenExceptCard(item: Record<string, unknown>, itemPath: string, errors: LoadError[]): void {
+function checkItemForbiddenExceptCard(
+  item: Record<string, unknown>,
+  itemPath: string,
+  data: WeakSet<object>,
+  errors: LoadError[],
+): void {
   for (const [key, nested] of Object.entries(item)) {
     if (key === "card") continue;
     const childPath = `${itemPath}.${key}`;
-    if (FORBIDDEN_NAMES_LOOSE.has(looseBlindKey(key))) {
+    if (nameHit(FORBIDDEN_NAMES, item, key, data)) {
       errors.push(leak(childPath, `Blind packet refuses forbidden key "${key}" at ${childPath}`));
     }
-    scanKeys(nested, childPath, FORBIDDEN_NAMES_LOOSE, "forbidden", errors);
+    scanKeys(nested, childPath, FORBIDDEN_NAMES, "forbidden", data, errors);
   }
 }
 
-function checkItem(item: unknown, index: number, errors: LoadError[]): void {
+function checkItem(item: unknown, index: number, data: WeakSet<object>, errors: LoadError[]): void {
   if (!isRecord(item)) return;
   const itemPath = `$.items[${index}]`;
   checkDataRoots(item.data, itemPath, errors);
   checkAgent(item.data, itemPath, errors);
   if (isRecord(item.data)) {
-    scanKeys(item.data.item, `${itemPath}.data.item`, FORBIDDEN_NAMES_LOOSE, "forbidden", errors);
+    scanKeys(item.data.item, `${itemPath}.data.item`, FORBIDDEN_NAMES, "forbidden", data, errors);
   }
-  checkFacets(item.facets, itemPath, errors);
-  checkItemForbiddenExceptCard(item, itemPath, errors);
-  scanKeys(item, itemPath, BLIND_IDENTITY_NAMES_LOOSE, "identity", errors);
+  checkFacets(item.facets, itemPath, data, errors);
+  checkItemForbiddenExceptCard(item, itemPath, data, errors);
+  scanKeys(item, itemPath, BLIND_IDENTITY_NAMES, "identity", data, errors);
   checkCard(item.card, itemPath, errors);
 }
 
@@ -220,12 +236,17 @@ function checkAnswerEntries(
   answers: unknown,
   path: string,
   allowed: ReadonlySet<string>,
+  data: WeakSet<object>,
   errors: LoadError[],
 ): void {
   if (answers === undefined || answers === null) return;
-  scanKeys(answers, path, BLIND_IDENTITY_NAMES_LOOSE, "identity", errors);
+  scanKeys(answers, path, BLIND_IDENTITY_NAMES, "identity", data, errors);
   if (isRecord(answers)) {
     for (const [cid, entry] of Object.entries(answers)) {
+      // The item id is data: compared exactly, so `finding-id` is fine and `source` is refused.
+      if (nameHit(FORBIDDEN_NAMES, answers, cid, data)) {
+        errors.push(leak(`${path}.${cid}`, `Blind packet refuses forbidden key "${cid}" at ${path}.${cid}`));
+      }
       if (isRecord(entry)) {
         for (const key of Object.keys(entry)) {
           if (!allowed.has(key)) {
@@ -235,7 +256,7 @@ function checkAnswerEntries(
           }
         }
       }
-      scanSavedAnswerForbidden(entry, `${path}.${cid}`, errors);
+      scanSavedAnswerForbidden(entry, `${path}.${cid}`, data, errors);
     }
     return;
   }
@@ -252,23 +273,24 @@ function checkAnswerEntries(
           }
         }
       }
-      scanSavedAnswerForbidden(entry, entryPath, errors);
+      scanSavedAnswerForbidden(entry, entryPath, data, errors);
     }
   }
 }
 
-function checkWaivers(packet: Record<string, unknown>, errors: LoadError[]): void {
-  if (!Object.prototype.hasOwnProperty.call(packet, "waivers")) return;
-  const waivers = packet.waivers;
-  if (Array.isArray(waivers) ? waivers.length > 0 : waivers != null) {
-    errors.push(leak("$.waivers", `Blind packet refuses non-empty waivers at $.waivers`));
+function checkWaivers(packet: Record<string, unknown>, data: WeakSet<object>, errors: LoadError[]): void {
+  for (const [key, waivers] of Object.entries(packet)) {
+    if (!nameHit(WAIVERS_NAME, packet, key, data)) continue;
+    if (Array.isArray(waivers) ? waivers.length > 0 : waivers != null) {
+      errors.push(leak(`$.${key}`, `Blind packet refuses non-empty waivers key "${key}" at $.${key}`));
+    }
   }
 }
 
-function checkSheetItems(sheetItems: unknown, errors: LoadError[]): void {
+function checkSheetItems(sheetItems: unknown, data: WeakSet<object>, errors: LoadError[]): void {
   if (sheetItems === undefined || sheetItems === null) return;
-  scanKeys(sheetItems, "$.sheet_items", BLIND_IDENTITY_NAMES_LOOSE, "identity", errors);
-  scanKeys(sheetItems, "$.sheet_items", FORBIDDEN_NAMES_LOOSE, "forbidden", errors);
+  scanKeys(sheetItems, "$.sheet_items", BLIND_IDENTITY_NAMES, "identity", data, errors);
+  scanKeys(sheetItems, "$.sheet_items", FORBIDDEN_NAMES, "forbidden", data, errors);
   if (!Array.isArray(sheetItems)) {
     errors.push(leak("$.sheet_items", `Blind packet refuses a non-array sheet_items value at $.sheet_items`));
     return;
@@ -291,29 +313,29 @@ function checkSheetItems(sheetItems: unknown, errors: LoadError[]): void {
   }
 }
 
-function checkTopLevel(packet: Record<string, unknown>, errors: LoadError[]): void {
+function checkTopLevel(packet: Record<string, unknown>, data: WeakSet<object>, errors: LoadError[]): void {
   for (const key of Object.keys(packet)) {
-    if (BLIND_TOP_LEVEL_NAMES_LOOSE.has(looseBlindKey(key))) {
+    if (nameHit(BLIND_TOP_LEVEL_NAMES, packet, key, data)) {
       errors.push(leak(`$.${key}`, `Blind packet refuses top-level key "${key}" at $.${key}`));
     }
   }
-  checkWaivers(packet, errors);
-  checkAnswerEntries(packet.answers, "answers", BLIND_ANSWER_ENTRY_KEYS, errors);
-  checkAnswerEntries(packet.saved_answers, "saved_answers", BLIND_SAVED_ANSWER_ENTRY_KEYS, errors);
-  checkSheetItems(packet.sheet_items, errors);
+  checkWaivers(packet, data, errors);
+  checkAnswerEntries(packet.answers, "answers", BLIND_ANSWER_ENTRY_KEYS, data, errors);
+  checkAnswerEntries(packet.saved_answers, "saved_answers", BLIND_SAVED_ANSWER_ENTRY_KEYS, data, errors);
+  checkSheetItems(packet.sheet_items, data, errors);
   for (const [key, value] of Object.entries(packet)) {
     if (key === "items") continue;
-    if (BLIND_IDENTITY_NAMES_LOOSE.has(looseBlindKey(key))) {
+    if (nameHit(BLIND_IDENTITY_NAMES, packet, key, data)) {
       errors.push(leak(`$.${key}`, `Blind packet refuses identity key "${key}" at $.${key}`));
     }
-    scanKeys(value, `$.${key}`, BLIND_IDENTITY_NAMES_LOOSE, "identity", errors);
+    scanKeys(value, `$.${key}`, BLIND_IDENTITY_NAMES, "identity", data, errors);
   }
   for (const [key, value] of Object.entries(packet)) {
     if (key === "items" || key === "answers" || key === "saved_answers" || key === "sheet_items") continue;
-    if (FORBIDDEN_NAMES_LOOSE.has(looseBlindKey(key))) {
+    if (nameHit(FORBIDDEN_NAMES, packet, key, data)) {
       errors.push(leak(`$.${key}`, `Blind packet refuses forbidden key "${key}" at $.${key}`));
     }
-    scanKeys(value, `$.${key}`, FORBIDDEN_NAMES_LOOSE, "forbidden", errors);
+    scanKeys(value, `$.${key}`, FORBIDDEN_NAMES, "forbidden", data, errors);
   }
 }
 
@@ -327,10 +349,11 @@ export function findBlindLeaks(packet: PacketV2): LoadError[] {
   try {
     const errors: LoadError[] = [];
     if (!isRecord(packet)) return errors;
-    checkTopLevel(packet, errors);
+    const data = exactKeyObjects(packet);
+    checkTopLevel(packet, data, errors);
     if (!Array.isArray(packet.items)) return errors;
     for (let i = 0; i < packet.items.length; i++) {
-      checkItem(packet.items[i], i, errors);
+      checkItem(packet.items[i], i, data, errors);
     }
     return errors;
   } catch (err) {

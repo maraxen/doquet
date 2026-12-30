@@ -1,8 +1,8 @@
 {
-  "about": "Read by tests/v2-blind.test.ts and python/tests/test_shell.py. A blind check compares names with capitals and separators ignored (see the spec's separator list), so a near miss of a forbidden or identity name is refused. Plurals and other different names are accepted. A saved answer's quote and note keep the exact fold: a near miss of them is refused. The folds map each sample key to the loose form both languages must produce.",
+  "about": "Read by tests/v2-blind.test.ts and python/tests/test_shell.py. A blind check compares field names with capitals and separators ignored (see the separator list in README.md), so a near miss of a forbidden, identity or top-level name is refused. Plurals and other different names are accepted. Only the exact names quote and note (capitals aside) are exempt inside a saved answer's answer object; a near miss such as quo-te is refused as a near miss of quote, while no-te is not a forbidden name and is accepted. Item ids, tag names and option values are data and keep the exact match, so they are not in this file's loose lists. The folds map each sample key to the loose form both languages must produce.",
   "forbidden": ["suggestedLabel", "suggested-label", "suggested label", "ver-dict", "verdict.", "SUGGESTED_LABEL"],
   "identity": ["subjectKey", "subject-key", "Subject_Key", "client id map"],
-  "top_level": ["Packet-Salt", "clientIdMap", "SEED"],
+  "top_level": ["Packet-Salt", "clientIdMap", "SEED", "S-E-E-D"],
   "accepted": ["tags", "verdicts", "suggestions"],
   "answer_exception_accepted": ["quote", "note", "Quote"],
   "answer_refused": ["quo-te", "Quo_Te"],

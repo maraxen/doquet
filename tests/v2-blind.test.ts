@@ -707,3 +707,126 @@ test("the loose fold of the shared sample keys gives the expected key", async ()
     expect(mod.looseBlindKey(key)).toBe(expected);
   }
 });
+
+// Data positions: their direct keys are item ids, tag names and option values, compared exactly.
+const DATA_POSITIONS: { name: string; good: unknown; make: (key: string, value: unknown) => unknown }[] = [
+  { name: "revs", good: 1, make: (k, v) => ({ ...cleanBlindPacket(), revs: { [k]: v } }) },
+  {
+    name: "answers",
+    good: { answer: { action: "ack" }, rev: 1 },
+    make: (k, v) => ({ ...cleanBlindPacket(), answers: { [k]: v } }),
+  },
+  {
+    name: "saved_answers as an object",
+    good: { answer: { action: "ack" }, rev: 1 },
+    make: (k, v) => ({ ...cleanBlindPacket(), saved_answers: { [k]: v } }),
+  },
+  {
+    name: "answer.tags",
+    good: true,
+    make: (k, v) => ({
+      ...cleanBlindPacket(),
+      answers: { "item-1": { answer: { action: "ack", tags: { [k]: v } }, rev: 1 } },
+    }),
+  },
+  {
+    name: "ruling.default_verdicts",
+    good: "keep",
+    make: (k, v) => withItem({ ruling: { kind: "choice", default_verdicts: { [k]: v } } }),
+  },
+  {
+    name: "ruling.labels",
+    good: "Keep",
+    make: (k, v) => withItem({ ruling: { kind: "choice", labels: { [k]: v } } }),
+  },
+];
+
+function leakNames(raw: unknown, key: string): boolean {
+  return findBlindLeaks(raw as PacketV2).some((e) => e.code === "blind_leak" && e.message.includes(`"${key}"`));
+}
+
+test("data positions accept item ids and tag names that are near misses of a name", () => {
+  for (const pos of DATA_POSITIONS) {
+    for (const key of ["finding-id", "subject-key"]) {
+      expect({ pos: pos.name, leaks: findBlindLeaks(pos.make(key, pos.good) as PacketV2) }).toEqual({
+        pos: pos.name,
+        leaks: [],
+      });
+    }
+  }
+});
+
+test("data positions still refuse an exact forbidden name", () => {
+  for (const pos of DATA_POSITIONS) {
+    expect({ pos: pos.name, refused: leakNames(pos.make("source", pos.good), "source") }).toEqual({
+      pos: pos.name,
+      refused: true,
+    });
+  }
+});
+
+test("below a data position the loose match still applies", () => {
+  const nested = { x: { suggestedLabel: 1 } };
+  for (const pos of DATA_POSITIONS) {
+    const value = pos.name === "answers" || pos.name === "saved_answers as an object"
+      ? { answer: { action: "ack", x: { suggestedLabel: 1 } }, rev: 1 }
+      : nested;
+    expect({ pos: pos.name, refused: leakNames(pos.make("finding-id", value), "suggestedLabel") }).toEqual({
+      pos: pos.name,
+      refused: true,
+    });
+  }
+});
+
+test("a made-up labels object outside ruling is still checked loosely", () => {
+  expect(leakNames(withItem({ data: { item: { title: "A card", labels: { "finding-id": 1 } } } }), "finding-id")).toBe(true);
+  expect(leakNames(withItem({ labels: { "finding-id": 1 } }), "finding-id")).toBe(true);
+});
+
+test("waivers follow the loose match: a near miss with content is refused, null and empty lists are allowed", () => {
+  expect(leakNames({ ...cleanBlindPacket(), Waivers: [{ x: 1 }] }, "Waivers")).toBe(true);
+  expect(leakNames({ ...cleanBlindPacket(), waiver_s: ["x"] }, "waiver_s")).toBe(true);
+  for (const extra of [{ waivers: null }, { waivers: [] }, { Waivers: [] }]) {
+    expect(findBlindLeaks({ ...cleanBlindPacket(), ...extra } as PacketV2)).toEqual([]);
+  }
+});
+
+const V1_BASE = { epistemic_mode: "blind", packet_id: "pkt-v1-follow-up", items: [] };
+
+test("blind v1: near-miss top-level names are refused", () => {
+  for (const key of LOOSE.top_level) {
+    expect(() => assertBlindSafePacket({ ...V1_BASE, [key]: key === "SEED" ? 1 : { hidden: true } })).toThrow();
+  }
+});
+
+test("blind v1: near-miss answer names are refused, quote and note are not", () => {
+  for (const key of LOOSE.answer_refused) {
+    expect(() =>
+      assertBlindSafePacket({ ...V1_BASE, answers: { "item-1": { answer: { action: "ack", [key]: "text" } } } }),
+    ).toThrow();
+  }
+  for (const key of LOOSE.answer_exception_accepted) {
+    expect(() =>
+      assertBlindSafePacket({ ...V1_BASE, answers: { "item-1": { answer: { action: "ack", [key]: "text" } } } }),
+    ).not.toThrow();
+  }
+});
+
+test("blind v1: data positions and waivers follow the same rules", () => {
+  expect(() => assertBlindSafePacket({ ...V1_BASE, revs: { "finding-id": 1 } })).not.toThrow();
+  expect(() => assertBlindSafePacket({ ...V1_BASE, revs: { source: 1 } })).toThrow();
+  expect(() => assertBlindSafePacket({ ...V1_BASE, revs: { "finding-id": { x: { suggestedLabel: 1 } } } })).toThrow();
+  expect(() =>
+    assertBlindSafePacket({ ...V1_BASE, answers: { "item-1": { answer: { action: "ack", tags: { "finding-id": true } } } } }),
+  ).not.toThrow();
+  expect(() =>
+    assertBlindSafePacket({
+      ...V1_BASE,
+      items: [{ client_id: "c1", show: { text: "t" }, ruling: { labels: { "finding-id": "Keep" } } }],
+    }),
+  ).not.toThrow();
+  expect(() => assertBlindSafePacket({ ...V1_BASE, Waivers: [{ x: 1 }] })).toThrow();
+  expect(() => assertBlindSafePacket({ ...V1_BASE, waiver_s: ["x"] })).toThrow();
+  expect(() => assertBlindSafePacket({ ...V1_BASE, waivers: [] })).not.toThrow();
+  expect(() => assertBlindSafePacket({ ...V1_BASE, waivers: null })).not.toThrow();
+});

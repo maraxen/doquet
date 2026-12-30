@@ -476,3 +476,75 @@ def test_loose_fold_gives_the_expected_key():
 
     for key, expected in LOOSE["folds"].items():
         assert loose_blind_key(key) == expected
+
+
+_GOOD_ENTRY = {"answer": {"action": "ack"}, "rev": 1}
+
+
+def _choice_ruling(**extra):
+    ruling = {
+        "kind": "choice",
+        "choices": [{"value": "keep", "label": "Keep", "key": "y"}, {"value": "revise", "label": "Revise", "key": "n"}],
+    }
+    ruling.update(extra)
+    return ruling
+# (name, good value, builder(key, value) -> packet kwargs or items). Data positions in the packet.
+_DATA_POSITIONS = [
+    ("revs", 1, lambda k, v: {"revs": {k: v}}),
+    ("answers", _GOOD_ENTRY, lambda k, v: {"answers": {k: v}}),
+    ("saved_answers as an object", _GOOD_ENTRY, lambda k, v: {"saved_answers": {k: v}}),
+    (
+        "answer.tags",
+        True,
+        lambda k, v: {"answers": {"item-1": {"answer": {"action": "ack", "tags": {k: v}}, "rev": 1}}},
+    ),
+    (
+        "ruling.default_verdicts",
+        "keep",
+        lambda k, v: {"items": [_v2_item(ruling=_choice_ruling(default_verdicts={k: v}))]},
+    ),
+    (
+        "ruling.labels",
+        "Keep",
+        lambda k, v: {"items": [_v2_item(ruling=_choice_ruling(labels={k: v}))]},
+    ),
+]
+
+
+@pytest.mark.parametrize("name,good,build", _DATA_POSITIONS, ids=[p[0] for p in _DATA_POSITIONS])
+@pytest.mark.parametrize("key", ["finding-id", "subject-key"])
+def test_data_position_accepts_near_miss_names(name, good, build, key):
+    assert_blind_safe(_v2_packet(mode="blind", **build(key, good)))
+
+
+@pytest.mark.parametrize("name,good,build", _DATA_POSITIONS, ids=[p[0] for p in _DATA_POSITIONS])
+def test_data_position_still_refuses_an_exact_forbidden_name(name, good, build):
+    with pytest.raises(PacketError, match="blind_leak"):
+        assert_blind_safe(_v2_packet(mode="blind", **build("source", good)))
+
+
+@pytest.mark.parametrize("name,good,build", _DATA_POSITIONS, ids=[p[0] for p in _DATA_POSITIONS])
+def test_below_a_data_position_the_loose_match_still_applies(name, good, build):
+    value = {"answer": {"action": "ack", "x": {"suggestedLabel": 1}}, "rev": 1} if name in (
+        "answers",
+        "saved_answers as an object",
+    ) else {"x": {"suggestedLabel": 1}}
+    with pytest.raises(PacketError, match="suggestedLabel"):
+        assert_blind_safe(_v2_packet(mode="blind", **build("finding-id", value)))
+
+
+def test_made_up_labels_object_is_still_checked_loosely():
+    item = _v2_item(data={"item": {"title": "A synthetic card", "labels": {"finding-id": 1}}})
+    with pytest.raises(PacketError, match="finding-id"):
+        assert_blind_safe(_v2_packet(mode="blind", items=[item]))
+
+
+@pytest.mark.parametrize("key", ["Waivers", "waiver_s"])
+def test_waivers_near_miss_with_content_is_refused(key):
+    with pytest.raises(PacketError, match="blind_leak"):
+        assert_blind_safe(_v2_packet(mode="blind", **{key: [{"x": 1}]}))
+
+
+@pytest.mark.parametrize("extra", [{"waivers": None}, {"waivers": []}, {"Waivers": []}])
+def test_waivers_null_and_empty_stay_allowed(extra):
+    assert_blind_safe(_v2_packet(mode="blind", **extra))
