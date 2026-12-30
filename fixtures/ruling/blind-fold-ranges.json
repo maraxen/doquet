@@ -1,5 +1,11 @@
 {
   "about": "Inclusive hex ranges of every code point the blind key fold removes, over all of Unicode. Both folds must remove exactly this set: tests/v2-blind.test.ts and python/tests/test_shell.py check their fold against it. It is Cf, Default_Ignorable_Code_Point, Cc, Z and U+2800.",
+  "letters": {
+    "about": "Every code point the fold turns into only a-z and underscore, as lines of hex:result in code point order. Both tests hash their own list. The skipped range is outlined letters and digits added in Unicode 16, which older runtimes do not map.",
+    "skip": ["1ccd6", "1ccf9"],
+    "count": 1093,
+    "sha256": "95845ce230fe0a52f5eb226e12459e4f5340d122a0543f3719c68a13b1c9f36d"
+  },
   "ranges": [
     [
       "0",

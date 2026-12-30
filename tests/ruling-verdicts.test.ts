@@ -429,3 +429,17 @@ test("verdicts.ts imports only types and choices; the v2 shell stays free of tri
     expect(shell).not.toContain(w);
   }
 });
+
+test("VerdictGroup: a scope with spaces still gives ids that aria references can name", async () => {
+  const html = await renderGroup({
+    choices: [{ value: "keep", label: "Keep", payload: {} }],
+    details: { keep: "Costs 2 hours" },
+    detailScope: "ns1-the choices",
+  });
+  const labelledBy = /aria-labelledby="([^"]*)"/.exec(html)![1]!;
+  const describedBy = /aria-describedby="([^"]*)"/.exec(html)![1]!;
+  for (const ref of [labelledBy, describedBy]) {
+    expect(ref).not.toMatch(/\s/);
+    expect(html).toContain(` id="${ref}"`);
+  }
+});

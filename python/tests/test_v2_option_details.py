@@ -55,3 +55,8 @@ def test_binary_details_mapping_sets_detail_per_option() -> None:
 def test_binary_details_naming_no_option_raises() -> None:
     with pytest.raises(ValueError, match="ghost"):
         binary("present", "absent", details={"ghost": "Nothing"})
+
+
+def test_choice_accepts_a_one_shot_iterable() -> None:
+    ruling = choice(value for value in ["keep", "revise"])
+    assert [entry["value"] for entry in ruling["choices"]] == ["keep", "revise"]

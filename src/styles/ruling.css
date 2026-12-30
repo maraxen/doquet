@@ -819,24 +819,18 @@ kbd {
   border-radius: var(--radius-pill);
 }
 
-/* An option with a detail: the label and the check mark share the first line, the detail wraps below.
+/* An option with a detail: the check mark flows inline with the label, the detail is a block below.
    Same colour as the label (no lower opacity), so contrast is unchanged. */
 .rl-choice-has-detail {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: center;
-  column-gap: var(--space-1);
   text-align: center;
 }
 
 .rl-choice-label {
-  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .rl-choice-detail {
-  flex: 1 0 100%;
-  min-width: 0;
+  display: block;
   font-size: var(--text-s);
   font-weight: 400;
   overflow-wrap: anywhere;
@@ -854,6 +848,11 @@ kbd {
 
 .rl-choices-detailed .rl-choice.rl-choice-pill {
   border-radius: var(--radius-pill);
+}
+
+/* A pill's curve grows with the button's height and would cut into the lines of a long detail. */
+.rl-choices-detailed .rl-choice-has-detail.rl-choice-pill {
+  border-radius: var(--radius-xl);
 }
 
 .rl-decide {

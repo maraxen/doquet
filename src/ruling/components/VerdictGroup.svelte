@@ -43,9 +43,12 @@
     return typeof text === "string" && text.trim() !== "" ? text : null;
   }
 
+  // aria-labelledby and aria-describedby take space-separated ids, so an id must not contain white space.
+  const idScope = $derived(detailScope.replace(/[\s%]/g, (ch) => `%${ch.charCodeAt(0).toString(16)};`));
+
   function partId(value: string, part: "label" | "detail"): string {
     const index = choices.findIndex((choice) => choice.value === value);
-    return `${detailScope}-choice-${index}-${part}`;
+    return `${idScope}-choice-${index}-${part}`;
   }
 
   const DROP_NAMES = ["dismiss", "drop", "reject", "absent"];

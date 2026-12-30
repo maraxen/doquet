@@ -400,3 +400,23 @@ def test_fold_removes_the_shared_code_point_list():
     }
     removed = {code for code in range(0x110000) if fold_blind_key(f"a{chr(code)}b") == "ab"}
     assert removed == shared
+
+
+def test_fold_maps_the_shared_characters_to_plain_letters():
+    import hashlib
+    import re
+
+    from doquet.shell import fold_blind_key
+
+    path = Path(__file__).resolve().parents[2] / "fixtures" / "ruling" / "blind-fold-ranges.json"
+    letters = json.loads(path.read_text(encoding="utf-8"))["letters"]
+    first, last = (int(code, 16) for code in letters["skip"])
+    lines = []
+    for code in range(0x110000):
+        if first <= code <= last:
+            continue
+        folded = fold_blind_key(chr(code))
+        if re.fullmatch("[a-z_]+", folded):
+            lines.append(f"{code:x}:{folded}\n")
+    assert len(lines) == letters["count"]
+    assert hashlib.sha256("".join(lines).encode()).hexdigest() == letters["sha256"]

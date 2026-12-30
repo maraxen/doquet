@@ -590,6 +590,21 @@ test("the fold removes exactly the code points in the shared fixture, which the 
   expect(removed.every((c) => expected.has(c))).toBe(true);
 });
 
+test("the fold maps the same characters to plain letters as the Python fold", () => {
+  const { letters } = JSON.parse(
+    readFileSync(join(import.meta.dir, "../fixtures/ruling/blind-fold-ranges.json"), "utf8"),
+  ) as { letters: { skip: [string, string]; count: number; sha256: string } };
+  const [first, last] = letters.skip.map((code) => parseInt(code, 16)) as [number, number];
+  const lines: string[] = [];
+  for (let c = 0; c <= 0x10ffff; c++) {
+    if (c >= first && c <= last) continue;
+    const folded = foldBlindKey(String.fromCodePoint(c));
+    if (/^[a-z_]+$/.test(folded)) lines.push(`${c.toString(16)}:${folded}\n`);
+  }
+  expect(lines.length).toBe(letters.count);
+  expect(new Bun.CryptoHasher("sha256").update(lines.join("")).digest("hex")).toBe(letters.sha256);
+});
+
 test("the shared range list is exactly the invisible characters outside Cf, and all of them fold away", () => {
   const { ranges } = JSON.parse(
     readFileSync(join(import.meta.dir, "../fixtures/ruling/default-ignorable.json"), "utf8"),

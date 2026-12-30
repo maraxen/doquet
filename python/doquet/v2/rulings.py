@@ -221,6 +221,7 @@ def choice(
     A choice object may carry ``detail``; ``details={value: text}`` sets it per option
     and wins over an object's own ``detail``. A key that names no option raises ValueError.
     """
+    choices = list(choices)
     values = [str(entry["value"]) if not isinstance(entry, str) else entry for entry in choices]
     detail_map = _check_details(details, values)
     built: list[dict[str, Any]] = []
