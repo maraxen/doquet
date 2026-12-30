@@ -1,0 +1,72 @@
+name: test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+    inputs:
+      ref:
+        description: "ref to test; defaults to the commit that triggered the run"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  typescript:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.11
+      # tests/v2-readme-packet.test.ts runs the README's Python example through uv.
+      - uses: astral-sh/setup-uv@v5
+      - run: bun install --frozen-lockfile
+      # One process per file: the files share globals and fail when run together.
+      - name: Run each test file
+        run: |
+          failed=()
+          for file in tests/*.test.ts; do
+            echo "::group::$file"
+            bun test "./$file" || failed+=("$file")
+            echo "::endgroup::"
+          done
+          if [ "${#failed[@]}" -gt 0 ]; then
+            printf '::error::failed: %s\n' "${failed[@]}"
+            exit 1
+          fi
+
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: astral-sh/setup-uv@v5
+      # Before any other uv command, because uv can rewrite a stale lock file.
+      - name: Check package.json and uv.lock match python/pyproject.toml
+        run: uv run --no-project python scripts/check-release-versions.py
+      # test_v2_build.py loads a built packet in the page loader, and skips without bun.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.11
+      - run: bun install --frozen-lockfile
+      - name: Run each test file
+        run: |
+          failed=()
+          for file in python/tests/test_*.py; do
+            echo "::group::$file"
+            uv run --locked --project python pytest -q "$file" || failed+=("$file")
+            echo "::endgroup::"
+          done
+          if [ "${#failed[@]}" -gt 0 ]; then
+            printf '::error::failed: %s\n' "${failed[@]}"
+            exit 1
+          fi
