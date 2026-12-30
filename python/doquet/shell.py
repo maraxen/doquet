@@ -12,7 +12,7 @@ import re
 import unicodedata
 from importlib.resources import files
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Iterable, Literal
 
 __all__ = [
     "FORBIDDEN_SHOW_KEYS",
@@ -161,31 +161,116 @@ def fold_blind_key(key: str) -> str:
     return stripped.lower()
 
 
+# The separators the loose match drops: every ASCII character that is not a letter or digit, plus
+# U+2010 to U+2015 and U+2212. A fixed list, not a Unicode category, so Python and the browser
+# cannot differ. Mirrors LOOSE_SEPARATORS in src/ruling/blind-filter.ts.
+_LOOSE_SEPARATORS: frozenset[str] = frozenset(
+    [chr(code) for code in range(0x80) if not chr(code).isalnum()]
+    + ["\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2015", "\u2212"]
+)
+
+
+def loose_blind_key(key: str) -> str:
+    """``fold_blind_key`` with the separators dropped. Used for forbidden, identity and top-level names.
+
+    ``suggestedLabel``, ``suggested-label`` and ``suggested label`` all give ``suggestedlabel``.
+    Mirrors ``looseBlindKey`` in src/ruling/blind-filter.ts.
+    """
+    return "".join(ch for ch in fold_blind_key(key) if ch not in _LOOSE_SEPARATORS)
+
+
+def loose_name_set(names: Iterable[str]) -> frozenset[str]:
+    """Names prepared for ``loose_blind_key`` lookups, the same fold as the keys they are compared with."""
+    return frozenset(loose_blind_key(name) for name in names)
+
+
+# A set of names in two forms: exact (compared with fold_blind_key, for keys that are data) and
+# loose (compared with loose_blind_key, for field names). Mirrors NameSet in blind-filter.ts.
+NameSet = tuple[frozenset[str], frozenset[str]]
+
+
+def name_set(names: Iterable[str]) -> NameSet:
+    exact = frozenset(names)
+    return exact, loose_name_set(exact)
+
+
+def exact_key_objects(packet: Any) -> set[int]:
+    """ids of the objects whose direct keys are data, found by place in the packet.
+
+    Item ids are the keys of ``revs``, ``answers`` and ``saved_answers``; tag names are the keys of a
+    saved answer's ``answer.tags``; option values are the keys of an item's ``ruling.default_verdicts``
+    and ``ruling.labels``. Arrays are transparent. Mirrors exactKeyObjects in src/ruling/blind-filter.ts.
+    """
+    out: set[int] = set()
+    if not isinstance(packet, dict):
+        return out
+
+    def add(value: Any) -> None:
+        if isinstance(value, dict):
+            out.add(id(value))
+
+    add(packet.get("revs"))
+    add(packet.get("answers"))
+    add(packet.get("saved_answers"))
+    for container in (packet.get("answers"), packet.get("saved_answers")):
+        if isinstance(container, dict):
+            entries: list[Any] = list(container.values())
+        elif isinstance(container, list):
+            entries = container
+        else:
+            entries = []
+        for entry in entries:
+            if isinstance(entry, dict) and isinstance(entry.get("answer"), dict):
+                add(entry["answer"].get("tags"))
+    items = packet.get("items")
+    if isinstance(items, list):
+        for item in items:
+            ruling = item.get("ruling") if isinstance(item, dict) else None
+            if isinstance(ruling, dict):
+                add(ruling.get("default_verdicts"))
+                add(ruling.get("labels"))
+    return out
+
+
+def name_hit(names: NameSet, parent: dict, key: str, data: set[int]) -> bool:
+    """Whether ``key``, a key of ``parent``, names an entry of ``names``: exact for a data object."""
+    exact, loose = names
+    if id(parent) in data:
+        return fold_blind_key(key) in exact
+    return loose_blind_key(key) in loose
+
+
+FORBIDDEN_NAMES: NameSet = name_set(FORBIDDEN_SHOW_KEYS)
+
+
 # Packet JSON size cap for inject_packet / standalone_page (64 MiB).
 MAX_PACKET_JSON_BYTES = 64 * 1024 * 1024
 MAX_PACKET_ITEMS = 10_000
 MAX_CARD_NODES_PER_ITEM = 1_000
 
 
-def find_forbidden_keys(value: Any, *, prefix: str = "") -> list[str]:
-    """Recursively return the paths of any keys in ``FORBIDDEN_SHOW_KEYS`` after fold."""
+def find_forbidden_keys(value: Any, *, prefix: str = "", _data: set[int] | None = None) -> list[str]:
+    """Return the paths of keys in ``FORBIDDEN_SHOW_KEYS``. Data keys (see ``exact_key_objects``) are
+    compared exactly, every other key with the loose match."""
+    data = exact_key_objects(value) if _data is None else _data
     hits: list[str] = []
     if isinstance(value, dict):
         for k, v in value.items():
             ks = str(k)
             path = f"{prefix}.{ks}" if prefix else ks
-            if fold_blind_key(ks) in FORBIDDEN_SHOW_KEYS:
+            if name_hit(FORBIDDEN_NAMES, value, ks, data):
                 hits.append(path)
-            hits.extend(find_forbidden_keys(v, prefix=path))
+            hits.extend(find_forbidden_keys(v, prefix=path, _data=data))
     elif isinstance(value, list):
         for idx, elem in enumerate(value):
-            hits.extend(find_forbidden_keys(elem, prefix=f"{prefix}[{idx}]"))
+            hits.extend(find_forbidden_keys(elem, prefix=f"{prefix}[{idx}]", _data=data))
     return hits
 
 
 # Refused at any depth inside blind items, sheet items and saved answers, with any value
 # (null included). Kept apart from FORBIDDEN_SHOW_KEYS; `seed` is top-level only.
 _BLIND_IDENTITY_KEYS: frozenset[str] = frozenset({"subject_key", "client_id_map", "packet_salt"})
+_BLIND_IDENTITY_NAMES: NameSet = name_set(_BLIND_IDENTITY_KEYS)
 
 
 def _raise_v2_problems(packet: dict[str, Any]) -> None:
