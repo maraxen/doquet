@@ -55,11 +55,7 @@ def _check_tree(item: Any) -> list[str]:
     if not isinstance(card, list):
         return ['missing_root: card must be an array with root id "root"']
     if len(card) > MAX_CARD_NODES_PER_ITEM:
-        errors_limit = [
-            f"too_many_nodes: card has {len(card)} nodes; at most {MAX_CARD_NODES_PER_ITEM} are allowed"
-        ]
-    else:
-        errors_limit = []
+        return [f"too_many_nodes: card has {len(card)} nodes; at most {MAX_CARD_NODES_PER_ITEM} are allowed"]
 
     seen: dict[str, int] = {}
     nodes: list[tuple[int, str, dict[str, Any]]] = []
@@ -77,8 +73,6 @@ def _check_tree(item: Any) -> list[str]:
         else:
             seen[entry_id] = index
         nodes.append((index, entry_id, entry))
-
-    errors.extend(errors_limit)
 
     if "root" not in seen:
         errors.append('missing_root: Card tree is missing required root id "root"')

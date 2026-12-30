@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { foldBlindKey } from "../src/ruling/blind-filter";
 import { findBlindLeaks } from "../src/ruling/v2/blind";
 import { loadPacket } from "../src/ruling/v2/load";
 import type { PacketV2 } from "../src/ruling/v2/types";
@@ -544,4 +547,29 @@ test("A2-1: non-text quote or note inside a saved answer is refused", () => {
 test("A2-4: identity keys are refused at any depth of every top-level key except items", () => {
   const raw = { ...cleanBlindPacket(), meta: { subject_key: "SECRET-SUBJECT" } };
   expectBlindRefusal(raw, "$.meta.subject_key", "subject_key");
+});
+
+test("a forbidden key hidden behind an invisible character is refused", () => {
+  for (const ch of ["\u034f", "\ufe0f", "\u3164", "\u{e0100}"]) {
+    const key = `ver${ch}dict`;
+    expectBlindRefusal(withItem({ data: { item: { title: "A card", [key]: "keep" } } }), `$.items[0].data.item.${key}`, key);
+  }
+});
+
+test("the shared range list is exactly the invisible characters outside Cf, and all of them fold away", () => {
+  const { ranges } = JSON.parse(
+    readFileSync(join(import.meta.dir, "../fixtures/ruling/default-ignorable.json"), "utf8"),
+  ) as { ranges: [string, string][] };
+  const listed = new Set<number>();
+  for (const [from, to] of ranges) {
+    for (let c = parseInt(from, 16); c <= parseInt(to, 16); c++) listed.add(c);
+  }
+  const wrong: string[] = [];
+  for (let c = 0; c <= 0x10ffff; c++) {
+    const ch = String.fromCodePoint(c);
+    const ignorable = /\p{Default_Ignorable_Code_Point}/u.test(ch) && !/\p{Cf}/u.test(ch);
+    if (ignorable !== listed.has(c)) wrong.push(c.toString(16));
+    if (listed.has(c) && foldBlindKey(`a${ch}b`) !== "ab") wrong.push(`fold ${c.toString(16)}`);
+  }
+  expect(wrong).toEqual([]);
 });

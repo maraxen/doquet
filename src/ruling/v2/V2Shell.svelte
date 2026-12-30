@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { refusalText } from "../blind-filter";
   import { createRulingChannelForRuntime } from "../channel-factory";
   import { isFirstSavedAnswerReport } from "../draft-state";
@@ -31,6 +31,7 @@
   import { isSafeUrl, loadReply } from "./load";
   import {
     channelPacketFromV2,
+    drainQueue,
     itemById,
     rulingStateFromEntry,
     rulingValueOf,
@@ -49,13 +50,15 @@
     touch?: boolean;
   }
 
-  type SaveJob = {
+  /** One answer to save, as a batch or promote sends it. */
+  type SaveEntry = {
     itemId: string;
     answer: Record<string, unknown>;
     rewrite: string | null;
     note: string | undefined;
-    draftFingerprint: string;
   };
+  /** A save from the card itself, which also remembers the draft it was made from. */
+  type SaveJob = SaveEntry & { draftFingerprint: string };
 
   type UndoEntry = {
     itemId: string;
@@ -65,7 +68,7 @@
   type QueueItem =
     | { kind: "save"; job: SaveJob }
     | { kind: "undo" }
-    | { kind: "batch"; jobs: SaveJob[]; batch?: BatchSubmission; resolve?: (ok: boolean | string[]) => void }
+    | { kind: "batch"; jobs: SaveEntry[]; batch?: BatchSubmission; resolve?: (ok: boolean | string[]) => void }
     | { kind: "promote"; itemIds: string[]; resolve?: (ok: boolean) => void };
 
   let { packet: packetProp, channelFactory, touch: touchProp }: Props = $props();
@@ -84,6 +87,7 @@
   let undoNotice = $state<string | null>(null);
   let editorHint = $state<string | null>(null);
   let showShortcuts = $state(false);
+  let shortcutsClose = $state<HTMLButtonElement | null>(null);
   let currentItem = $state<ItemV2 | null>(null);
   let channelStatus = $state<string>("");
   let accessNote = $state("");
@@ -181,7 +185,7 @@
     markDraftSynced(itemId);
   }
 
-  function rulingStateFromSave(job: SaveJob, saved: SavedAnswerEntry | undefined): RulingState {
+  function rulingStateFromSave(job: SaveEntry, saved: SavedAnswerEntry | undefined): RulingState {
     if (saved?.answer) return rulingStateFromEntry(saved);
     const skipped = job.answer.skipped === true;
     const promoted = promotedFromAnswer(job.answer);
@@ -304,12 +308,7 @@
   }
 
   function abandonQueue(): void {
-    while (queue.length > 0) {
-      const item = queue.shift();
-      if (item === undefined) break;
-      if (item.kind === "batch" || item.kind === "promote") item.resolve?.(false);
-      // save and undo entries have no waiter; dropping them is enough
-    }
+    drainQueue(queue);
     queueLen = 0;
     batchQueued = false;
     promoteQueued = false;
@@ -324,8 +323,7 @@
     }
     packet = loaded.packet;
     undoStack.length = 0;
-    // abandonQueue is a guard: the queue is empty when nextPage starts.
-    // If anything is queued anyway, drop save/undo entries and resolve batch/promote as false.
+    // A guard: the queue is empty when nextPage starts.
     abandonQueue();
     mountItems(packet);
     applySnapshotCounts(snap);
@@ -434,7 +432,7 @@
     void saveAnswer(itemId, { skipped: true }, null, undefined);
   }
 
-  function jobForChoice(itemId: string, value: unknown, note = ""): SaveJob | null {
+  function jobForChoice(itemId: string, value: unknown, note = ""): SaveEntry | null {
     const item = itemById(packet, itemId);
     if (!item) return null;
     let payload: unknown = value;
@@ -450,11 +448,10 @@
       answer,
       rewrite: null,
       note: trimmed === "" ? undefined : trimmed,
-      draftFingerprint: draftFingerprint(itemId),
     };
   }
 
-  async function executeBatch(jobs: SaveJob[], batch?: BatchSubmission): Promise<boolean | string[]> {
+  async function executeBatch(jobs: SaveEntry[], batch?: BatchSubmission): Promise<boolean | string[]> {
     const ch = channel;
     if (batch && ch && typeof ch.submitBatch === "function") {
       if (!ch.canRule || !ch.snapshot) {
@@ -489,6 +486,8 @@
         for (const job of jobs) {
           const saved = ch.snapshot?.answers[job.itemId];
           const prior = frame.find((entry) => entry.itemId === job.itemId);
+          // Without an `applied` list, only a changed answer counts as saved. Sending an item the
+          // answer it already has is then counted as refused.
           const applied =
             appliedIds !== null
               ? appliedIds.has(job.itemId)
@@ -629,7 +628,7 @@
     saveError = null;
     const jobs = itemIds
       .map((id) => jobForChoice(id, value, note))
-      .filter((job): job is SaveJob => job !== null);
+      .filter((job): job is SaveEntry => job !== null);
     if (jobs.length === 0) return false;
     const batch = batchSubmissionOf(itemIds, value, note);
     if (busy) {
@@ -697,7 +696,7 @@
         await pump();
       }
     }
-    const jobs: SaveJob[] = [];
+    const jobs: SaveEntry[] = [];
     for (const itemId of itemIds) {
       const item = itemById(packet, itemId);
       if (!item) continue;
@@ -711,7 +710,6 @@
         },
         rewrite: cand.rewrite ?? cand.owner_rewrite ?? null,
         note: undefined,
-        draftFingerprint: draftFingerprint(itemId),
       });
     }
     if (jobs.length === 0) return false;
@@ -900,8 +898,27 @@
     } else if (showShortcuts && (ev.key === "Escape" || ev.key === "?")) {
       ev.preventDefault();
       showShortcuts = false;
+    } else if (showShortcuts && ev.key === "Tab") {
+      // The close button is the only stop in the dialog.
+      ev.preventDefault();
+      shortcutsClose?.focus();
     }
   }
+
+  // The dialog holds focus while it is open. Otherwise Enter or Space would press whichever card
+  // button had focus before, behind the dialog. On close, focus goes back unless it has moved on.
+  $effect(() => {
+    if (!showShortcuts) return;
+    const opener = document.activeElement as HTMLElement | null;
+    void tick().then(() => shortcutsClose?.focus());
+    return () => {
+      void tick().then(() => {
+        const now = document.activeElement;
+        const lost = !now || now === document.body || !now.isConnected;
+        if (lost && opener?.isConnected) opener.focus();
+      });
+    };
+  });
 
   const legendItem = $derived(currentItem ?? packet.items[0] ?? null);
   const legendKeys = $derived.by(() => {
@@ -1017,7 +1034,13 @@
     <div class="wb-modal">
       <div class="wb-modal-head">
         <h2 id="wb-shortcuts-title">Keyboard shortcuts</h2>
-        <button type="button" class="wb-btn-sm" onclick={() => (showShortcuts = false)} aria-label="Close shortcuts">
+        <button
+          type="button"
+          class="wb-btn-sm"
+          bind:this={shortcutsClose}
+          onclick={() => (showShortcuts = false)}
+          aria-label="Close shortcuts"
+        >
           Close (Esc)
         </button>
       </div>

@@ -1,5 +1,6 @@
 import json
 import re
+from pathlib import Path
 
 import pytest
 
@@ -340,3 +341,32 @@ def test_unknown_schema_is_refused(mode):
         standalone_page(packet)
     with pytest.raises(PacketError):
         assert_blind_safe(packet)
+
+def test_packet_size_is_measured_after_html_escaping():
+    from doquet.shell import MAX_PACKET_JSON_BYTES
+
+    # Each "<" is one byte before escaping and six after.
+    packet = _v2_packet(title="<" * (MAX_PACKET_JSON_BYTES // 5))
+    with pytest.raises(PacketError, match="packet_too_large"):
+        inject_packet(_artifact_html(), packet)
+
+
+@pytest.mark.parametrize("ch", ["\u034f", "\ufe0f", "\u3164", "\U000e0100"])
+def test_forbidden_key_hidden_behind_an_invisible_character_is_refused(ch):
+    item = _v2_item(data={"item": {"title": "A synthetic card", f"ver{ch}dict": "keep"}})
+    with pytest.raises(PacketError, match="blind_leak"):
+        assert_blind_safe(_v2_packet(mode="blind", items=[item]))
+
+
+def test_fold_strips_the_shared_invisible_character_ranges():
+    from doquet.shell import _DEFAULT_IGNORABLE_RANGES, fold_blind_key
+
+    path = Path(__file__).resolve().parents[2] / "fixtures" / "ruling" / "default-ignorable.json"
+    shared = [
+        (int(first, 16), int(last, 16))
+        for first, last in json.loads(path.read_text(encoding="utf-8"))["ranges"]
+    ]
+    assert list(_DEFAULT_IGNORABLE_RANGES) == shared
+    for first, last in shared:
+        for code in range(first, last + 1):
+            assert fold_blind_key(f"a{chr(code)}b") == "ab", hex(code)

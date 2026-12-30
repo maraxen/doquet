@@ -5,6 +5,7 @@
   import type { ItemSurface } from "../surface";
   import type { ItemV2, RulingState } from "../types";
   import { keysBlockedByTarget, matchChoiceKey, keyMap, sortItems, swipeMap } from "./view-model";
+  import { shortcutsDialogOpen } from "./view-keys";
 
   interface Props {
     items: ItemV2[];
@@ -104,7 +105,7 @@
   }
 
   function onKeydown(ev: KeyboardEvent): void {
-    if (actionsLocked) return;
+    if (actionsLocked || shortcutsDialogOpen()) return;
     if (ev.isComposing || ev.key === "Process") return;
     const inField = keysBlockedByTarget(ev.target);
     if (isUndoChord(ev)) {

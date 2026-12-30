@@ -14,7 +14,7 @@ import {
 import type { RulingChannel, RulingPacket, SavedAnswerEntry } from "../src/ruling/types";
 import { CATALOG_ID } from "../src/ruling/v2/catalog";
 import { loadPacket } from "../src/ruling/v2/load";
-import { channelPacketFromV2 } from "../src/ruling/v2/shell-save";
+import { channelPacketFromV2, drainQueue } from "../src/ruling/v2/shell-save";
 import type { ItemV2, PacketV2 } from "../src/ruling/v2/types";
 import { listBoardControlKeepsEnterSpace } from "../src/ruling/v2/views/view-keys";
 import { installHappyDom } from "./helpers/happy-dom";
@@ -327,9 +327,10 @@ async function liveLocalChannel(
 }
 
 async function waitFor(pred: () => boolean, ms = 400): Promise<void> {
-  const start = Date.now();
+  // performance.now(), because Date.now() moves when the machine's clock is corrected.
+  const start = performance.now();
   while (!pred()) {
-    if (Date.now() - start > ms) throw new Error("timed out waiting for channel");
+    if (performance.now() - start > ms) throw new Error("timed out waiting for channel");
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
@@ -3796,11 +3797,18 @@ test("B4-1: a node with actionsLocked:false while paging stays locked", async ()
   mounted.target.remove();
 });
 
-test("B4-4: reseedFromSnapshot treats abandonQueue as a guard and drops queued save and undo", () => {
-  const source = readFileSync(join(import.meta.dir, "../src/ruling/v2/V2Shell.svelte"), "utf8");
-  expect(source).toContain("abandonQueue is a guard: the queue is empty when nextPage starts");
-  expect(source).toContain("drop save/undo entries");
-  expect(source).toContain("save and undo entries have no waiter; dropping them is enough");
+test("B4-4: draining the queue empties it and tells every waiting batch and promote it did not run", () => {
+  const told: string[] = [];
+  const queue = [
+    { kind: "save" },
+    { kind: "batch", resolve: (ok: boolean | string[]) => told.push(`batch ${String(ok)}`) },
+    { kind: "undo" },
+    { kind: "promote", resolve: (ok: boolean) => told.push(`promote ${String(ok)}`) },
+    { kind: "batch" },
+  ];
+  drainQueue(queue);
+  expect(queue).toEqual([]);
+  expect(told).toEqual(["batch false", "promote false"]);
 });
 
 test("B4-5: stand-in fallback treats only an anchor with href as a link", () => {
@@ -5922,4 +5930,72 @@ test("an empty candidates list disables graduate_to_figure and says why", async 
   expect(graduate(absent)?.disabled).toBe(false);
   expect(absent.textContent).not.toContain("No figure to choose from.");
   close();
+});
+
+for (const type of ["stack", "list", "board"] as const) {
+  test(`${type}: ruling keys do nothing while the shortcuts dialog is open`, async () => {
+    const packet = v2Packet([choiceItem("idea-1"), choiceItem("idea-2")], {
+      packet_id: `pkt-keys-${type}`,
+      views: [{ id: type, type }],
+      default_view: type,
+    });
+    const channel = createOfflineSheetChannel(channelPacketFromV2(packet), "triage");
+    const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", { packet, channelFactory: () => channel });
+    const press = async (key: string) => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      mounted.flushSync();
+      await settle();
+    };
+    const dialog = () => mounted.target.querySelector('[aria-labelledby="wb-shortcuts-title"]');
+    await settle();
+    await press("y");
+    const before = JSON.stringify(channel.snapshot?.answers);
+    expect(before).toContain("promote_to_spec");
+
+    clickButton(mounted.target, "? Shortcuts");
+    mounted.flushSync();
+    expect(dialog()).not.toBeNull();
+    for (const key of ["h", "s", "u", "z"]) {
+      await press(key);
+      expect(JSON.stringify(channel.snapshot?.answers)).toBe(before);
+    }
+
+    await press("Escape");
+    expect(dialog()).toBeNull();
+    await press("h");
+    expect(JSON.stringify(channel.snapshot?.answers)).toContain("defer");
+    mounted.unmount(mounted.instance);
+    mounted.target.remove();
+    channel.destroy();
+  });
+}
+
+test("the shortcuts dialog takes focus, keeps it, and gives it back, so Enter cannot press a card button behind it", async () => {
+  const packet = v2Packet([choiceItem("idea-1")], { packet_id: "pkt-dialog-focus" });
+  const channel = createOfflineSheetChannel(channelPacketFromV2(packet), "triage");
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", { packet, channelFactory: () => channel });
+  const press = async (key: string) => {
+    const ev = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    (document.activeElement ?? window).dispatchEvent(ev);
+    mounted.flushSync();
+    await settle();
+    return ev;
+  };
+  await settle();
+  const choice = [...mounted.target.querySelectorAll("button")].find((b) => (b.textContent ?? "").includes("Write a spec"))!;
+  choice.focus();
+  await press("?");
+  const close = mounted.target.querySelector('[aria-label="Close shortcuts"]');
+  expect(close).not.toBeNull();
+  expect(document.activeElement).toBe(close);
+  const tab = await press("Tab");
+  expect(tab.defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(close);
+  await press("Escape");
+  expect(mounted.target.querySelector('[aria-label="Close shortcuts"]')).toBeNull();
+  expect(document.activeElement).toBe(choice);
+  expect(channel.snapshot?.answers).toEqual({});
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
 });
