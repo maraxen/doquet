@@ -370,3 +370,33 @@ def test_fold_strips_the_shared_invisible_character_ranges():
     for first, last in shared:
         for code in range(first, last + 1):
             assert fold_blind_key(f"a{chr(code)}b") == "ab", hex(code)
+
+
+@pytest.mark.parametrize("ch", ["\x00", "\u2800", " ", "\t", "\u3000"])
+@pytest.mark.parametrize("shape", ["ver{ch}dict", "verdict{ch}", "{ch}verdict"])
+def test_forbidden_key_disguised_by_blank_or_control_is_refused(ch, shape):
+    key = shape.format(ch=ch)
+    item = _v2_item(data={"item": {"title": "A synthetic card", key: "keep"}})
+    with pytest.raises(PacketError, match="blind_leak"):
+        assert_blind_safe(_v2_packet(mode="blind", items=[item]))
+
+
+def test_fold_keeps_forbidden_and_identity_keys():
+    from doquet.shell import FORBIDDEN_SHOW_KEYS, fold_blind_key
+
+    identity = ("subject_key", "client_id_map", "packet_salt")
+    for key in (*FORBIDDEN_SHOW_KEYS, *identity):
+        assert fold_blind_key(key) == key
+
+
+def test_fold_removes_the_shared_code_point_list():
+    from doquet.shell import fold_blind_key
+
+    path = Path(__file__).resolve().parents[2] / "fixtures" / "ruling" / "blind-fold-ranges.json"
+    shared = {
+        code
+        for first, last in json.loads(path.read_text(encoding="utf-8"))["ranges"]
+        for code in range(int(first, 16), int(last, 16) + 1)
+    }
+    removed = {code for code in range(0x110000) if fold_blind_key(f"a{chr(code)}b") == "ab"}
+    assert removed == shared

@@ -117,12 +117,19 @@ export const BLIND_IDENTITY_KEYS: ReadonlySet<string> = new Set([
 
 /**
  * One fold for every v1 and v2 blind key comparison: NFKC, strip characters
- * that show nothing (`\p{Cf}`, including zero-width, and
- * `\p{Default_Ignorable_Code_Point}`), then lowercase.
+ * that show nothing, then lowercase. Those are `\p{Cf}` (zero-width and the
+ * like), `\p{Default_Ignorable_Code_Point}`, `\p{Cc}` (controls: NUL, tab and
+ * the rest), `\p{Z}` (separators: space, and the ideographic space after NFKC),
+ * and U+2800 BRAILLE PATTERN BLANK, which shows as nothing.
+ * The Python fold must strip the same code points: every code point is
+ * checked against the shared list in fixtures/ruling/blind-fold-ranges.json.
  * Mirrors python/doquet/shell.py `fold_blind_key`.
  */
 export function foldBlindKey(key: string): string {
-  return key.normalize("NFKC").replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").toLowerCase();
+  return key
+    .normalize("NFKC")
+    .replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Cc}\p{Z}\u2800]/gu, "")
+    .toLowerCase();
 }
 
 /** Reviewer-owned keys allowed only inside a saved-answer `answer` object. */
