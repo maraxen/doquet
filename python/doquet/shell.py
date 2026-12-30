@@ -109,14 +109,42 @@ def shell_dir(target: ShellTarget) -> Path:
     return Path(str(files("doquet") / "shell" / target))
 
 
+# Default_Ignorable_Code_Point outside category Cf, which unicodedata does not expose.
+# Kept equal to fixtures/ruling/default-ignorable.json, which the TypeScript tests check too.
+_DEFAULT_IGNORABLE_RANGES: tuple[tuple[int, int], ...] = (
+    (0x034F, 0x034F),
+    (0x115F, 0x1160),
+    (0x17B4, 0x17B5),
+    (0x180B, 0x180D),
+    (0x180F, 0x180F),
+    (0x2065, 0x2065),
+    (0x3164, 0x3164),
+    (0xFE00, 0xFE0F),
+    (0xFFA0, 0xFFA0),
+    (0xFFF0, 0xFFF8),
+    (0xE0000, 0xE0000),
+    (0xE0002, 0xE001F),
+    (0xE0080, 0xE0FFF),
+)
+
+
+def _shows_nothing(ch: str) -> bool:
+    if ch.isascii():
+        return False
+    code = ord(ch)
+    return unicodedata.category(ch) == "Cf" or any(
+        first <= code <= last for first, last in _DEFAULT_IGNORABLE_RANGES
+    )
+
+
 def fold_blind_key(key: str) -> str:
-    """NFKC, strip Unicode format characters, then lowercase.
+    """NFKC, strip characters that show nothing, then lowercase.
 
     Used for every blind key comparison. ``str.lower`` matches
     JavaScript ``toLowerCase`` on the forbidden and identity key set.
     """
     nfkc = unicodedata.normalize("NFKC", key)
-    stripped = "".join(ch for ch in nfkc if unicodedata.category(ch) != "Cf")
+    stripped = "".join(ch for ch in nfkc if not _shows_nothing(ch))
     return stripped.lower()
 
 
@@ -196,16 +224,15 @@ def inject_packet(html: str, packet: dict[str, Any]) -> str:
     Replaces the existing placeholder tag; if none exists, inserts one before ``</body>``
     (or at the end of the document). Blind-safety is checked first.
     """
-    encoded_json = json.dumps(packet, sort_keys=True)
-    if len(encoded_json.encode("utf-8")) > MAX_PACKET_JSON_BYTES:
-        raise PacketError("packet_too_large: packet JSON exceeds 64 MiB")
-    assert_blind_safe(packet)
     encoded = (
-        encoded_json
+        json.dumps(packet, sort_keys=True)
         .replace("<", "\\u003c")
         .replace(">", "\\u003e")
         .replace("&", "\\u0026")
     )
+    if len(encoded.encode("utf-8")) > MAX_PACKET_JSON_BYTES:
+        raise PacketError("packet_too_large: packet JSON exceeds 64 MiB after HTML escaping")
+    assert_blind_safe(packet)
     tag = f'<script type="application/json" id="mrx-ruling-packet">{encoded}</script>'
     if _MARKER.search(html):
         return _MARKER.sub(lambda _m: tag, html, count=1)

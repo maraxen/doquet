@@ -831,8 +831,8 @@ test("H2: a blind v1 snapshot with a reviewer quote in answers is accepted", asy
     historyObj: { replaceState() {} },
     storageObj: { getItem: () => null, setItem() {} },
   });
-  const start = Date.now();
-  while (ch.status !== "live" && ch.status !== "error" && Date.now() - start < 500) {
+  const start = performance.now();
+  while (ch.status !== "live" && ch.status !== "error" && performance.now() - start < 500) {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   expect(ch.status).toBe("live");
@@ -925,8 +925,8 @@ test("H3: blind v2 paging keeps the v2 card tree, facets and text", async () => 
     historyObj: { replaceState() {} },
     storageObj: { getItem: () => null, setItem() {} },
   });
-  const start = Date.now();
-  while (ch.status !== "live" && ch.status !== "error" && Date.now() - start < 500) {
+  const start = performance.now();
+  while (ch.status !== "live" && ch.status !== "error" && performance.now() - start < 500) {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   expect(ch.status).toBe("live");
@@ -1134,8 +1134,8 @@ test("A2-7: blind v2 snapshot keeps the page slice's items from a larger v2 pack
     historyObj: { replaceState() {} },
     storageObj: { getItem: () => null, setItem() {} },
   });
-  const start = Date.now();
-  while (ch.status !== "live" && ch.status !== "error" && Date.now() - start < 500) {
+  const start = performance.now();
+  while (ch.status !== "live" && ch.status !== "error" && performance.now() - start < 500) {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   expect(ch.status).toBe("live");
@@ -1243,8 +1243,8 @@ function leakyBlindV2Packet(): PacketV2 {
 }
 
 async function waitForChannel(ch: { status: string }, ms = 500): Promise<void> {
-  const start = Date.now();
-  while (ch.status !== "live" && ch.status !== "error" && ch.status !== "read-only" && Date.now() - start < ms) {
+  const start = performance.now();
+  while (ch.status !== "live" && ch.status !== "error" && ch.status !== "read-only" && performance.now() - start < ms) {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
@@ -1696,4 +1696,96 @@ test("triage nextPage refuses a malformed doquet/2 packet with the validation me
   expect(r.revs).toEqual({ [packet.items[0]!.item_id]: 3 });
   expect(r.lastError).toBe(expected.ok ? "" : expected.errors[0]!.message);
   expect(r.lastError).not.toContain("calibration check");
+});
+
+function pagedChannel(packetSlice: unknown[], nextSlice: unknown[] = packetSlice) {
+  const v2Item = (id: string) => ({
+    item_id: id,
+    inputs_sha256: "abc123",
+    ruling: { kind: "ack" },
+    data: { item: { title: id } },
+    card: [{ id: "root", component: "Text", text: { "@path": "/item/title" } }],
+  });
+  const packet = {
+    schema: "doquet/2",
+    epistemic_mode: "blind",
+    catalog: "https://github.com/maraxen/doquet/catalogs/ruling/v1",
+    a2ui_version: "1.0",
+    packet_id: "pkt-slice-mismatch",
+    items: [v2Item("item-1"), v2Item("item-2")],
+  };
+  const reply = (items: unknown[]) =>
+    new Response(
+      JSON.stringify({
+        packet_v: 2,
+        packet_id: packet.packet_id,
+        epistemic_mode: "blind",
+        read_only: false,
+        total_open_count: 2,
+        remaining_count: 1,
+        items,
+        revs: {},
+        answers: {},
+        packet,
+      }),
+      { status: 200 },
+    );
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/session")) {
+      return new Response(JSON.stringify({ ok: true, epistemic_mode: "blind", read_only: false }), { status: 200 });
+    }
+    if (url.endsWith("/packet")) return reply(packetSlice);
+    if (url.endsWith("/next-page")) return reply(nextSlice);
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+  return createLocalRulingChannel({
+    expectedMode: "blind",
+    fetchImpl,
+    EventSourceImpl: class implements LocalEventSource {
+      onerror: ((ev: unknown) => void) | null = null;
+      addEventListener() {}
+      close() {}
+    },
+    locationObj: { origin: "http://127.0.0.1:9", pathname: "/", search: "", hash: "#mrx_token=tok" },
+    historyObj: { replaceState() {} },
+    storageObj: { getItem: () => null, setItem() {} },
+  });
+}
+
+async function untilSettled(ch: { status: string }): Promise<void> {
+  const start = performance.now();
+  while (ch.status === "connecting" && performance.now() - start < 1000) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+const slice = (itemId: string, clientId: string) => ({ item_id: itemId, client_id: clientId, show: {} });
+
+test("a first page whose items match nothing in the packet is an error, not a blank page", async () => {
+  const ch = pagedChannel([slice("item-1", "SECRET-ID-A")]);
+  await untilSettled(ch);
+  expect(ch.status).toBe("error");
+  expect(ch.lastError).toContain("page_slice_mismatch");
+  expect(ch.lastError).not.toContain("SECRET-ID-A");
+  expect(ch.lastError).not.toContain("item-1");
+  ch.destroy();
+});
+
+test("a next page whose items match nothing in the packet is refused and keeps the current page", async () => {
+  const ch = pagedChannel([slice("item-1", "item-1")], [slice("item-2", "SECRET-ID-B")]);
+  await untilSettled(ch);
+  expect(ch.status).toBe("live");
+  expect(await ch.nextPage?.()).toBe(false);
+  expect(ch.lastError).toContain("page_slice_mismatch");
+  expect(ch.snapshot?.items.map((item) => (item as { item_id?: string }).item_id)).toEqual(["item-1"]);
+  ch.destroy();
+});
+
+test("an empty page is still accepted", async () => {
+  const ch = pagedChannel([]);
+  await untilSettled(ch);
+  expect(ch.status).toBe("live");
+  expect(ch.snapshot?.items).toEqual([]);
+  ch.destroy();
 });

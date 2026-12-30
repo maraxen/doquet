@@ -17,11 +17,11 @@ Fonts live in `public/assets/fonts/` (OFL, see `OFL.txt`). Fixtures for the test
 
 JavaScript:
 
-    bun add git+https://github.com/maraxen/doquet.git#v0.4.1
+    bun add git+https://github.com/maraxen/doquet.git#v0.5.0
 
 Python:
 
-    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.4.1#subdirectory=python"
+    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.5.0#subdirectory=python"
 
 ## Packet contract
 
@@ -170,7 +170,7 @@ The page decides what is counted. A tab shows a count only when it is given one,
 - `shell_dir(target)`: directory of the prebuilt shell for `"artifact"`, `"site"` or `"standalone"`.
 - `assert_blind_safe(packet)`: refuse a packet whose `epistemic_mode` is not `"blind"` or `"triage"`, or a blind packet that would expose judge data.
 - `PacketError`: the `ValueError` subclass raised for a refused packet.
-- `RULING_V2_SCHEMA_PATH`: path of the v2 packet schema.
+- `RULING_V2_SCHEMA_PATH`: path of the v2 packet schema. The schema checks structure only. It accepts blind packets that leak agent output; `assert_blind_safe`, `inject_packet` and the page loader are what refuse those.
 - `validate(packet)` (`doquet.v2`): return the `Problem` list for a v2 packet. An empty list means the packet is accepted.
 - `Problem` (`doquet.v2`): one refused check, with `code`, `path` and `message`.
 
@@ -255,11 +255,16 @@ Python:
 
 ## Changes
 
-### Unreleased
+### 0.5.0
 
 - New exports `doquet/ui` and `doquet/ui/components/*`: the card layout without anything about rulings. See "The card layout".
-- **Breaking for TypeScript users:** `doquet/ruling/components/FeedCard.svelte` and `TabBar.svelte` moved to `doquet/ui/components/`. `FeedCard` no longer takes `item` or `blind`, and its `verdicts` snippet is now `choices`. Pass `identity={null}` on a blind page. A `TabBar` tab takes `label` instead of `tab`.
+- **Breaking if you import the components:** `doquet/ruling/components/FeedCard.svelte` and `TabBar.svelte` moved to `doquet/ui/components/`. `FeedCard` no longer takes `item` or `blind`, and its `verdicts` snippet is now `choices`. Pass `identity={null}` on a blind page. A `TabBar` tab takes `label` instead of `tab`. Its default accessible name is now "Sections"; pass `label="Ruling sections"` for the old one.
 - On a phone, the search sheet takes focus when it opens and gives it back when it closes.
+- Ruling keys do nothing while the keyboard shortcuts dialog is open. Before, they saved an answer on the card behind it.
+- When a page from the server matches nothing in its packet, the page shows an error instead of an empty queue.
+- Blind checks also refuse a forbidden key that hides an invisible character such as U+034F, U+FE0F or U+3164.
+- A packet with too many items is refused at once, without checking each item. A card with too many nodes gets no further structure checks.
+- `inject_packet` measures the 64 MiB limit after HTML escaping, so a packet just under the limit with many `<`, `>` or `&` may now be refused.
 
 ### 0.4.1
 

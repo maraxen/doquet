@@ -129,3 +129,13 @@ export function savedAnswerOf(
 export function itemById(packet: PacketV2, itemId: string): ItemV2 | undefined {
   return packet.items.find((item) => item.item_id === itemId);
 }
+
+/**
+ * Empties the save queue without running it. A queued batch or promote has a caller waiting for the
+ * outcome, so it is told `false`; a queued save or undo has none.
+ */
+export function drainQueue(queue: { kind: string; resolve?: (ok: false) => void }[]): void {
+  for (let entry = queue.shift(); entry !== undefined; entry = queue.shift()) {
+    entry.resolve?.(false);
+  }
+}

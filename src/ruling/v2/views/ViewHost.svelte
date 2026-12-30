@@ -8,6 +8,7 @@
   import ListView from "./ListView.svelte";
   import StackView from "./StackView.svelte";
   import { initialViewId, resolveViews, viewLabel } from "./view-model";
+  import { shortcutsDialogOpen } from "./view-keys";
 
   interface Props {
     packet: PacketV2;
@@ -121,7 +122,7 @@
   tabsLabel="Ruling sections"
   bind:toolsOpen
   {activeFilterCount}
-  keysPaused={() => document.querySelector('[aria-labelledby="wb-shortcuts-title"]') !== null}
+  keysPaused={shortcutsDialogOpen}
 >
   {#if filteredItems.length === 0 && packet.items.length > 0}
     <p class="wb-muted">No items match the current filters.</p>

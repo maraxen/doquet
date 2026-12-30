@@ -8,7 +8,7 @@ from typing import Any
 
 from doquet.catalog import CATALOG_PATH
 from doquet.packet_v2 import check_tree, find_blind_leaks
-from doquet.shell import MAX_PACKET_ITEMS
+from doquet.shell import MAX_CARD_NODES_PER_ITEM, MAX_PACKET_ITEMS
 from doquet.v2.catalog import component_names, function_args, function_names, validate_props
 from doquet.v2.problems import Problem
 from doquet.v2.urls import is_safe_url
@@ -102,6 +102,8 @@ def _validate_v2(raw: dict[str, Any]) -> list[Problem]:
                     f"Packet has {len(items)} items; at most {MAX_PACKET_ITEMS} are allowed",
                 )
             )
+            # Already refused; do not walk the items.
+            return errors
         seen_items: dict[str, int] = {}
         for index, item in enumerate(items):
             _check_item(item, index, errors)
@@ -260,6 +262,8 @@ def _check_item(item: object, index: int, errors: list[Problem]) -> None:
         )
         return
     errors.extend(_tree_problems(item, path))
+    if len(card) > MAX_CARD_NODES_PER_ITEM:
+        return
     _check_reserved_props(card, path, errors)
     _check_actions_and_urls(card, path, errors)
     _check_catalog(card, path, errors)

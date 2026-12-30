@@ -1579,3 +1579,16 @@ test("a reply without epistemic_mode keeps the packet epistemic_mode", () => {
   if (!result.ok) return;
   expect(result.packet.epistemic_mode).toBe("triage");
 });
+
+test("a packet over a size limit reports the limit and skips the checks it would have to walk for", () => {
+  const packet = validChoicePacket();
+  const badItem = { item_id: "", card: "not a card" };
+  const items = loadPacket({ ...packet, epistemic_mode: "blind", items: Array.from({ length: 10_001 }, () => badItem) });
+  expect(items.ok).toBe(false);
+  if (!items.ok) expect(items.errors.map((error) => error.code)).toEqual(["too_many_items"]);
+
+  const card = Array.from({ length: 1_001 }, () => ({ id: "same", component: "Nope" }));
+  const nodes = loadPacket(packetWithItem({ card }));
+  expect(nodes.ok).toBe(false);
+  if (!nodes.ok) expect(nodes.errors.map((error) => error.code)).toEqual(["too_many_nodes"]);
+});

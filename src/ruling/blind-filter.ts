@@ -116,12 +116,13 @@ export const BLIND_IDENTITY_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * One fold for every v1 and v2 blind key comparison: NFKC, strip Unicode
- * format characters (`\p{Cf}`, including zero-width), then lowercase.
+ * One fold for every v1 and v2 blind key comparison: NFKC, strip characters
+ * that show nothing (`\p{Cf}`, including zero-width, and
+ * `\p{Default_Ignorable_Code_Point}`), then lowercase.
  * Mirrors python/doquet/shell.py `fold_blind_key`.
  */
 export function foldBlindKey(key: string): string {
-  return key.normalize("NFKC").replace(/\p{Cf}/gu, "").toLowerCase();
+  return key.normalize("NFKC").replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").toLowerCase();
 }
 
 /** Reviewer-owned keys allowed only inside a saved-answer `answer` object. */

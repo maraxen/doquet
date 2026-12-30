@@ -698,3 +698,12 @@ def test_item_with_empty_item_id_is_refused():
         assert_blind_safe(packet)
     assert "$.items[0]" in str(raised.value)
     assert "item_id" in str(raised.value)
+
+def test_over_a_size_limit_only_the_limit_is_reported():
+    from doquet.v2 import validate
+
+    packet = _packet(mode="blind", items=[{"item_id": "", "card": "not a card"}] * 10_001)
+    assert [problem.code for problem in validate(packet)] == ["too_many_items"]
+    fat = _clean_item(card=[{"id": "same", "component": "Nope"}] * 1_001)
+    assert [err.split(":", 1)[0] for err in check_tree(fat)] == ["too_many_nodes"]
+    assert [problem.code for problem in validate(_packet(mode="triage", item=fat))] == ["too_many_nodes"]

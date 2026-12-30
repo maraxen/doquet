@@ -216,6 +216,13 @@ function sanitizeSnapshotForMode(
   const currentItems = Array.isArray(snap.items)
     ? selectV2Slice(loaded.packet.items, snap.items)
     : loaded.packet.items;
+  // Do not fall back to item_id when client_id differs: answers are saved under item_id, so the
+  // server would get them under an id it does not use. The message names no ids; the page may be blind.
+  if (currentItems.length === 0 && Array.isArray(snap.items) && snap.items.length > 0) {
+    throw new Error(
+      `page_slice_mismatch: none of the ${snap.items.length} item(s) on this page are in the packet`,
+    );
+  }
   const packet = { ...loaded.packet, items: currentItems };
   return {
     ...snap,
@@ -249,11 +256,13 @@ function snapshotFromPacket(packet: RulingPacket): WorkbenchSnapshot {
 }
 
 /**
- * Channel status for a refusal raised while loading: a mode mismatch is an error (the page cannot
- * be used in this mode); anything else means the server could not be reached.
+ * Channel status for a refusal raised while loading: a mode mismatch, or a page that does not match
+ * its packet, is an error; anything else means the server could not be reached.
  */
 export function statusForRefusal(msg: string): "error" | "unreachable" {
-  return msg.includes("epistemic_mode_mismatch") || msg.includes("epistemic_mode mismatch")
+  return msg.includes("epistemic_mode_mismatch") ||
+    msg.includes("epistemic_mode mismatch") ||
+    msg.includes("page_slice_mismatch")
     ? "error"
     : "unreachable";
 }

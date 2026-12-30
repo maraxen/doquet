@@ -95,6 +95,14 @@ function isEnterOrSpace(key: string): boolean {
   return key === "Enter" || key === " " || key === "Spacebar";
 }
 
+/** While the shortcuts dialog is open the cards are behind it, so ruling keys must do nothing. */
+export function shortcutsDialogOpen(): boolean {
+  return (
+    typeof document !== "undefined" &&
+    document.querySelector('[aria-labelledby="wb-shortcuts-title"]') !== null
+  );
+}
+
 /** Shared list/board keys: choice keys, s, u/z, j/k, Enter. */
 export function handleListBoardKey(
   ev: KeyboardEvent,
@@ -109,6 +117,7 @@ export function handleListBoardKey(
     onOpen: () => void;
   },
 ): void {
+  if (shortcutsDialogOpen()) return;
   if (ev.isComposing || ev.key === "Process") return;
   const inField = listBoardKeysBlockedByTarget(ev.target);
   if (isUndoChord(ev)) {

@@ -174,16 +174,6 @@ function checkTree(card: unknown[], itemPath: string, errors: LoadError[]): void
     nodes.push({ index: i, id: entry.id, component: entry });
   }
 
-  if (card.length > MAX_CARD_NODES_PER_ITEM) {
-    errors.push(
-      error(
-        "too_many_nodes",
-        `${itemPath}.card`,
-        `Card has ${card.length} nodes; at most ${MAX_CARD_NODES_PER_ITEM} are allowed`,
-      ),
-    );
-  }
-
   if (!seen.has("root")) {
     errors.push(
       error("missing_root", `${itemPath}.card`, `Card tree is missing required root id "root"`),
@@ -954,6 +944,16 @@ function checkItem(item: unknown, index: number, errors: LoadError[]): void {
     );
     return;
   }
+  if (item.card.length > MAX_CARD_NODES_PER_ITEM) {
+    errors.push(
+      error(
+        "too_many_nodes",
+        `${path}.card`,
+        `Card has ${item.card.length} nodes; at most ${MAX_CARD_NODES_PER_ITEM} are allowed`,
+      ),
+    );
+    return;
+  }
   checkTree(item.card, path, errors);
   checkReservedProps(item.card, path, errors);
   checkActionsAndUrls(item.card, path, errors);
@@ -1071,6 +1071,8 @@ function validateV2(
           `Packet has ${raw.items.length} items; at most ${MAX_PACKET_ITEMS} are allowed`,
         ),
       );
+      // Already refused; do not walk the items.
+      return { ok: false, errors };
     }
     const seenItems = new Map<string, number>();
     for (let i = 0; i < raw.items.length; i++) {
