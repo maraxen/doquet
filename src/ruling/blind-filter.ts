@@ -132,9 +132,40 @@ export function foldBlindKey(key: string): string {
     .toLowerCase();
 }
 
+/**
+ * The separators the loose match drops: every ASCII character that is not a letter or digit, plus
+ * U+2010 to U+2015 and U+2212. A fixed list, not a Unicode category, so that Python and the browser
+ * cannot differ. Mirrors LOOSE_SEPARATORS in python/doquet/shell.py.
+ */
+const LOOSE_SEPARATORS = /[\x00-\x2f\x3a-\x40\x5b-\x60\x7b-\x7f\u2010-\u2015\u2212]/gu;
+
+/**
+ * The loose match key: foldBlindKey, then the separators dropped. Used for the forbidden, identity
+ * and blind top-level names only, so `suggestedLabel`, `suggested-label` and `suggested label` all
+ * give `suggestedlabel`. Mirrors loose_blind_key in python/doquet/shell.py.
+ */
+export function looseBlindKey(key: string): string {
+  return foldBlindKey(key).replace(LOOSE_SEPARATORS, "");
+}
+
+/** Names prepared for looseBlindKey lookups: each name goes through the same fold as the keys. */
+export function looseNameSet(names: Iterable<string>): ReadonlySet<string> {
+  return new Set(Array.from(names, looseBlindKey));
+}
+
+/** FORBIDDEN_SHOW_KEYS prepared for looseBlindKey lookups. */
+export const FORBIDDEN_NAMES_LOOSE: ReadonlySet<string> = looseNameSet(FORBIDDEN_SHOW_KEYS);
+
+/** BLIND_IDENTITY_KEYS prepared for looseBlindKey lookups. */
+export const BLIND_IDENTITY_NAMES_LOOSE: ReadonlySet<string> = looseNameSet(BLIND_IDENTITY_KEYS);
+
 /** Reviewer-owned keys allowed only inside a saved-answer `answer` object. */
 const REVIEWER_ANSWER_KEYS: ReadonlySet<string> = new Set(["quote", "note"]);
 
+/**
+ * Finds the first key whose loose match (looseBlindKey) is in `keys`. `keys` must be prepared with
+ * looseNameSet. Only forbidden, identity and top-level names come through here, never an exception.
+ */
 function findKeyRecursive(
   value: unknown,
   path: string,
@@ -149,8 +180,7 @@ function findKeyRecursive(
   }
   if (value !== null && typeof value === "object") {
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      const folded = foldBlindKey(k);
-      if (keys.has(folded)) {
+      if (keys.has(looseBlindKey(k))) {
         return path ? `${path}.${k}` : k;
       }
       const nested = findKeyRecursive(v, path ? `${path}.${k}` : k, keys);
@@ -171,19 +201,20 @@ function findForbiddenKeyInSavedAnswer(entry: unknown, path: string): string | n
       for (const [ak, av] of Object.entries(v as Record<string, unknown>)) {
         const answerPath = `${childPath}.${ak}`;
         const folded = foldBlindKey(ak);
+        // The exception keeps the exact fold: `quo-te` is not `quote` and gets no exception.
         if (REVIEWER_ANSWER_KEYS.has(folded)) {
           if (av === null || typeof av === "string") continue;
           const nested = findForbiddenKeyRecursive(av, answerPath);
           if (nested) return nested;
           return answerPath;
         }
-        if (FORBIDDEN_SHOW_KEYS.has(folded)) return answerPath;
+        if (FORBIDDEN_NAMES_LOOSE.has(looseBlindKey(ak))) return answerPath;
         const nested = findForbiddenKeyRecursive(av, answerPath);
         if (nested) return nested;
       }
       continue;
     }
-    if (FORBIDDEN_SHOW_KEYS.has(foldBlindKey(k))) return childPath;
+    if (FORBIDDEN_NAMES_LOOSE.has(looseBlindKey(k))) return childPath;
     const nested = findForbiddenKeyRecursive(v, childPath);
     if (nested) return nested;
   }
@@ -191,10 +222,17 @@ function findForbiddenKeyInSavedAnswer(entry: unknown, path: string): string | n
 }
 
 function findForbiddenKeyRecursive(value: unknown, path = ""): string | null {
-  return findKeyRecursive(value, path, FORBIDDEN_SHOW_KEYS);
+  return findKeyRecursive(value, path, FORBIDDEN_NAMES_LOOSE);
 }
 
-const BLIND_ITEM_KEYS_REFUSED: ReadonlySet<string> = new Set(["is_probe", "subject_key"]);
+const BLIND_ITEM_KEYS_REFUSED: ReadonlySet<string> = looseNameSet(["is_probe", "subject_key"]);
+
+/** Top-level names a blind packet must not carry with a value (null and undefined are allowed). */
+const BLIND_TOP_LEVEL_NAMES_LOOSE: ReadonlySet<string> = looseNameSet([
+  "client_id_map",
+  "packet_salt",
+  "seed",
+]);
 
 /** Keys a saved-answer entry may hold in Blind Mode (mirrors python/doquet/shell.py). */
 const BLIND_ANSWER_ENTRY_KEYS: ReadonlySet<string> = new Set([
@@ -252,9 +290,9 @@ export function projectBlindItem(raw: Record<string, unknown>, label = "item"): 
   // `triage_meta: null` is the prior contract and stays allowed; non-null is refused.
   const scanned: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(raw)) {
-    const folded = foldBlindKey(k);
-    if (BLIND_ITEM_KEYS_REFUSED.has(folded)) throw forbiddenKey(k);
-    if (folded === "triage_meta") {
+    if (BLIND_ITEM_KEYS_REFUSED.has(looseBlindKey(k))) throw forbiddenKey(k);
+    // The triage_meta null allowance keeps the exact fold: `triage-meta: null` gets no allowance.
+    if (foldBlindKey(k) === "triage_meta") {
       if (v !== null && v !== undefined) throw forbiddenKey(k);
       continue;
     }
@@ -262,7 +300,7 @@ export function projectBlindItem(raw: Record<string, unknown>, label = "item"): 
   }
   const leakedAnywhere = findForbiddenKeyRecursive(scanned, "");
   if (leakedAnywhere) throw forbiddenKey(leakedAnywhere);
-  const identityAnywhere = findKeyRecursive(scanned, "", BLIND_IDENTITY_KEYS);
+  const identityAnywhere = findKeyRecursive(scanned, "", BLIND_IDENTITY_NAMES_LOOSE);
   if (identityAnywhere) throw forbiddenKey(identityAnywhere);
 
   const clientId =
@@ -351,8 +389,10 @@ export function assertBlindSafePacket(packet: unknown): RulingPacket {
       `epistemic_mode_mismatch: Blind Mode needs epistemic_mode "blind" set explicitly (got ${String(rec.epistemic_mode)})`,
     );
   }
-  for (const top of ["client_id_map", "packet_salt", "seed"]) {
-    if (rec[top] !== null && rec[top] !== undefined) throw forbiddenKey(top);
+  for (const [k, v] of Object.entries(rec)) {
+    if (BLIND_TOP_LEVEL_NAMES_LOOSE.has(looseBlindKey(k)) && v !== null && v !== undefined) {
+      throw forbiddenKey(k);
+    }
   }
   if (Array.isArray(rec.waivers) ? rec.waivers.length > 0 : rec.waivers != null) {
     throw forbiddenKey("waivers");
@@ -364,7 +404,7 @@ export function assertBlindSafePacket(packet: unknown): RulingPacket {
 
   // Whole value, whatever its type: property names, lists and non-object entries included.
   if (rec.answers !== undefined && rec.answers !== null) {
-    const identity = findKeyRecursive(rec.answers, "answers", BLIND_IDENTITY_KEYS);
+    const identity = findKeyRecursive(rec.answers, "answers", BLIND_IDENTITY_NAMES_LOOSE);
     if (identity) throw forbiddenKey(identity);
   }
   if (rec.answers && typeof rec.answers === "object") {
@@ -391,13 +431,13 @@ export function assertBlindSafePacket(packet: unknown): RulingPacket {
   }
   for (const [k, v] of Object.entries(rec)) {
     if (k === "items") continue;
-    if (BLIND_IDENTITY_KEYS.has(foldBlindKey(k))) throw forbiddenKey(k);
-    const identity = findKeyRecursive(v, k, BLIND_IDENTITY_KEYS);
+    if (BLIND_IDENTITY_NAMES_LOOSE.has(looseBlindKey(k))) throw forbiddenKey(k);
+    const identity = findKeyRecursive(v, k, BLIND_IDENTITY_NAMES_LOOSE);
     if (identity) throw forbiddenKey(identity);
   }
   for (const [k, v] of Object.entries(rec)) {
     if (k === "items" || k === "sheet_items" || k === "answers" || k === "saved_answers") continue;
-    if (FORBIDDEN_SHOW_KEYS.has(foldBlindKey(k))) throw forbiddenKey(k);
+    if (FORBIDDEN_NAMES_LOOSE.has(looseBlindKey(k))) throw forbiddenKey(k);
     const hit = findForbiddenKeyRecursive(v, k);
     if (hit) throw forbiddenKey(hit);
   }

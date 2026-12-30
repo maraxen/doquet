@@ -420,3 +420,59 @@ def test_fold_maps_the_shared_characters_to_plain_letters():
             lines.append(f"{code:x}:{folded}\n")
     assert len(lines) == letters["count"]
     assert hashlib.sha256("".join(lines).encode()).hexdigest() == letters["sha256"]
+
+
+LOOSE = json.loads(
+    (Path(__file__).resolve().parents[2] / "fixtures" / "ruling" / "blind-loose-names.json").read_text(
+        encoding="utf-8"
+    )
+)
+
+
+@pytest.mark.parametrize("key", LOOSE["forbidden"])
+def test_loose_near_miss_forbidden_name_is_refused(key):
+    item = _v2_item(data={"item": {"title": "A synthetic card", key: "keep"}})
+    with pytest.raises(PacketError, match="blind_leak"):
+        assert_blind_safe(_v2_packet(mode="blind", items=[item]))
+
+
+@pytest.mark.parametrize("key", LOOSE["identity"])
+def test_loose_near_miss_identity_name_is_refused(key):
+    item = _v2_item(data={"item": {"title": "A synthetic card", key: "x"}})
+    with pytest.raises(PacketError, match="blind_leak"):
+        assert_blind_safe(_v2_packet(mode="blind", items=[item]))
+
+
+@pytest.mark.parametrize("key", LOOSE["top_level"])
+def test_loose_near_miss_top_level_name_is_refused(key):
+    value = 1 if key == "SEED" else {"hidden": True}
+    with pytest.raises(PacketError, match="blind_leak"):
+        assert_blind_safe(_v2_packet(mode="blind", **{key: value}))
+
+
+@pytest.mark.parametrize("key", LOOSE["accepted"])
+def test_loose_accepted_name_is_not_refused(key):
+    item = _v2_item(data={"item": {"title": "A synthetic card", key: "keep"}})
+    assert_blind_safe(_v2_packet(mode="blind", items=[item]))
+
+
+@pytest.mark.parametrize("key", LOOSE["answer_exception_accepted"])
+def test_loose_quote_and_note_stay_allowed_in_answers(key):
+    assert_blind_safe(
+        _v2_packet(mode="blind", answers={"item-1": {"answer": {"action": "ack", key: "text"}, "rev": 1}})
+    )
+
+
+@pytest.mark.parametrize("key", LOOSE["answer_refused"])
+def test_loose_near_miss_of_quote_or_note_is_refused(key):
+    with pytest.raises(PacketError, match="blind_leak"):
+        assert_blind_safe(
+            _v2_packet(mode="blind", answers={"item-1": {"answer": {"action": "ack", key: "text"}, "rev": 1}})
+        )
+
+
+def test_loose_fold_gives_the_expected_key():
+    from doquet.shell import loose_blind_key
+
+    for key, expected in LOOSE["folds"].items():
+        assert loose_blind_key(key) == expected

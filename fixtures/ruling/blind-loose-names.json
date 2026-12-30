@@ -1,0 +1,17 @@
+{
+  "about": "Read by tests/v2-blind.test.ts and python/tests/test_shell.py. A blind check compares names with capitals and separators ignored (see the spec's separator list), so a near miss of a forbidden or identity name is refused. Plurals and other different names are accepted. A saved answer's quote and note keep the exact fold: a near miss of them is refused. The folds map each sample key to the loose form both languages must produce.",
+  "forbidden": ["suggestedLabel", "suggested-label", "suggested label", "ver-dict", "verdict.", "SUGGESTED_LABEL"],
+  "identity": ["subjectKey", "subject-key", "Subject_Key", "client id map"],
+  "top_level": ["Packet-Salt", "clientIdMap", "SEED"],
+  "accepted": ["tags", "verdicts", "suggestions"],
+  "answer_exception_accepted": ["quote", "note", "Quote"],
+  "answer_refused": ["quo-te", "Quo_Te"],
+  "folds": {
+    "Suggested-Label": "suggestedlabel",
+    "ver-dict.": "verdict",
+    "subject key": "subjectkey",
+    "a\u2010b\u2212c": "abc",
+    "A\u00a0B": "ab",
+    "tags": "tags"
+  }
+}

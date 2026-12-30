@@ -37,7 +37,7 @@ Required fields: `schema`, `epistemic_mode`, `catalog`, `a2ui_version`, `packet_
 
 A packet has an `epistemic_mode`:
 
-- `blind`: the reviewer rules without seeing any prior judgement. The packet may not contain judge fields (the `FORBIDDEN_SHOW_KEYS` set); `assert_blind_safe` refuses one that does. On blind packets `subject_key`, `client_id_map` and `packet_salt` are refused anywhere in the packet (every top-level key, sheet items and saved answers), in any casing. Blind packets also refuse a non-empty `data.agent`, facet keys other than `deck`, `surface`, `adapter` and `feature`, top-level `seed`, and non-empty `waivers`.
+- `blind`: the reviewer rules without seeing any prior judgement. The packet may not contain judge fields (the `FORBIDDEN_SHOW_KEYS` set); `assert_blind_safe` refuses one that does. On blind packets `subject_key`, `client_id_map` and `packet_salt` are refused anywhere in the packet (every top-level key, sheet items and saved answers), in any casing. Blind checks compare the forbidden, identity and top-level names with capitals and separators ignored, so `suggestedLabel`, `suggested-label` and `suggested label` are refused like `suggested_label`. Plurals such as `tags` and `verdicts` are not affected. The separators are ASCII punctuation and spaces, plus U+2010 to U+2015 and U+2212. A saved answer's `quote` and `note` keep the exact name, so `quo-te` is refused. Blind packets also refuse a non-empty `data.agent`, facet keys other than `deck`, `surface`, `adapter` and `feature`, top-level `seed`, and non-empty `waivers`.
 - `triage`: the reviewer sees prior findings and acts on them.
 
 Each item's `ruling.kind` is one of `choice`, `tags`, `conflict`, `ack`, `approve` or `preview`. A `choice` ruling needs a non-empty `choices` list with string `value` and `label`. A `tags` ruling needs non-empty `tags` and `severities`. Optional fields on the ruling control behaviour:
@@ -220,7 +220,7 @@ The exports are raw `.ts` and `.svelte` files, not a prebuilt bundle. A consumer
 
 Two tabs ruling the same item at once: the last write wins on the server. The losing tab shows "Another tab changed N item(s)".
 
-Blind checks refuse known agent-output field names (`suggested`, `suggested_action`, `suggested_label`, `predicted`, `predicted_value`, `agent_guess`, and the rest of `FORBIDDEN_SHOW_KEYS`); producers must not put agent output under other names.
+Blind checks refuse known agent-output field names (`suggested`, `suggested_action`, `suggested_label`, `predicted`, `predicted_value`, `agent_guess`, and the rest of `FORBIDDEN_SHOW_KEYS`), with capitals and separators ignored as described under blind mode; producers must not put agent output under other names.
 
 ## Tests
 

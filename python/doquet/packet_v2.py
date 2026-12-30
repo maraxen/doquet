@@ -8,12 +8,15 @@ from doquet.shell import (
     MAX_CARD_NODES_PER_ITEM,
     MAX_PACKET_ITEMS,
     fold_blind_key,
+    loose_blind_key,
+    loose_name_set,
 )
 
 _BLIND_FACET_KEYS = frozenset({"deck", "surface", "adapter", "feature"})
 _BLIND_CALLS = frozenset({"agreesWithSuggestion", "isRuledAs"})
 _BLIND_DATA_ROOTS = frozenset({"item", "agent"})
 _BLIND_TOP_LEVEL_KEYS = frozenset({"seed", "client_id_map", "packet_salt"})
+_BLIND_TOP_LEVEL_NAMES_LOOSE = loose_name_set(_BLIND_TOP_LEVEL_KEYS)
 _BLIND_ANSWER_ENTRY_KEYS = frozenset(
     {"answer", "rewrite", "ruled_at", "rev", "epistemic_mode", "skipped", "ruling_id"}
 )
@@ -25,11 +28,6 @@ _SHEET_ITEM_KEYS = frozenset({"item_id", "text"})
 
 def _is_dict(value: Any) -> bool:
     return isinstance(value, dict)
-
-
-def _fold_key(key: str) -> str:
-    """NFKC, strip format characters, then lowercase. Same fold as v1."""
-    return fold_blind_key(key)
 
 
 def _child_refs(component: dict[str, Any]) -> list[tuple[str, str]]:
@@ -142,7 +140,7 @@ def _scan_keys(value: Any, path: str, keys: frozenset[str], label: str, errors: 
     for key, nested in value.items():
         name = str(key)
         child_path = f"{path}.{name}"
-        if _fold_key(name) in keys:
+        if loose_blind_key(name) in keys:
             errors.append(f'blind_leak: {child_path} refuses {label} key "{name}"')
         _scan_keys(nested, child_path, keys, label, errors)
 
@@ -243,7 +241,7 @@ def _check_item_forbidden_except_card(
         if name == "card":
             continue
         child_path = f"{item_path}.{name}"
-        if _fold_key(name) in forbidden:
+        if loose_blind_key(name) in forbidden:
             errors.append(f'blind_leak: {child_path} refuses forbidden key "{name}"')
         _scan_keys(nested, child_path, forbidden, "forbidden", errors)
 
@@ -318,18 +316,19 @@ def _scan_saved_answer_forbidden(
             for answer_key, answer_val in nested.items():
                 answer_name = str(answer_key)
                 answer_path = f"{child_path}.{answer_name}"
-                folded = _fold_key(answer_name)
+                # The exception keeps the exact fold: `quo-te` is not `quote` and gets no exception.
+                folded = fold_blind_key(answer_name)
                 if folded in _REVIEWER_ANSWER_KEYS:
                     if answer_val is None or isinstance(answer_val, str):
                         continue
                     errors.append(f'blind_leak: {answer_path} refuses non-text reviewer key "{answer_name}"')
                     _scan_keys(answer_val, answer_path, forbidden, "forbidden", errors)
                     continue
-                if folded in forbidden:
+                if loose_blind_key(answer_name) in forbidden:
                     errors.append(f'blind_leak: {answer_path} refuses forbidden key "{answer_name}"')
                 _scan_keys(answer_val, answer_path, forbidden, "forbidden", errors)
             continue
-        if _fold_key(name) in forbidden:
+        if loose_blind_key(name) in forbidden:
             errors.append(f'blind_leak: {child_path} refuses forbidden key "{name}"')
         _scan_keys(nested, child_path, forbidden, "forbidden", errors)
 
@@ -350,7 +349,7 @@ def _check_top_level(
 ) -> None:
     for key in packet:
         name = str(key)
-        if _fold_key(name) in _BLIND_TOP_LEVEL_KEYS:
+        if loose_blind_key(name) in _BLIND_TOP_LEVEL_NAMES_LOOSE:
             errors.append(f'blind_leak: $.{name} refuses top-level key "{name}"')
     _check_waivers(packet, errors)
     _check_answer_entries(
@@ -374,14 +373,14 @@ def _check_top_level(
         name = str(key)
         if name == "items":
             continue
-        if _fold_key(name) in identity:
+        if loose_blind_key(name) in identity:
             errors.append(f'blind_leak: $.{name} refuses identity key "{name}"')
         _scan_keys(value, f"$.{name}", identity, "identity", errors)
     for key, value in packet.items():
         name = str(key)
         if name in ("items", "answers", "saved_answers", "sheet_items"):
             continue
-        if _fold_key(name) in forbidden:
+        if loose_blind_key(name) in forbidden:
             errors.append(f'blind_leak: $.{name} refuses forbidden key "{name}"')
         _scan_keys(value, f"$.{name}", forbidden, "forbidden", errors)
 
@@ -415,17 +414,17 @@ def _check_sheet_items(
 
 
 def _find_blind_leaks(packet: Any) -> list[str]:
-    from doquet.shell import FORBIDDEN_SHOW_KEYS, _BLIND_IDENTITY_KEYS
+    from doquet.shell import FORBIDDEN_NAMES_LOOSE, _BLIND_IDENTITY_NAMES_LOOSE
 
     errors: list[str] = []
     if not _is_dict(packet):
         return errors
-    _check_top_level(packet, FORBIDDEN_SHOW_KEYS, _BLIND_IDENTITY_KEYS, errors)
+    _check_top_level(packet, FORBIDDEN_NAMES_LOOSE, _BLIND_IDENTITY_NAMES_LOOSE, errors)
     items = packet.get("items")
     if not isinstance(items, list):
         return errors
     for index, item in enumerate(items):
-        _check_item(item, index, FORBIDDEN_SHOW_KEYS, _BLIND_IDENTITY_KEYS, errors)
+        _check_item(item, index, FORBIDDEN_NAMES_LOOSE, _BLIND_IDENTITY_NAMES_LOOSE, errors)
     return errors
 
 

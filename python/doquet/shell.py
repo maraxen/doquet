@@ -12,7 +12,7 @@ import re
 import unicodedata
 from importlib.resources import files
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Iterable, Literal
 
 __all__ = [
     "FORBIDDEN_SHOW_KEYS",
@@ -161,6 +161,33 @@ def fold_blind_key(key: str) -> str:
     return stripped.lower()
 
 
+# The separators the loose match drops: every ASCII character that is not a letter or digit, plus
+# U+2010 to U+2015 and U+2212. A fixed list, not a Unicode category, so Python and the browser
+# cannot differ. Mirrors LOOSE_SEPARATORS in src/ruling/blind-filter.ts.
+_LOOSE_SEPARATORS: frozenset[str] = frozenset(
+    [chr(code) for code in range(0x80) if not chr(code).isalnum()]
+    + ["\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2015", "\u2212"]
+)
+
+
+def loose_blind_key(key: str) -> str:
+    """``fold_blind_key`` with the separators dropped. Used for forbidden, identity and top-level names.
+
+    ``suggestedLabel``, ``suggested-label`` and ``suggested label`` all give ``suggestedlabel``.
+    Mirrors ``looseBlindKey`` in src/ruling/blind-filter.ts.
+    """
+    return "".join(ch for ch in fold_blind_key(key) if ch not in _LOOSE_SEPARATORS)
+
+
+def loose_name_set(names: Iterable[str]) -> frozenset[str]:
+    """Names prepared for ``loose_blind_key`` lookups, the same fold as the keys they are compared with."""
+    return frozenset(loose_blind_key(name) for name in names)
+
+
+# FORBIDDEN_SHOW_KEYS prepared for loose_blind_key lookups.
+FORBIDDEN_NAMES_LOOSE: frozenset[str] = loose_name_set(FORBIDDEN_SHOW_KEYS)
+
+
 # Packet JSON size cap for inject_packet / standalone_page (64 MiB).
 MAX_PACKET_JSON_BYTES = 64 * 1024 * 1024
 MAX_PACKET_ITEMS = 10_000
@@ -168,13 +195,13 @@ MAX_CARD_NODES_PER_ITEM = 1_000
 
 
 def find_forbidden_keys(value: Any, *, prefix: str = "") -> list[str]:
-    """Recursively return the paths of any keys in ``FORBIDDEN_SHOW_KEYS`` after fold."""
+    """Recursively return the paths of any keys in ``FORBIDDEN_SHOW_KEYS`` after the loose fold."""
     hits: list[str] = []
     if isinstance(value, dict):
         for k, v in value.items():
             ks = str(k)
             path = f"{prefix}.{ks}" if prefix else ks
-            if fold_blind_key(ks) in FORBIDDEN_SHOW_KEYS:
+            if loose_blind_key(ks) in FORBIDDEN_NAMES_LOOSE:
                 hits.append(path)
             hits.extend(find_forbidden_keys(v, prefix=path))
     elif isinstance(value, list):
@@ -186,6 +213,7 @@ def find_forbidden_keys(value: Any, *, prefix: str = "") -> list[str]:
 # Refused at any depth inside blind items, sheet items and saved answers, with any value
 # (null included). Kept apart from FORBIDDEN_SHOW_KEYS; `seed` is top-level only.
 _BLIND_IDENTITY_KEYS: frozenset[str] = frozenset({"subject_key", "client_id_map", "packet_salt"})
+_BLIND_IDENTITY_NAMES_LOOSE: frozenset[str] = loose_name_set(_BLIND_IDENTITY_KEYS)
 
 
 def _raise_v2_problems(packet: dict[str, Any]) -> None:
