@@ -1,13 +1,11 @@
-<script lang="ts" generics="T">
-  // One card in the feed. The select button wraps the row content; the verdicts, when given, sit
+<script lang="ts">
+  // One card in the feed. The select button wraps the row content; the choices, when given, sit
   // after it as a sibling inside the article, never inside the button (no nested interactive content).
   import type { Snippet } from "svelte";
 
   interface Props {
-    item: T;
     current: boolean;
-    blind: boolean;
-    /** An `--identity-N` custom property reference, or null (always null on blind pages). */
+    /** An `--identity-N` custom property reference for the colour rail, or null for none. */
     identity: string | null;
     /** Position in the list, for the alternating corner radius. */
     index: number;
@@ -15,14 +13,17 @@
     body: Snippet;
     /** A control that sits beside the select button (a checkbox, say). */
     action?: Snippet;
-    verdicts?: Snippet;
+    /** Shown under the current card's button (its choices, or an Open button). */
+    choices?: Snippet;
+    /** Extra classes for the select button. */
+    buttonClass?: string;
   }
 
-  let { current, blind, identity, index, onSelect, body, action, verdicts }: Props = $props();
+  let { current, identity, index, onSelect, body, action, choices, buttonClass = "" }: Props = $props();
 </script>
 
 <article class={`rl-card ${index % 2 === 0 ? "rl-card-a" : "rl-card-b"}`} class:rl-card-current={current}>
-  {#if !blind && identity}
+  {#if identity}
     <span class="rl-identity" style:--identity={identity} aria-hidden="true"></span>
   {/if}
   {#if action}
@@ -31,14 +32,14 @@
   <div class="rl-card-main">
     <button
       type="button"
-      class="rl-card-btn wb-queue-item-btn"
+      class={`rl-card-btn ${buttonClass}`.trim()}
       aria-current={current ? "true" : undefined}
       onclick={onSelect}
     >
       {@render body()}
     </button>
-    {#if current && verdicts}
-      <div class="rl-card-choices">{@render verdicts()}</div>
+    {#if current && choices}
+      <div class="rl-card-choices">{@render choices()}</div>
     {/if}
   </div>
 </article>

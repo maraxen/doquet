@@ -914,6 +914,37 @@ test("Escape and the backdrop close the search panel", async () => {
   target.remove();
 });
 
+test("the phone search sheet takes focus when it opens and gives it back when it closes", async () => {
+  const packet = packetOf([choiceItem("idea-1", { facets: { deck: "demo" } })], {
+    views: [{ id: "list", type: "list" }],
+    default_view: "list",
+  });
+  const { target, instance, unmount, flushSync } = await mountHost(packet, true);
+  const settle = async () => {
+    flushSync();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  };
+  const searchBtn = target.querySelector(".rl-search-btn") as HTMLElement;
+  const close = {
+    escape: () => window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+    backdrop: () => (target.querySelector(".rl-backdrop") as HTMLElement).click(),
+    button: () => (target.querySelector(".rl-sheet-close") as HTMLElement).click(),
+  };
+  for (const how of ["escape", "backdrop", "button"] as const) {
+    searchBtn.focus();
+    searchBtn.click();
+    await settle();
+    expect(document.activeElement).toBe(target.querySelector(".rl-sheet"));
+    (target.querySelector('input[type="search"]') as HTMLElement).focus();
+    close[how]();
+    await settle();
+    expect(target.querySelector(".rl-sheet")).toBeNull();
+    expect(document.activeElement).toBe(searchBtn);
+  }
+  unmount(instance);
+  target.remove();
+});
+
 test("StackView plain u undoes on the All ruled end state", async () => {
   const item = loadItems(packetOf([choiceItem("idea-1")]))[0]!;
   const undos: number[] = [];

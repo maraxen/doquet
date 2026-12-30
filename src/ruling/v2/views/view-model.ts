@@ -1,4 +1,5 @@
 import { groupQueue, nextOpenId } from "../../queue-groups";
+export { isSwipePointerType, keysBlockedByTarget, selectionAllowsSwipe } from "../../../ui/layout";
 import type { AnswerStatus } from "../../types";
 import type { FacetValue, ItemV2, PacketV2, RulingState, ViewSpec } from "../types";
 
@@ -217,18 +218,6 @@ export function matchChoiceKey(map: Map<string, string>, key: string): string | 
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-/** A swipe starts only from a finger or a pen. Empty or unknown types do not count. */
-export function isSwipePointerType(pointerType: string): boolean {
-  return pointerType === "touch" || pointerType === "pen";
-}
-
-/** Selecting text at pointer up means the drag was a selection, not a swipe. */
-export function selectionAllowsSwipe(selection: Selection | null): boolean {
-  if (selection === null) return true;
-  if (selection.rangeCount === 0) return true;
-  return selection.isCollapsed;
-}
-
 /** Swipe directions claimed by choices. Empty unless the ruling is a choice. */
 export function swipeMap(item: ItemV2): { left?: string; right?: string } {
   const map: { left?: string; right?: string } = {};
@@ -241,21 +230,6 @@ export function swipeMap(item: ItemV2): { left?: string; right?: string } {
 }
 
 /** Whether a key event should be ignored because focus is in a text field. */
-export function keysBlockedByTarget(target: EventTarget | null): boolean {
-  if (target === null || typeof target !== "object") return false;
-  const node = target as {
-    tagName?: string;
-    isContentEditable?: boolean;
-    closest?: (selector: string) => unknown;
-  };
-  const tag = node.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
-  if (node.isContentEditable === true) return true;
-  if (typeof node.closest === "function") {
-    return node.closest("input, textarea, select, [contenteditable='true'], [contenteditable='']") !== null;
-  }
-  return false;
-}
 
 /** After ruling or skipping `fromId`, the next unruled item; null keeps the current item. */
 export function nextUnruledAfter(
