@@ -195,7 +195,7 @@ Blind checks refuse known agent-output field names (`suggested`, `suggested_acti
 
 ## Tests
 
-Run each file once; do not run a whole suite at once.
+Run each file once; do not run a whole suite at once. CI runs every file separately on each pull request and before a release is published.
 
     bun install
     bun test tests/ruling-channels.test.ts

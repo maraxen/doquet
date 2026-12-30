@@ -11,7 +11,13 @@ on:
         type: string
 
 jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+    with:
+      ref: ${{ github.event.release.tag_name || inputs.tag }}
+
   publish:
+    needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: read
