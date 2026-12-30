@@ -35,6 +35,55 @@
   border-radius: var(--radius-m);
 }
 
+/* Tabs above the content (600 to 1023 px): a sticky bar, with search as the sheet */
+
+.rl-host-top {
+  gap: 0;
+}
+
+.rl-host-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  padding: var(--space-3) var(--space-5);
+  background: var(--bg);
+  border-bottom: 1px solid var(--rule);
+}
+
+.rl-host-top > .rl-host-main {
+  padding-bottom: var(--space-5);
+}
+
+/* A sticky bar must not cover the field that has focus: scroll to it with room above */
+:root:has(.rl-host-top) {
+  scroll-padding-top: 6rem;
+}
+
+/* Tabs in a column on the left (1024 px and up): the column stays in view and search opens in it */
+
+.rl-host-side {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.rl-host-side > .rl-host-tabs {
+  position: sticky;
+  top: 0;
+  max-height: 100vh;
+  overflow-y: auto;
+  padding: var(--space-5) var(--space-3) var(--space-5) var(--space-5);
+}
+
+.rl-host-side > .rl-host-main {
+  padding-bottom: var(--space-5);
+}
+
+.rl-host-side .rl-host-panel {
+  margin: var(--space-3) 0 0;
+}
+
 /* The page heading, in the display face */
 
 .rl-headline {
@@ -235,8 +284,23 @@ a.rl-tab[aria-current="page"] .rl-tab-count {
   cursor: pointer;
 }
 
-.rl-search-btn-rail {
+.rl-search-btn-rail,
+.rl-search-btn-bar {
   padding: var(--space-2) var(--space-4);
+}
+
+/* The bar above the content: tabs in a row, search at the end */
+.rl-tabbar-bar {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.rl-tabbar-bar .rl-tabs {
+  flex-direction: row;
+  min-width: 0;
+  overflow-x: auto;
 }
 
 .rl-search-badge {

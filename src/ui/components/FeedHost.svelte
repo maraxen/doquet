@@ -1,12 +1,14 @@
 <script lang="ts">
-  // The page frame around a feed or a stack of cards: the content, then the tabs. On a phone the
-  // tabs float at the bottom with a search button, and search opens as a bottom sheet; on a wider
-  // screen the tabs sit under the content and search opens as a panel. It knows nothing about what
-  // the cards are. A tab shows a count only when it is given one, and with no `tools` snippet
-  // there is no search button.
+  // The page frame around a feed or a stack of cards: the content and the tabs. Without `tabsAt`
+  // the tabs come after the content: on a phone they float at the bottom with a search button, and
+  // wider they sit under the content. With `tabsAt` they can also come first: "top" is a sticky bar
+  // above the content, "side" a sticky column on the left. Search opens as a bottom sheet when
+  // `narrow` is set, and as a panel in the column (or under the content) when it is not. The content
+  // is never rebuilt when `tabsAt` changes. It knows nothing about what the cards are. A tab shows a
+  // count only when it is given one, and with no `tools` snippet there is no search button.
   import { tick, type Snippet } from "svelte";
   import type { FeedTab } from "../types";
-  import { cycleIndex } from "../layout";
+  import { cycleIndex, type TabsAt } from "../layout";
   import TabBar from "./TabBar.svelte";
 
   interface Props {
@@ -15,6 +17,8 @@
     onTab: (key: string) => void;
     /** Phone layout: floating tabs and a bottom sheet. */
     narrow: boolean;
+    /** Where the tabs sit: "bottom" (the default, after the content), a "top" bar or a "side" column. */
+    tabsAt?: TabsAt;
     /** The accessible name of the tab list. */
     tabsLabel?: string;
     /** Whether the search and filters are open. */
@@ -35,6 +39,7 @@
     activeTab,
     onTab,
     narrow,
+    tabsAt = "bottom",
     tabsLabel = "Sections",
     toolsOpen = $bindable(false),
     activeFilterCount = 0,
@@ -46,6 +51,8 @@
 
   let sheetEl = $state<HTMLElement | null>(null);
   const shown = $derived(toolsOpen && !!tools);
+  // The side panel is not modal, but like the sheet it takes focus on open and gives it back on close.
+  const focusOnOpen = $derived(narrow || tabsAt === "side");
 
   function toggleTools(): void {
     toolsOpen = !toolsOpen;
@@ -54,10 +61,10 @@
     toolsOpen = false;
   }
 
-  // Focus the sheet when it opens, unless something inside already took focus. When it closes, give
-  // focus back to what had it before, unless something else has taken it since.
+  // Focus the sheet (or side panel) when it opens, unless something inside already took focus. When
+  // it closes, give focus back to what had it before, unless something else has taken it since.
   $effect(() => {
-    if (!(shown && narrow)) return;
+    if (!(shown && focusOnOpen)) return;
     const opener = document.activeElement as HTMLElement | null;
     void tick().then(() => {
       if (sheetEl && !sheetEl.contains(document.activeElement)) sheetEl.focus();
@@ -93,26 +100,46 @@
       stops[cycleIndex(stops.length, at, ev.shiftKey)]!.focus();
     }
   }
+
+  const placementClass = $derived(tabsAt === "top" ? " rl-host-top" : tabsAt === "side" ? " rl-host-side" : "");
+  const barClass = $derived(
+    tabsAt === "top" ? "rl-host-bar" : tabsAt === "side" || !narrow ? "rl-host-tabs" : "rl-toolbar",
+  );
+  const variant = $derived(tabsAt === "top" ? "bar" : tabsAt === "side" || !narrow ? "rail" : "toolbar");
 </script>
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-<div class={`${extra} rl-host rl-root ${narrow ? "rl-narrow" : "rl-host-wide"}`.trim()}>
-  <div class="rl-host-main">
-    {@render children()}
-  </div>
-  <div class={narrow ? "rl-toolbar" : "rl-host-tabs"}>
+{#snippet tabsBlock()}
+  <div class={barClass}>
     <TabBar
       {tabs}
       active={activeTab}
       {onTab}
       onSearch={tools ? toggleTools : undefined}
-      variant={narrow ? "toolbar" : "rail"}
+      {variant}
       label={tabsLabel}
       {activeFilterCount}
       {toolsOpen}
     />
+    {#if shown && tabsAt === "side" && !narrow}
+      <div class="rl-host-panel" role="dialog" aria-label="Search and filters" tabindex="-1" bind:this={sheetEl}>
+        {@render tools?.()}
+      </div>
+    {/if}
   </div>
+{/snippet}
+
+<div class={`${extra} rl-host rl-root ${narrow ? "rl-narrow" : "rl-host-wide"}${placementClass}`.trim()}>
+  {#if tabsAt !== "bottom"}
+    {@render tabsBlock()}
+  {/if}
+  <div class="rl-host-main">
+    {@render children()}
+  </div>
+  {#if tabsAt === "bottom"}
+    {@render tabsBlock()}
+  {/if}
 
   {#if shown && narrow}
     <button type="button" class="rl-backdrop" aria-label="Close search and filters" tabindex="-1" onclick={closeTools}></button>
@@ -134,7 +161,7 @@
         {@render tools?.()}
       </div>
     </div>
-  {:else if shown}
+  {:else if shown && tabsAt !== "side"}
     <button type="button" class="rl-backdrop" aria-label="Close search and filters" tabindex="-1" onclick={closeTools}></button>
     <div class="rl-host-panel" role="dialog" aria-modal="true" aria-label="Search and filters">
       {@render tools?.()}

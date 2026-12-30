@@ -12,6 +12,7 @@ import {
   NARROW_QUERY,
   nextInTab,
 } from "../src/ruling/layout";
+import { initialTabsAt, PHONE_QUERY, tabsAtForWidth, watchTabsAt } from "../src/ui/layout";
 import { groupQueue, TAB_ORDER, tabCounts } from "../src/ruling/queue-groups";
 import type { AnswerStatus } from "../src/ruling/types";
 import type { PacketV2 } from "../src/ruling/v2/types";
@@ -74,6 +75,43 @@ test("initialNarrow handles a missing and a throwing matchMedia", () => {
   ).toBe(false);
   expect(initialNarrow((q) => ({ matches: q === NARROW_QUERY }))).toBe(true);
   expect(initialNarrow(() => ({ matches: false }))).toBe(false);
+});
+
+test("tabsAtForWidth: bottom under 600 px, top bar to 1023, side column from 1024", () => {
+  expect(tabsAtForWidth(320)).toBe("bottom");
+  expect(tabsAtForWidth(599)).toBe("bottom");
+  expect(tabsAtForWidth(600)).toBe("top");
+  expect(tabsAtForWidth(820)).toBe("top");
+  expect(tabsAtForWidth(1023)).toBe("top");
+  expect(tabsAtForWidth(1024)).toBe("side");
+  expect(tabsAtForWidth(1920)).toBe("side");
+});
+
+test("initialTabsAt reads the two queries, and starts side when matchMedia is missing or throws", () => {
+  expect(initialTabsAt()).toBe("side");
+  expect(
+    initialTabsAt(() => {
+      throw new Error("no");
+    }),
+  ).toBe("side");
+  expect(initialTabsAt((q) => ({ matches: q === PHONE_QUERY }))).toBe("bottom");
+  expect(initialTabsAt((q) => ({ matches: q === NARROW_QUERY }))).toBe("top");
+  expect(initialTabsAt(() => ({ matches: false }))).toBe("side");
+});
+
+test("the phone query is 599 px and the narrow query is unchanged at 1023 px", () => {
+  expect(PHONE_QUERY).toBe("(max-width: 599px)");
+  expect(NARROW_QUERY).toBe("(max-width: 1023px)");
+});
+
+test("watchTabsAt is a no-op without a window", () => {
+  let calls = 0;
+  const stop = watchTabsAt(() => {
+    calls += 1;
+  });
+  expect(typeof stop).toBe("function");
+  stop();
+  expect(calls).toBe(0);
 });
 
 test("identityIndex is stable and within 1..8", () => {

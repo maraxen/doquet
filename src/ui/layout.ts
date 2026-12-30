@@ -3,7 +3,56 @@
 /** The media query under which the layout is a phone feed with floating tabs. */
 export const NARROW_QUERY = "(max-width: 1023px)";
 
+/** Below this width the tabs float at the bottom of the screen. From it to 1023 px they sit in a bar at the top. */
+export const PHONE_QUERY = "(max-width: 599px)";
+
+/** Where the tabs of the card layout sit. `bottom` is the floating bar on a phone, or the row under the content. */
+export type TabsAt = "bottom" | "top" | "side";
+
 type MatchMedia = (query: string) => { matches: boolean };
+
+/** The tab placement for a width in CSS pixels: bottom under 600, top bar to 1023, side column from 1024. */
+export function tabsAtForWidth(width: number): TabsAt {
+  return tabsAtFromMatches(width < 600, width < 1024);
+}
+
+function tabsAtFromMatches(phone: boolean, narrow: boolean): TabsAt {
+  if (phone) return "bottom";
+  if (narrow) return "top";
+  return "side";
+}
+
+/** The tab placement at start. `side` when `matchMedia` is missing (server render) or throws. */
+export function initialTabsAt(matchMedia?: MatchMedia): TabsAt {
+  if (typeof matchMedia !== "function") return "side";
+  try {
+    return tabsAtFromMatches(
+      matchMedia(PHONE_QUERY).matches === true,
+      matchMedia(NARROW_QUERY).matches === true,
+    );
+  } catch {
+    return "side";
+  }
+}
+
+/** Call `onChange` whenever the tab placement flips. Returns the unsubscribe function. */
+export function watchTabsAt(onChange: (at: TabsAt) => void): () => void {
+  const mm = browserMatchMedia();
+  if (!mm) return () => {};
+  try {
+    const phone = mm(PHONE_QUERY) as MediaQueryList;
+    const narrow = mm(NARROW_QUERY) as MediaQueryList;
+    const emit = () => onChange(tabsAtFromMatches(phone.matches, narrow.matches));
+    phone.addEventListener("change", emit);
+    narrow.addEventListener("change", emit);
+    return () => {
+      phone.removeEventListener("change", emit);
+      narrow.removeEventListener("change", emit);
+    };
+  } catch {
+    return () => {};
+  }
+}
 
 /** Whether to start narrow. False when `matchMedia` is missing (server render) or throws. */
 export function initialNarrow(matchMedia?: MatchMedia): boolean {

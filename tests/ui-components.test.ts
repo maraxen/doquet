@@ -63,6 +63,43 @@ for (const narrow of [true, false]) {
   });
 }
 
+// The tab placement. Without `tabsAt` the frame is the old one, so `bottom` must render the same markup.
+for (const narrow of [true, false]) {
+  test(`${narrow ? "narrow" : "wide"}: tabsAt bottom renders exactly what the frame rendered without it`, async () => {
+    const plain = await renderHost({ narrow, tools: snip("TOOLS") });
+    const bottom = await renderHost({ narrow, tools: snip("TOOLS"), tabsAt: "bottom" });
+    expect(bottom).toBe(plain);
+    expect(plain.indexOf("CONTENT")).toBeLessThan(plain.indexOf("rl-tabbar"));
+  });
+}
+
+test("tabsAt top: a sticky bar before the content, search in the bar, the sheet when open", async () => {
+  const closed = await renderHost({ narrow: true, tabsAt: "top", tools: snip("TOOLS") });
+  expect(closed).toMatch(/class="rl-host rl-root rl-narrow rl-host-top"/);
+  expect(closed).toContain('class="rl-host-bar"');
+  expect(closed).toContain("rl-tabbar-bar");
+  expect(closed.indexOf("rl-host-bar")).toBeLessThan(closed.indexOf("CONTENT"));
+  expect(closed).toContain('aria-label="Search and filters"');
+  expect(closed).not.toContain("TOOLS");
+  const open = await renderHost({ narrow: true, tabsAt: "top", tools: snip("TOOLS"), toolsOpen: true });
+  expect(open).toContain('class="rl-sheet"');
+  expect(open).not.toContain("rl-host-panel");
+});
+
+test("tabsAt side: a column before the content, the search button under the tabs, the panel in the column", async () => {
+  const closed = await renderHost({ narrow: false, tabsAt: "side", tools: snip("TOOLS") });
+  expect(closed).toContain("rl-host-side");
+  expect(closed).toContain('class="rl-host-tabs"');
+  expect(closed.indexOf("rl-host-tabs")).toBeLessThan(closed.indexOf("CONTENT"));
+  expect(closed.indexOf("rl-tabs")).toBeLessThan(closed.indexOf("rl-search-btn"));
+  expect(closed).toContain("rl-search-btn-rail");
+  expect(closed).not.toContain("TOOLS");
+  const open = await renderHost({ narrow: false, tabsAt: "side", tools: snip("TOOLS"), toolsOpen: true });
+  expect(open).toContain('class="rl-host-panel"');
+  expect(open.indexOf("rl-host-panel")).toBeLessThan(open.indexOf("CONTENT"));
+  expect(open).toContain("TOOLS");
+});
+
 test("a tab given a count shows it, and the frame takes extra classes", async () => {
   const html = await renderHost({ tabs: [{ key: "now", label: "Now", count: 3 }], class: "my-page" });
   expect(html).toMatch(/<span class="rl-tab-count">3<\/span>/);
