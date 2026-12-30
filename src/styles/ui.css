@@ -1,6 +1,8 @@
 /* The card layout (doquet/ui: FeedHost, FeedCard, StackCard, TabBar).
- * Phone: the content under floating bottom tabs, with search as a bottom sheet. Wider: the tabs
- * under the content, with search as a panel. Every colour, radius, size and duration is a token. */
+ * Phone: the content under floating bottom tabs, with search as a bottom sheet. 600 to 1023 px: a
+ * sticky bar above the content, with search as the sheet. 1024 px and up: a sticky column on the
+ * left (tabsAt "side"), with search as a panel in that column. Every colour, radius, size and
+ * duration is a token. */
 
 /* The frame */
 

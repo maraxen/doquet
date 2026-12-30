@@ -170,6 +170,27 @@ test("list view groups items under To rule, Decide later and Done", async () => 
   expect(tabs.map((t) => t.pressed)).toEqual(["true"]);
 });
 
+test("the touch prop picks the placement: true is the bottom bar, false the side column", async () => {
+  const phone = await renderV2Shell(loadOrThrow(triagePacket()), true);
+  expect(phone).toContain("rl-toolbar");
+  expect(phone).not.toContain("rl-host-side");
+  const wide = await renderV2Shell(loadOrThrow(triagePacket()), false);
+  expect(wide).toContain("rl-host-side");
+  expect(wide).not.toContain("rl-toolbar");
+  expect(wide.indexOf('class="rl-host-tabs"')).toBeLessThan(wide.indexOf('class="rl-host-main"'));
+});
+
+test("placement and touch at 599, 600, 1023 and 1024 px: touch ends at 1023, the tabs move at 600 and 1024", () => {
+  const at = (width: number) => ({
+    touch: initialNarrow((q) => ({ matches: q === NARROW_QUERY && width <= 1023 })),
+    tabs: tabsAtForWidth(width),
+  });
+  expect(at(599)).toEqual({ touch: true, tabs: "bottom" });
+  expect(at(600)).toEqual({ touch: true, tabs: "top" });
+  expect(at(1023)).toEqual({ touch: true, tabs: "top" });
+  expect(at(1024)).toEqual({ touch: false, tabs: "side" });
+});
+
 test("narrow v2 host uses the toolbar tabs", async () => {
   const html = await renderV2Shell(loadOrThrow(triagePacket()), true);
   expect(html).toContain("rl-narrow");

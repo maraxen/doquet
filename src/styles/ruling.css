@@ -1,15 +1,30 @@
 /* Unified HITL Ruling Workbench styles. All colors come from tokens.css. */
 @import "./ui.css";
 
-main:has(.wb-root) {
+/* The side column (1024 px and up) lets the page grow to 1360 px. Text and single cards keep a
+   readable 880 px; a board uses the full width. */
+main:has(.rl-host-side) {
   max-width: 1360px;
 }
 
-.wb-root {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  font-family: var(--body);
+main:has(.rl-host-side) .v2-stack,
+main:has(.rl-host-side) .v2-list {
+  max-width: 880px;
+}
+
+/* Answer buttons go to one column when their own card is narrow: two columns squeeze a long label.
+   The box around the group is the container, so the query follows the card, not the window. */
+.v2-choices-box {
+  container-type: inline-size;
+}
+
+/* Phones (under 600 px) keep two columns, as before. */
+@media (min-width: 600px) {
+  @container (max-width: 480px) {
+    .v2-choices-box .rl-choices-large {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
 }
 
 .wb-mode-badge {

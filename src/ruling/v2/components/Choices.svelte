@@ -229,20 +229,23 @@
     {#if draft.noteError}
       <p id={perAction ? errorId : undefined} class="a2ui-note-error" role="alert">{draft.noteError}</p>
     {/if}
-    <VerdictGroup
-      {choices}
-      primary={primaryChoice(spec)}
-      {chosen}
-      size="large"
-      disabled={actionsLocked}
-      irreversible={spec.kind === "choice" || spec.kind === "ack" || spec.kind === "approve"
-        ? (spec.irreversible ?? [])
-        : []}
-      {disabledValues}
-      {hints}
-      {details}
-      {detailScope}
-      onChoose={ruleChoice}
-    />
+    <!-- The box is the container the answer buttons size against: one column in a narrow card. -->
+    <div class="v2-choices-box">
+      <VerdictGroup
+        {choices}
+        primary={primaryChoice(spec)}
+        {chosen}
+        size="large"
+        disabled={actionsLocked}
+        irreversible={spec.kind === "choice" || spec.kind === "ack" || spec.kind === "approve"
+          ? (spec.irreversible ?? [])
+          : []}
+        {disabledValues}
+        {hints}
+        {details}
+        {detailScope}
+        onChoose={ruleChoice}
+      />
+    </div>
   </div>
 {/if}

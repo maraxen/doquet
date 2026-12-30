@@ -8,8 +8,12 @@ export {
   cycleIndex,
   identityIndex,
   initialNarrow,
+  initialTabsAt,
+  tabsAtForWidth,
   watchNarrow,
+  watchTabsAt,
 } from "../ui/layout";
+export type { TabsAt } from "../ui/layout";
 
 /**
  * The id to move to after ruling or deferring `currentId` on a Later or Done tab: the next id in

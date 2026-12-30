@@ -8,7 +8,10 @@
   import {
     browserMatchMedia,
     initialNarrow,
+    initialTabsAt,
     watchNarrow,
+    watchTabsAt,
+    type TabsAt,
   } from "../layout";
   import type {
     BatchSubmission,
@@ -82,6 +85,10 @@
   let channel = $state.raw<RulingChannel | null>(null);
   let detectedTouch = $state(initialNarrow(browserMatchMedia()));
   const touch = $derived(touchProp ?? detectedTouch);
+  // The tabs follow the width (bottom under 600 px, top bar to 1023, side column from 1024). A caller
+  // that sets `touch` decides instead: true is the bottom bar, false the side column.
+  let detectedTabsAt = $state<TabsAt>(initialTabsAt(browserMatchMedia()));
+  const tabsAt = $derived<TabsAt>(touchProp === undefined ? detectedTabsAt : touchProp ? "bottom" : "side");
   let saveError = $state<string | null>(null);
   let missingBoxError: string | null = null;
   let undoNotice = $state<string | null>(null);
@@ -842,6 +849,7 @@
     let ch: RulingChannel | null = null;
     let unsub = () => {};
     let stopWatching = () => {};
+    let stopWatchingTabs = () => {};
     try {
       ch = channelFactory
         ? channelFactory()
@@ -872,8 +880,12 @@
 
       syncFromChannel();
       unsub = ch.subscribe(syncFromChannel);
-      if (touchProp === undefined) detectedTouch = initialNarrow(browserMatchMedia());
+      if (touchProp === undefined) {
+        detectedTouch = initialNarrow(browserMatchMedia());
+        detectedTabsAt = initialTabsAt(browserMatchMedia());
+      }
       stopWatching = touchProp === undefined ? watchNarrow((v) => (detectedTouch = v)) : () => {};
+      stopWatchingTabs = touchProp === undefined ? watchTabsAt((at) => (detectedTabsAt = at)) : () => {};
     } catch (err) {
       channel = null;
       channelStatus = "error";
@@ -882,6 +894,7 @@
     }
     return () => {
       stopWatching();
+      stopWatchingTabs();
       unsub();
       ch?.destroy();
       channel = null;
@@ -996,6 +1009,7 @@
   {surfaces}
   {states}
   {touch}
+  {tabsAt}
   {pageEpoch}
   actionsLocked={paging}
   {onRule}
