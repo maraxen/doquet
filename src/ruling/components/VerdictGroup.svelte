@@ -18,6 +18,10 @@
     disabledValues?: readonly string[];
     /** Raw value to key hint ("y"), shown after the label as "[y]". */
     hints?: Readonly<Record<string, string>>;
+    /** Raw value to a detail line shown under the label. Plain text; a blank detail is not shown. */
+    details?: Readonly<Record<string, string>>;
+    /** Prefix for the label and detail ids. Pass the surface's scope so ids stay unique on a board. */
+    detailScope?: string;
   }
 
   let {
@@ -30,10 +34,24 @@
     irreversible = [],
     disabledValues = [],
     hints = {},
+    details = {},
+    detailScope = "rl",
   }: Props = $props();
+
+  function detailOf(value: string): string | null {
+    const text = Object.hasOwn(details, value) ? details[value] : undefined;
+    return typeof text === "string" && text.trim() !== "" ? text : null;
+  }
+
+  function partId(value: string, part: "label" | "detail"): string {
+    const index = choices.findIndex((choice) => choice.value === value);
+    return `${detailScope}-choice-${index}-${part}`;
+  }
 
   const DROP_NAMES = ["dismiss", "drop", "reject", "absent"];
   const ordered = $derived(orderVerdicts(choices, primary, size));
+  // A two-line button beside another in a half-width column is too tight, so any detail stacks the group.
+  const anyDetail = $derived(choices.some((choice) => detailOf(choice.value) !== null));
 
   const isDrop = (value: string): boolean => DROP_NAMES.includes(value) || irreversible.includes(value);
   // Compact: the first button that is neither primary nor drop-type is "keep"; the rest are neutral.
@@ -49,18 +67,33 @@
 </script>
 
 <div
-  class={`rl-choices ${size === "compact" ? "rl-choices-compact" : "rl-choices-large"}`}
+  class={`rl-choices ${size === "compact" ? "rl-choices-compact" : "rl-choices-large"}${anyDetail ? " rl-choices-detailed" : ""}`}
   role="group"
   aria-label="Your ruling"
 >
   {#each ordered as v (v.value)}
     {@const tone = toneOf(v.value, v.role)}
-    <button
-      type="button"
-      class={`rl-choice rl-choice-${tone} rl-choice-${v.role}${chosen === v.value ? " rl-choice-pill" : ""}`}
-      aria-pressed={chosen === v.value ? "true" : "false"}
-      disabled={disabled || disabledValues.includes(v.value)}
-      onclick={() => onChoose({ value: v.value, label: v.label, payload: v.payload })}
-    >{hints[v.value] ? `${v.label} [${hints[v.value]}]` : v.label}</button>
+    {@const detail = detailOf(v.value)}
+    {@const labelText = hints[v.value] ? `${v.label} [${hints[v.value]}]` : v.label}
+    <!-- Two branches so a button without a detail keeps the exact markup it had before. -->
+    {#if detail !== null}
+      <button
+        type="button"
+        class={`rl-choice rl-choice-${tone} rl-choice-${v.role}${chosen === v.value ? " rl-choice-pill" : ""} rl-choice-has-detail`}
+        aria-pressed={chosen === v.value ? "true" : "false"}
+        aria-labelledby={partId(v.value, "label")}
+        aria-describedby={partId(v.value, "detail")}
+        disabled={disabled || disabledValues.includes(v.value)}
+        onclick={() => onChoose({ value: v.value, label: v.label, payload: v.payload })}
+      ><span class="rl-choice-label" id={partId(v.value, "label")}>{labelText}</span><span class="rl-choice-detail" id={partId(v.value, "detail")}>{detail}</span></button>
+    {:else}
+      <button
+        type="button"
+        class={`rl-choice rl-choice-${tone} rl-choice-${v.role}${chosen === v.value ? " rl-choice-pill" : ""}`}
+        aria-pressed={chosen === v.value ? "true" : "false"}
+        disabled={disabled || disabledValues.includes(v.value)}
+        onclick={() => onChoose({ value: v.value, label: v.label, payload: v.payload })}
+      >{labelText}</button>
+    {/if}
   {/each}
 </div>

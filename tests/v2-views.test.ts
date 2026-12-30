@@ -47,7 +47,7 @@ function choiceItem(
   opts: {
     title?: string;
     facets?: ItemV2["facets"];
-    choices?: Array<{ value: string; label: string; key?: string; swipe?: "left" | "right" }>;
+    choices?: Array<{ value: string; label: string; key?: string; swipe?: "left" | "right"; detail?: string }>;
     note?: "none" | "optional" | "required";
     answer?: boolean;
   } = {},
@@ -1823,6 +1823,44 @@ test("window pointer listeners are gone after StackView is removed", async () =>
   } finally {
     window.addEventListener = origAdd;
     window.removeEventListener = origRemove;
+  }
+});
+
+test("an option detail shows under its label in the stack, list and board views", async () => {
+  const choices = [
+    { value: "keep", label: "Keep", key: "y", detail: "Costs 2 hours" },
+    { value: "revise", label: "Revise", key: "n" },
+  ];
+  const views: Array<{ id: string; type: "stack" | "list" | "board"; group_by?: string }> = [
+    { id: "stack", type: "stack" },
+    { id: "list", type: "list" },
+    { id: "board", type: "board", group_by: "ruling" },
+  ];
+  for (const view of views) {
+    const items = loadItems(
+      packetOf([choiceItem("cost-a", { answer: true, choices }), choiceItem("cost-b", { answer: true, choices })], {
+        views: [view],
+        default_view: view.id,
+      }),
+    );
+    const { target, instance, unmount } = await mountHost(
+      packetOf(items, { views: [view], default_view: view.id }),
+      view.type === "stack",
+    );
+    await settle();
+    const html = target.innerHTML;
+    const shown = html.match(/Costs 2 hours/g) ?? [];
+    expect(shown.length).toBeGreaterThan(0);
+    const describedBy = [...html.matchAll(/<button[^>]*aria-describedby="([^"]+)"[^>]*>/g)].map((m) => m[1]!);
+    expect(describedBy.length).toBe(shown.length);
+    expect(new Set(describedBy).size).toBe(describedBy.length);
+    for (const id of describedBy) {
+      const described = [...target.querySelectorAll("*")].find((node) => node.id === id);
+      expect(described?.textContent).toBe("Costs 2 hours");
+    }
+    expect(html).not.toMatch(/<button[^>]*aria-describedby="[^"]*"[^>]*>Revise</);
+    unmount(instance);
+    target.remove();
   }
 });
 

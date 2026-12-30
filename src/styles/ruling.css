@@ -819,6 +819,43 @@ kbd {
   border-radius: var(--radius-pill);
 }
 
+/* An option with a detail: the label and the check mark share the first line, the detail wraps below.
+   Same colour as the label (no lower opacity), so contrast is unchanged. */
+.rl-choice-has-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  column-gap: var(--space-1);
+  text-align: center;
+}
+
+.rl-choice-label {
+  min-width: 0;
+}
+
+.rl-choice-detail {
+  flex: 1 0 100%;
+  min-width: 0;
+  font-size: var(--text-s);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+/* Any detail in the group: one column, so each two-line button has the full width. The corners
+   are reset here because the connected-grid corner rules above assume two columns. */
+.rl-choices-detailed {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.rl-choices-detailed .rl-choice {
+  border-radius: var(--radius-l);
+}
+
+.rl-choices-detailed .rl-choice.rl-choice-pill {
+  border-radius: var(--radius-pill);
+}
+
 .rl-decide {
   margin-top: var(--space-2);
 }
