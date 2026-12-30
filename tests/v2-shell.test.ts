@@ -5969,3 +5969,33 @@ for (const type of ["stack", "list", "board"] as const) {
     channel.destroy();
   });
 }
+
+test("the shortcuts dialog takes focus, keeps it, and gives it back, so Enter cannot press a card button behind it", async () => {
+  const packet = v2Packet([choiceItem("idea-1")], { packet_id: "pkt-dialog-focus" });
+  const channel = createOfflineSheetChannel(channelPacketFromV2(packet), "triage");
+  const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", { packet, channelFactory: () => channel });
+  const press = async (key: string) => {
+    const ev = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    (document.activeElement ?? window).dispatchEvent(ev);
+    mounted.flushSync();
+    await settle();
+    return ev;
+  };
+  await settle();
+  const choice = [...mounted.target.querySelectorAll("button")].find((b) => (b.textContent ?? "").includes("Write a spec"))!;
+  choice.focus();
+  await press("?");
+  const close = mounted.target.querySelector('[aria-label="Close shortcuts"]');
+  expect(close).not.toBeNull();
+  expect(document.activeElement).toBe(close);
+  const tab = await press("Tab");
+  expect(tab.defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(close);
+  await press("Escape");
+  expect(mounted.target.querySelector('[aria-label="Close shortcuts"]')).toBeNull();
+  expect(document.activeElement).toBe(choice);
+  expect(channel.snapshot?.answers).toEqual({});
+  mounted.unmount(mounted.instance);
+  mounted.target.remove();
+  channel.destroy();
+});

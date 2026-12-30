@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:doquet:schema:ruling.v2",
   "title": "doquet ruling packet schema v2",
-  "description": "Checks structure only. It accepts blind packets that leak agent output; assert_blind_safe and inject_packet in Python, and the page loader, are what refuse those.",
+  "description": "Checks structure only and has no blind-mode rules. Those are in doquet.v2.validate, assert_blind_safe and inject_packet in Python, and in the page loader.",
   "type": "object",
   "required": ["schema", "epistemic_mode", "catalog", "a2ui_version", "packet_id", "items"],
   "properties": {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { refusalText } from "../blind-filter";
   import { createRulingChannelForRuntime } from "../channel-factory";
   import { isFirstSavedAnswerReport } from "../draft-state";
@@ -87,6 +87,7 @@
   let undoNotice = $state<string | null>(null);
   let editorHint = $state<string | null>(null);
   let showShortcuts = $state(false);
+  let shortcutsClose = $state<HTMLButtonElement | null>(null);
   let currentItem = $state<ItemV2 | null>(null);
   let channelStatus = $state<string>("");
   let accessNote = $state("");
@@ -897,8 +898,27 @@
     } else if (showShortcuts && (ev.key === "Escape" || ev.key === "?")) {
       ev.preventDefault();
       showShortcuts = false;
+    } else if (showShortcuts && ev.key === "Tab") {
+      // The close button is the only stop in the dialog.
+      ev.preventDefault();
+      shortcutsClose?.focus();
     }
   }
+
+  // The dialog holds focus while it is open. Otherwise Enter or Space would press whichever card
+  // button had focus before, behind the dialog. On close, focus goes back unless it has moved on.
+  $effect(() => {
+    if (!showShortcuts) return;
+    const opener = document.activeElement as HTMLElement | null;
+    void tick().then(() => shortcutsClose?.focus());
+    return () => {
+      void tick().then(() => {
+        const now = document.activeElement;
+        const lost = !now || now === document.body || !now.isConnected;
+        if (lost && opener?.isConnected) opener.focus();
+      });
+    };
+  });
 
   const legendItem = $derived(currentItem ?? packet.items[0] ?? null);
   const legendKeys = $derived.by(() => {
@@ -1014,7 +1034,13 @@
     <div class="wb-modal">
       <div class="wb-modal-head">
         <h2 id="wb-shortcuts-title">Keyboard shortcuts</h2>
-        <button type="button" class="wb-btn-sm" onclick={() => (showShortcuts = false)} aria-label="Close shortcuts">
+        <button
+          type="button"
+          class="wb-btn-sm"
+          bind:this={shortcutsClose}
+          onclick={() => (showShortcuts = false)}
+          aria-label="Close shortcuts"
+        >
           Close (Esc)
         </button>
       </div>

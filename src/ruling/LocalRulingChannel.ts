@@ -256,13 +256,11 @@ function snapshotFromPacket(packet: RulingPacket): WorkbenchSnapshot {
 }
 
 /**
- * Channel status for a refusal raised while loading: a mode mismatch, or a page that does not match
- * its packet, is an error; anything else means the server could not be reached.
+ * Channel status for a refusal raised while loading: a mode mismatch is an error (the page cannot
+ * be used in this mode); anything else means the server could not be reached.
  */
 export function statusForRefusal(msg: string): "error" | "unreachable" {
-  return msg.includes("epistemic_mode_mismatch") ||
-    msg.includes("epistemic_mode mismatch") ||
-    msg.includes("page_slice_mismatch")
+  return msg.includes("epistemic_mode_mismatch") || msg.includes("epistemic_mode mismatch")
     ? "error"
     : "unreachable";
 }

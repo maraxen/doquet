@@ -222,17 +222,20 @@ def inject_packet(html: str, packet: dict[str, Any]) -> str:
     """Place ``packet`` into the ``mrx-ruling-packet`` JSON script tag of a shell page.
 
     Replaces the existing placeholder tag; if none exists, inserts one before ``</body>``
-    (or at the end of the document). Blind-safety is checked first.
+    (or at the end of the document). The size limit and blind safety are checked first.
     """
+    encoded_json = json.dumps(packet, sort_keys=True)
+    # json.dumps writes ASCII, so characters are bytes; each escape below turns one byte into six.
+    escapes = sum(encoded_json.count(ch) for ch in "<>&")
+    if len(encoded_json) + 5 * escapes > MAX_PACKET_JSON_BYTES:
+        raise PacketError("packet_too_large: packet JSON exceeds 64 MiB after HTML escaping")
+    assert_blind_safe(packet)
     encoded = (
-        json.dumps(packet, sort_keys=True)
+        encoded_json
         .replace("<", "\\u003c")
         .replace(">", "\\u003e")
         .replace("&", "\\u0026")
     )
-    if len(encoded.encode("utf-8")) > MAX_PACKET_JSON_BYTES:
-        raise PacketError("packet_too_large: packet JSON exceeds 64 MiB after HTML escaping")
-    assert_blind_safe(packet)
     tag = f'<script type="application/json" id="mrx-ruling-packet">{encoded}</script>'
     if _MARKER.search(html):
         return _MARKER.sub(lambda _m: tag, html, count=1)
