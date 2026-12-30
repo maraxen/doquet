@@ -5,6 +5,7 @@ import {
   foldBlindKey,
   nameHit,
   nameSet,
+  prefilledAnswerKeys,
 } from "../blind-filter";
 import type { NameSet } from "../blind-filter";
 import { isBinding, isCall } from "./a2ui/resolve";
@@ -218,6 +219,15 @@ function checkItemForbiddenExceptCard(
   }
 }
 
+/** A ruling may not carry a verdict or rewrite the page would select when it opens. */
+function checkPrefilledRuling(ruling: unknown, itemPath: string, errors: LoadError[]): void {
+  if (!isRecord(ruling)) return;
+  for (const key of prefilledAnswerKeys(ruling)) {
+    const path = `${itemPath}.ruling.${key}`;
+    errors.push(leak(path, `Blind packet refuses prefilled answer key "${key}" at ${path}`));
+  }
+}
+
 function checkItem(item: unknown, index: number, data: WeakSet<object>, errors: LoadError[]): void {
   if (!isRecord(item)) return;
   const itemPath = `$.items[${index}]`;
@@ -228,6 +238,7 @@ function checkItem(item: unknown, index: number, data: WeakSet<object>, errors: 
   }
   checkFacets(item.facets, itemPath, data, errors);
   checkItemForbiddenExceptCard(item, itemPath, data, errors);
+  checkPrefilledRuling(item.ruling, itemPath, errors);
   scanKeys(item, itemPath, BLIND_IDENTITY_NAMES, "identity", data, errors);
   checkCard(item.card, itemPath, errors);
 }

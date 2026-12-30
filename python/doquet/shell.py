@@ -66,6 +66,13 @@ FORBIDDEN_SHOW_KEYS: frozenset[str] = frozenset(
         "open_count",
         "source_freshness",
         "freshness_state",
+        "predicted_label",
+        "judge_reason",
+        "model_verdict",
+        "prior_verdict",
+        "suggested_answer",
+        "suggestion_text",
+        "agent_suggestion",
     }
 )
 
@@ -198,8 +205,8 @@ def exact_key_objects(packet: Any) -> set[int]:
     """ids of the objects whose direct keys are data, found by place in the packet.
 
     Item ids are the keys of ``revs``, ``answers`` and ``saved_answers``; tag names are the keys of a
-    saved answer's ``answer.tags``; option values are the keys of an item's ``ruling.default_verdicts``
-    and ``ruling.labels``. Arrays are transparent. Mirrors exactKeyObjects in src/ruling/blind-filter.ts.
+    saved answer's ``answer.tags``; option values are the keys of an item's ``ruling.labels``.
+    Arrays are transparent. Mirrors exactKeyObjects in src/ruling/blind-filter.ts.
     """
     out: set[int] = set()
     if not isinstance(packet, dict):
@@ -227,7 +234,6 @@ def exact_key_objects(packet: Any) -> set[int]:
         for item in items:
             ruling = item.get("ruling") if isinstance(item, dict) else None
             if isinstance(ruling, dict):
-                add(ruling.get("default_verdicts"))
                 add(ruling.get("labels"))
     return out
 

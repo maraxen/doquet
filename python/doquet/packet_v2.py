@@ -29,6 +29,21 @@ _REVIEWER_ANSWER_KEYS = frozenset({"quote", "note"})
 _SHEET_ITEM_KEYS = frozenset({"item_id", "text"})
 
 
+def prefilled_answer_keys(ruling: dict[str, Any]) -> list[str]:
+    """The fields of a blind item's ruling that would select a verdict or rewrite when the page opens.
+
+    ``default_verdicts`` is refused when it is present at all, an empty object included, because the
+    page reads an empty one as "fine". ``default_rewrite`` is refused only when it has text. Null and
+    absent are allowed. Mirrors prefilledAnswerKeys in src/ruling/blind-filter.ts.
+    """
+    keys: list[str] = []
+    if ruling.get("default_verdicts") is not None:
+        keys.append("default_verdicts")
+    if ruling.get("default_rewrite") not in (None, ""):
+        keys.append("default_rewrite")
+    return keys
+
+
 def _is_dict(value: Any) -> bool:
     return isinstance(value, dict)
 
@@ -269,6 +284,10 @@ def _check_item(item: Any, index: int, data: set[int], errors: list[str]) -> Non
         _scan_keys(item_data.get("item"), f"{item_path}.data.item", _FORBIDDEN, "forbidden", data, errors)
     _check_facets(item.get("facets"), item_path, data, errors)
     _check_item_forbidden_except_card(item, item_path, data, errors)
+    ruling = item.get("ruling")
+    if _is_dict(ruling):
+        for key in prefilled_answer_keys(ruling):
+            errors.append(f'blind_leak: {item_path}.ruling.{key} refuses prefilled answer key "{key}"')
     _scan_keys(item, item_path, _BLIND_IDENTITY_NAMES, "identity", data, errors)
     _check_card(item.get("card"), item_path, errors)
 

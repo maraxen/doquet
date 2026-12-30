@@ -730,11 +730,6 @@ const DATA_POSITIONS: { name: string; good: unknown; make: (key: string, value: 
     }),
   },
   {
-    name: "ruling.default_verdicts",
-    good: "keep",
-    make: (k, v) => withItem({ ruling: { kind: "choice", default_verdicts: { [k]: v } } }),
-  },
-  {
     name: "ruling.labels",
     good: "Keep",
     make: (k, v) => withItem({ ruling: { kind: "choice", labels: { [k]: v } } }),
@@ -840,4 +835,53 @@ test("blind v1: data positions and waivers follow the same rules", () => {
   expect(() => assertBlindSafePacket({ ...V1_BASE, waiver_s: ["x"] })).toThrow();
   expect(() => assertBlindSafePacket({ ...V1_BASE, waivers: [] })).not.toThrow();
   expect(() => assertBlindSafePacket({ ...V1_BASE, waivers: null })).not.toThrow();
+});
+
+// Prefilled answers: a blind item may not carry a verdict or rewrite the page would select on open.
+const PREFILL_TAGS = { kind: "tags", tags: ["claim_scope"], severities: ["clear", "mild"] };
+const PREFILLED_VERDICTS: unknown[] = [{ claim_scope: "clear" }, {}, "keep"];
+const PREFILLED_REWRITES: unknown[] = ["Scoped prose default.", " ", 0];
+
+test("blind v2: a prefilled verdict on an item is refused, an empty one included", () => {
+  for (const value of PREFILLED_VERDICTS) {
+    const raw = withItem({ ruling: { ...PREFILL_TAGS, default_verdicts: value } });
+    expect(hasLeakNaming(raw, "default_verdicts")).toBe(true);
+    expect(loadPacket(raw).ok).toBe(false);
+  }
+});
+
+test("blind v2: a prefilled rewrite on an item is refused unless it is null or empty", () => {
+  for (const value of PREFILLED_REWRITES) {
+    const raw = withItem({ ruling: { ...PREFILL_TAGS, default_rewrite: value } });
+    expect(hasLeakNaming(raw, "default_rewrite")).toBe(true);
+  }
+  for (const ruling of [
+    { ...PREFILL_TAGS },
+    { ...PREFILL_TAGS, default_verdicts: null, default_rewrite: null },
+    { ...PREFILL_TAGS, default_rewrite: "" },
+  ]) {
+    expect(findBlindLeaks(withItem({ ruling }))).toEqual([]);
+  }
+});
+
+test("triage v2: a prefilled verdict and rewrite are not refused", () => {
+  const raw = withItem(
+    { ruling: { ...PREFILL_TAGS, default_verdicts: { claim_scope: "clear" }, default_rewrite: "Kept." } },
+    "triage",
+  );
+  expect(loadPacket(raw).ok).toBe(true);
+});
+
+test("blind v1: a prefilled verdict or rewrite in an item's answer is refused; null and empty are not", () => {
+  const v1Item = (answer: Record<string, unknown>) => ({
+    epistemic_mode: "blind",
+    packet_id: "pkt-v1-prefill",
+    items: [{ client_id: "c1", show: { text: "t" }, answer }],
+  });
+  for (const answer of [{ default_verdicts: { x: "minor" } }, { default_verdicts: {} }, { default_rewrite: "abc" }]) {
+    expect(() => assertBlindSafePacket(v1Item(answer))).toThrow();
+  }
+  for (const answer of [{ default_verdicts: null, default_rewrite: "" }, { kind: "tags" }]) {
+    expect(() => assertBlindSafePacket(v1Item(answer))).not.toThrow();
+  }
 });
