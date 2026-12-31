@@ -292,6 +292,15 @@ def _check_item(item: Any, index: int, data: set[int], errors: list[str]) -> Non
     _check_card(item.get("card"), item_path, errors)
 
 
+def _check_entry_mode(entry: dict[str, Any], entry_path: str, errors: list[str]) -> None:
+    """A saved answer's epistemic_mode, when present and not null, must be exactly "blind"."""
+    mode = entry.get("epistemic_mode")
+    if mode is None or mode == "blind":
+        return
+    path = f"{entry_path}.epistemic_mode"
+    errors.append(f'blind_leak: {path} refuses epistemic_mode "{mode}" in a saved answer')
+
+
 def _check_answer_entries(
     answers: Any,
     path: str,
@@ -307,6 +316,7 @@ def _check_answer_entries(
             name = str(cid)
             entry_path = f"{path}.{name}"
             if _is_dict(entry):
+                _check_entry_mode(entry, entry_path, errors)
                 for key in entry:
                     key_name = str(key)
                     if key_name not in allowed:
@@ -317,6 +327,7 @@ def _check_answer_entries(
         for index, entry in enumerate(answers):
             entry_path = f"{path}[{index}]"
             if _is_dict(entry):
+                _check_entry_mode(entry, entry_path, errors)
                 for key in entry:
                     name = str(key)
                     if name not in allowed:

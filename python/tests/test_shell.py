@@ -582,6 +582,42 @@ def test_blind_accepts_an_absent_null_or_empty_prefill(ruling):
     assert_blind_safe(_v2_packet(mode="blind", items=[_v2_item(ruling=ruling)]))
 
 
+_ENTRY = {"answer": {"action": "ack"}, "rev": 1}
+
+
+def _saved_shape(where, entry):
+    if where == "answers":
+        return {"answers": {"item-1": entry}}
+    if where == "saved_answers list":
+        return {"saved_answers": [{"item_id": "item-1", **entry}]}
+    return {"saved_answers": {"item-1": entry}}
+
+
+_SHAPES = ["answers", "saved_answers list", "saved_answers object"]
+
+
+@pytest.mark.parametrize("where", _SHAPES)
+@pytest.mark.parametrize("mode", ["triage", "Blind", "promoted_relayed"])
+def test_blind_refuses_a_saved_answer_from_another_mode(where, mode):
+    with pytest.raises(PacketError, match=r"blind_leak.*epistemic_mode"):
+        assert_blind_safe(_v2_packet(mode="blind", **_saved_shape(where, {**_ENTRY, "epistemic_mode": mode})))
+
+
+@pytest.mark.parametrize("where", _SHAPES)
+@pytest.mark.parametrize("value", ["blind", None, "absent"], ids=["blind", "null", "absent"])
+def test_blind_accepts_a_saved_answer_that_is_blind_null_or_absent(where, value):
+    entry = dict(_ENTRY) if value == "absent" else {**_ENTRY, "epistemic_mode": value}
+    assert_blind_safe(_v2_packet(mode="blind", **_saved_shape(where, entry)))
+
+
+@pytest.mark.parametrize("where", _SHAPES)
+def test_triage_keeps_a_saved_answer_with_epistemic_mode_triage(where):
+    from doquet.v2 import validate
+
+    packet = _v2_packet(mode="triage", **_saved_shape(where, {**_ENTRY, "epistemic_mode": "triage"}))
+    assert validate(packet) == []
+
+
 def test_triage_keeps_a_prefilled_verdict_and_rewrite():
     from doquet.v2 import validate
 

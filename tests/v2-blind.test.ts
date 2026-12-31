@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   assertBlindSafePacket,
+  BlindIsolationError,
   BLIND_IDENTITY_KEYS,
   FORBIDDEN_SHOW_KEYS,
   foldBlindKey,
@@ -872,16 +873,89 @@ test("triage v2: a prefilled verdict and rewrite are not refused", () => {
   expect(loadPacket(raw).ok).toBe(true);
 });
 
-test("blind v1: a prefilled verdict or rewrite in an item's answer is refused; null and empty are not", () => {
+// The refusal a v1 blind packet gets, so a test can check its reason and path, not just that it throws.
+function v1Refusal(packet: unknown): BlindIsolationError {
+  try {
+    assertBlindSafePacket(packet);
+  } catch (err) {
+    if (err instanceof BlindIsolationError) return err;
+    throw err;
+  }
+  throw new Error("expected the blind v1 packet to be refused");
+}
+
+test("blind v1: a prefilled verdict or rewrite in an item's answer is refused with its key; null and empty are not", () => {
   const v1Item = (answer: Record<string, unknown>) => ({
     epistemic_mode: "blind",
     packet_id: "pkt-v1-prefill",
     items: [{ client_id: "c1", show: { text: "t" }, answer }],
   });
-  for (const answer of [{ default_verdicts: { x: "minor" } }, { default_verdicts: {} }, { default_rewrite: "abc" }]) {
-    expect(() => assertBlindSafePacket(v1Item(answer))).toThrow();
+  const refused: [Record<string, unknown>, string][] = [
+    [{ default_verdicts: { x: "minor" } }, "default_verdicts"],
+    [{ default_verdicts: {} }, "default_verdicts"],
+    [{ default_rewrite: "abc" }, "default_rewrite"],
+  ];
+  for (const [answer, key] of refused) {
+    const err = v1Refusal(v1Item(answer));
+    expect(err.reason).toBe("forbidden_key");
+    expect(err.path).toBe(`items[0].answer.${key}`);
   }
   for (const answer of [{ default_verdicts: null, default_rewrite: "" }, { kind: "tags" }]) {
     expect(() => assertBlindSafePacket(v1Item(answer))).not.toThrow();
   }
+});
+
+test("blind v1: a saved answer whose epistemic_mode is not blind is refused, with its path", () => {
+  const entry = { answer: { action: "ack" }, rev: 1, epistemic_mode: "triage" };
+  const cases: [Record<string, unknown>, string][] = [
+    [{ answers: { "item-1": entry } }, "answers.item-1.epistemic_mode"],
+    [{ saved_answers: [{ item_id: "item-1", ...entry }] }, "saved_answers[0].epistemic_mode"],
+    [{ saved_answers: { "item-1": entry } }, "saved_answers.item-1.epistemic_mode"],
+  ];
+  for (const [extra, path] of cases) {
+    const err = v1Refusal({ ...V1_BASE, ...extra });
+    expect(err.reason).toBe("forbidden_key");
+    expect(err.path).toBe(path);
+  }
+});
+
+test("blind v1: a saved answer whose epistemic_mode is blind, null or absent is accepted", () => {
+  for (const mode of ["blind", null, undefined]) {
+    const entry = { answer: { action: "ack" }, rev: 1, epistemic_mode: mode };
+    expect(() => assertBlindSafePacket({ ...V1_BASE, answers: { "item-1": entry } })).not.toThrow();
+    expect(() => assertBlindSafePacket({ ...V1_BASE, saved_answers: [{ item_id: "item-1", ...entry }] })).not.toThrow();
+    expect(() => assertBlindSafePacket({ ...V1_BASE, saved_answers: { "item-1": entry } })).not.toThrow();
+  }
+});
+
+test("blind v2: a saved answer whose epistemic_mode is not exactly blind is refused, in every shape", () => {
+  for (const mode of ["triage", "promoted_relayed", "Blind"]) {
+    const entry = { answer: { action: "ack" }, rev: 1, epistemic_mode: mode };
+    const shapes: Record<string, unknown>[] = [
+      { answers: { "item-1": entry } },
+      { saved_answers: [{ item_id: "item-1", ...entry }] },
+      { saved_answers: { "item-1": entry } },
+    ];
+    for (const extra of shapes) {
+      const leaks = findBlindLeaks({ ...cleanBlindPacket(), ...extra } as PacketV2);
+      expect(leaks.some((e) => e.code === "blind_leak" && e.path?.endsWith(".epistemic_mode"))).toBe(true);
+    }
+  }
+});
+
+test("blind v2: a saved answer whose epistemic_mode is blind, null or absent is accepted", () => {
+  for (const mode of ["blind", null, undefined]) {
+    const entry = { answer: { action: "ack" }, rev: 1, epistemic_mode: mode };
+    expect(findBlindLeaks({ ...cleanBlindPacket(), answers: { "item-1": entry } } as PacketV2)).toEqual([]);
+    expect(findBlindLeaks({ ...cleanBlindPacket(), saved_answers: [{ item_id: "item-1", ...entry }] } as PacketV2)).toEqual([]);
+    expect(findBlindLeaks({ ...cleanBlindPacket(), saved_answers: { "item-1": entry } } as PacketV2)).toEqual([]);
+  }
+});
+
+test("triage v2: a saved answer with epistemic_mode triage loads as before", () => {
+  const raw = {
+    ...withItem({}, "triage"),
+    answers: { "item-1": { answer: { action: "ack" }, rev: 1, epistemic_mode: "triage" } },
+  };
+  expect(loadPacket(raw).ok).toBe(true);
 });

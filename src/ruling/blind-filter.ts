@@ -341,6 +341,17 @@ const BLIND_ANSWER_ENTRY_KEYS: ReadonlySet<string> = new Set([
   "ruling_id",
 ]);
 
+/**
+ * A saved answer's epistemic_mode, when present and not null, must be exactly "blind". The page cannot
+ * tell who wrote an entry from another mode, so a blind page refuses it rather than show it.
+ */
+function checkSavedEntryMode(entry: unknown, path: string): void {
+  if (!isRecordValue(entry)) return;
+  const mode = entry.epistemic_mode;
+  if (mode === undefined || mode === null || mode === "blind") return;
+  throw forbiddenKey(`${path}.epistemic_mode`);
+}
+
 function forbiddenKey(path: string): BlindIsolationError {
   return new BlindIsolationError(
     "forbidden_key",
@@ -527,6 +538,7 @@ export function assertBlindSafePacket(packet: unknown): RulingPacket {
   if (rec.answers && typeof rec.answers === "object") {
     const answers = rec.answers as Record<string, unknown>;
     for (const [cid, entry] of Object.entries(answers)) {
+      checkSavedEntryMode(entry, `answers.${cid}`);
       if (entry && typeof entry === "object" && !Array.isArray(entry)) {
         for (const k of Object.keys(entry)) {
           if (!BLIND_ANSWER_ENTRY_KEYS.has(k)) throw forbiddenKey(`answers.${cid}.${k}`);
@@ -539,10 +551,16 @@ export function assertBlindSafePacket(packet: unknown): RulingPacket {
   if (rec.saved_answers !== undefined && rec.saved_answers !== null) {
     if (Array.isArray(rec.saved_answers)) {
       for (let i = 0; i < rec.saved_answers.length; i++) {
+        checkSavedEntryMode(rec.saved_answers[i], `saved_answers[${i}]`);
         const hit = findForbiddenKeyInSavedAnswer(rec.saved_answers[i], `saved_answers[${i}]`, data);
         if (hit) throw forbiddenKey(hit);
       }
     } else {
+      if (isRecordValue(rec.saved_answers)) {
+        for (const [k, entry] of Object.entries(rec.saved_answers)) {
+          checkSavedEntryMode(entry, `saved_answers.${k}`);
+        }
+      }
       const hit = findForbiddenKeyRecursive(rec.saved_answers, "saved_answers", data);
       if (hit) throw forbiddenKey(hit);
     }

@@ -180,7 +180,7 @@
     const item = itemById(packet, itemId);
     const surface = surfaces.get(itemId);
     if (item && surface) {
-      restoreDraftFromSaved(surface.draft, item.ruling, saved, item.data.item, item.data.agent);
+      restoreDraftFromSaved(surface.draft, item.ruling, saved, item.data.item, item.data.agent, packet.epistemic_mode);
     }
     markDraftSynced(itemId);
   }
@@ -214,7 +214,7 @@
       if (entry?.answer) applyState(item.item_id, rulingStateFromEntry(entry));
       const surface = surfaces.get(item.item_id);
       if (surface) {
-        restoreDraftFromSaved(surface.draft, item.ruling, entry, item.data.item, item.data.agent);
+        restoreDraftFromSaved(surface.draft, item.ruling, entry, item.data.item, item.data.agent, packet.epistemic_mode);
         markDraftSynced(item.item_id);
       }
     }
@@ -232,7 +232,7 @@
       const surface = surfaces.get(item.item_id);
       if (!surface) continue;
       if (draftIsDirty(item.item_id)) continue;
-      restoreDraftFromSaved(surface.draft, item.ruling, entry, item.data.item, item.data.agent);
+      restoreDraftFromSaved(surface.draft, item.ruling, entry, item.data.item, item.data.agent, packet.epistemic_mode);
       markDraftSynced(item.item_id);
     }
     lastAnswerEntries = { ...answers };

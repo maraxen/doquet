@@ -243,6 +243,17 @@ function checkItem(item: unknown, index: number, data: WeakSet<object>, errors: 
   checkCard(item.card, itemPath, errors);
 }
 
+/**
+ * A saved answer's epistemic_mode, when present and not null, must be exactly "blind". The page cannot
+ * tell who wrote an entry from another mode, so a blind page refuses it.
+ */
+function checkEntryMode(entry: Record<string, unknown>, entryPath: string, errors: LoadError[]): void {
+  const mode = entry.epistemic_mode;
+  if (mode === undefined || mode === null || mode === "blind") return;
+  const path = `${entryPath}.epistemic_mode`;
+  errors.push(leak(path, `Blind packet refuses epistemic_mode "${String(mode)}" in a saved answer at ${path}`));
+}
+
 function checkAnswerEntries(
   answers: unknown,
   path: string,
@@ -255,6 +266,7 @@ function checkAnswerEntries(
   if (isRecord(answers)) {
     for (const [cid, entry] of Object.entries(answers)) {
       if (isRecord(entry)) {
+        checkEntryMode(entry, `${path}.${cid}`, errors);
         for (const key of Object.keys(entry)) {
           if (!allowed.has(key)) {
             errors.push(
@@ -272,6 +284,7 @@ function checkAnswerEntries(
       const entry = answers[i];
       const entryPath = `${path}[${i}]`;
       if (isRecord(entry)) {
+        checkEntryMode(entry, entryPath, errors);
         for (const key of Object.keys(entry)) {
           if (!allowed.has(key)) {
             errors.push(
