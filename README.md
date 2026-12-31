@@ -17,11 +17,11 @@ Fonts live in `public/assets/fonts/` (OFL, see `OFL.txt`). Fixtures for the test
 
 JavaScript:
 
-    bun add git+https://github.com/maraxen/doquet.git#v0.6.0
+    bun add git+https://github.com/maraxen/doquet.git#v0.7.0
 
 Python:
 
-    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.6.0#subdirectory=python"
+    uv add "doquet @ git+https://github.com/maraxen/doquet.git@v0.7.0#subdirectory=python"
 
 ## Packet contract
 
@@ -142,7 +142,7 @@ A choice option may set `detail`, a non-blank string shown as a second, smaller 
 
 The ruling pages are built on a few pieces that know nothing about rulings, so other apps can use them:
 
-- `FeedHost`: the page frame. The content comes first, then the tabs. On a phone the tabs float at the bottom with a search button, and search opens as a bottom sheet. On a wider screen the tabs sit under the content, and search opens as a panel.
+- `FeedHost`: the page frame. `tabsAt` says where the tabs sit: `"bottom"` (the default) puts them after the content, floating on a phone; `"top"` is a bar above the content that stays in view; `"side"` is a column on the left that stays in view. Search opens as a bottom sheet when `narrow` is set and as a panel otherwise, inside the column for `"side"`. Changing `tabsAt` does not rebuild the content.
 - `FeedCard`: one card in a list. A select button wraps the row, and the current card shows its `choices` under it.
 - `StackCard`: the one card that is up now, in the stack view. It reports left and right swipes to `onSwipe`, and a swipe that starts in a text field does nothing.
 - `TabBar`: the tabs, used by `FeedHost`.
@@ -160,6 +160,8 @@ The ruling pages are built on a few pieces that know nothing about rulings, so o
   <StackCard onSwipe={(direction) => …}>…</StackCard>
 </FeedHost>
 ```
+
+`doquet/ui` also exports the helpers the ruling pages use to follow the window: `initialTabsAt(matchMedia)` and `watchTabsAt(onChange)` give `"bottom"` under 600 px, `"top"` from 600 px and `"side"` from 1024 px, and `tabsAtForWidth(width)` does the same for a number. `initialNarrow` and `watchNarrow` still switch at 1024 px.
 
 The page decides what is counted. A tab shows a count only when it is given one, and there is a search button only when a `tools` snippet is passed. `ui.css` styles these pieces. `ruling.css` imports it and adds the ruling parts (progress, verdict buttons). A page without rulings imports `fonts.css`, `tokens.css` and `ui.css`. `fonts.css` loads the fonts from `/assets/fonts/`, so copy `public/assets/fonts/` there.
 
@@ -256,6 +258,18 @@ Python:
     uv run --directory python pytest tests/test_packet_v2.py
 
 ## Changes
+
+### 0.7.0
+
+- Ruling pages use the screen. From 1024 px the tabs and search stay in view in a column on the left, the page may grow to 1360 px, and boards use the full width. From 600 to 1023 px the tabs are in a bar at the top. The phone layout does not change. Answer buttons go to one column when their card is narrow.
+- `FeedHost` takes `tabsAt`. Without it, it looks as before. `TabBar` has a new variant, `"bar"`.
+- Keyboard focus is kept when search closes and when the window changes size. Closing search does not scroll the page.
+- **Blind packets are checked more strictly, so some that were accepted before are refused now:**
+  - Forbidden names are compared with capitals and separators ignored: `suggestedLabel` and `suggested-label` are refused like `suggested_label`. Item ids, tag names and option values keep the exact match. Plurals such as `verdicts` are still accepted.
+  - `predicted_label`, `judge_reason`, `model_verdict`, `prior_verdict`, `suggested_answer`, `suggestion_text` and `agent_suggestion` are forbidden. If you keep a copy of `FORBIDDEN_SHOW_KEYS`, add them.
+  - `ruling.default_verdicts` (also an empty object) and a non-empty `ruling.default_rewrite` are refused, because they fill in the answer before the reviewer starts.
+  - A saved answer whose `epistemic_mode` is set to anything but `blind` is refused.
+- On a blind page the quote, reviewed and candidate boxes start empty and hold only what the reviewer types or saved. A blind `flow_lock` or `needs_quote` ruling can therefore be saved with empty boxes; name the boxes in `fields_required_for` to require them.
 
 ### 0.6.0
 

@@ -12,6 +12,23 @@ main:has(.rl-host-side) .v2-list {
   max-width: 880px;
 }
 
+/* The filters stack in the narrow column: each field takes the panel's width and may shrink. */
+.rl-host-side .rl-host-panel .wb-filters-body {
+  flex-direction: column;
+  align-items: stretch;
+  padding: var(--space-3);
+  min-width: 0;
+}
+
+.rl-host-side .rl-host-panel .wb-input,
+.rl-host-side .rl-host-panel .wb-select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  flex: none;
+}
+
 /* Answer buttons go to one column when their own card is narrow: two columns squeeze a long label.
    The answer block already wraps the buttons and takes the card's width, so it is the container and
    the query follows the card, not the window. */
