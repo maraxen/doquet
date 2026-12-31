@@ -448,6 +448,26 @@ test("without a placement, a sheet that becomes the wide panel gives focus back 
   svelte.unmount(instance);
 });
 
+test("closing search does not give focus to a button that was scrolled out of view", async () => {
+  for (const [top, target] of [[-2000, ".rl-search-btn"], [5000, ".rl-search-btn"], [100, "#card-a"]] as const) {
+    const { state, instance, flush } = mountHarness();
+    state.narrow = false;
+    state.tabsAt = "side";
+    state.toolsOpen = true;
+    flush();
+    await settle();
+    const answer = document.getElementById("card-a")!;
+    answer.focus();
+    document.getElementById("filter")!.focus();
+    answer.getBoundingClientRect = () => ({ top, bottom: top + 44, left: 0, right: 100 }) as DOMRect;
+    state.toolsOpen = false;
+    flush();
+    await settle();
+    expect(document.activeElement === document.querySelector(target), `button at ${top}`).toBe(true);
+    svelte.unmount(instance);
+  }
+});
+
 test("widening in two steps, narrow first, keeps focus in the search field or the panel", async () => {
   for (const field of [true, false]) {
     const { state, instance, flush } = mountHarness();

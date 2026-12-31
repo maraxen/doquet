@@ -174,6 +174,11 @@
     candidates.find(usable)?.focus({ preventScroll: true });
   }
 
+  function inView(el: HTMLElement): boolean {
+    const box = el.getBoundingClientRect();
+    return box.bottom >= 0 && box.top <= window.innerHeight;
+  }
+
   function searchButton(): HTMLElement | null {
     return hostEl?.querySelector<HTMLElement>(".rl-search-btn") ?? null;
   }
@@ -201,7 +206,9 @@
       lastOutside = null;
       void settled().then(() => {
         if (!lostFocus()) return;
-        giveBack([rt?.el ?? null, rt?.anchor ? twinOf(rt.anchor) : null, searchButton()]);
+        // Not to something scrolled out of view: Enter on an answer button there would save an answer
+        // that nobody sees.
+        giveBack([rt && inView(rt.el) ? rt.el : null, rt?.anchor ? twinOf(rt.anchor) : null, searchButton()]);
       });
       return;
     }
