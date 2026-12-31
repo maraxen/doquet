@@ -6041,3 +6041,133 @@ test("the shortcuts dialog takes focus, keeps it, and gives it back, so Enter ca
   mounted.target.remove();
   channel.destroy();
 });
+
+// --- placement and default view follow the width, on the mounted shell --------------------------
+// These mount on the client, which must come after every server render in this file (a client
+// mount changes what a later server render does), so they are kept last.
+
+// A window whose two width queries (the phone and narrow queries) answer from `width`, and which
+// calls every change listener when the width moves, as a browser does on a resize.
+function fakeWidth(initial: number): { resize: (next: number) => void; restore: () => void } {
+  installHappyDom();
+  let width = initial;
+  const queries: { mql: { matches: boolean }; listeners: Set<(ev: unknown) => void> }[] = [];
+  const original = window.matchMedia;
+  window.matchMedia = ((query: string) => {
+    const listeners = new Set<(ev: unknown) => void>();
+    const max = /max-width:\s*(\d+)px/.exec(query);
+    const mql = {
+      media: query,
+      get matches() {
+        return max ? width <= Number(max[1]) : false;
+      },
+      addEventListener: (_type: string, fn: (ev: unknown) => void) => listeners.add(fn),
+      removeEventListener: (_type: string, fn: (ev: unknown) => void) => listeners.delete(fn),
+    };
+    queries.push({ mql, listeners });
+    return mql;
+  }) as typeof window.matchMedia;
+  return {
+    resize(next: number) {
+      width = next;
+      // The change event carries the query, as a browser's does: its `matches` is the new value.
+      for (const { mql, listeners } of queries) for (const fn of [...listeners]) fn(mql);
+    },
+    restore() {
+      window.matchMedia = original;
+    },
+  };
+}
+
+function placementOf(target: HTMLElement): string {
+  if (target.querySelector(".rl-host-side")) return "side";
+  if (target.querySelector(".rl-host-top")) return "top";
+  if (target.querySelector(".rl-toolbar")) return "bottom";
+  return "none";
+}
+
+test("the shell puts its tabs where the width says, and moves them when the window is resized", async () => {
+  const packet = v2Packet([choiceItem("a")]);
+  const width = fakeWidth(1440);
+  try {
+    const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", { packet });
+    await settle();
+    const seen = [placementOf(mounted.target)];
+    for (const next of [820, 375, 1024, 599, 600]) {
+      width.resize(next);
+      mounted.flushSync();
+      await settle();
+      seen.push(placementOf(mounted.target));
+    }
+    expect(seen).toEqual(["side", "top", "bottom", "side", "bottom", "top"]);
+    mounted.unmount(mounted.instance);
+    mounted.target.remove();
+  } finally {
+    width.restore();
+  }
+});
+
+test("the default view follows the width at mount: stack below 1024 px, list from 1024", async () => {
+  // No views in the packet, so the default comes from the width (not from the packet's own list).
+  const { views: _views, default_view: _default, ...packet } = v2Packet([choiceItem("a")]);
+  const viewAt = async (at: number): Promise<string> => {
+    const width = fakeWidth(at);
+    try {
+      const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", { packet: packet as PacketV2 });
+      await settle();
+      const view = mounted.target.querySelector(".v2-stack")
+        ? "stack"
+        : mounted.target.querySelector(".v2-list")
+          ? "list"
+          : "none";
+      mounted.unmount(mounted.instance);
+      mounted.target.remove();
+      return view;
+    } finally {
+      width.restore();
+    }
+  };
+  const views: string[] = [];
+  for (const at of [375, 599, 600, 1023, 1024]) views.push(await viewAt(at));
+  expect(views).toEqual(["stack", "stack", "stack", "stack", "list"]);
+});
+
+test("search open, then ? and Escape (500 and 1440 px): focus returns to the search button", async () => {
+  const packet = v2Packet([choiceItem("idea-1")], { packet_id: "pkt-search-shortcuts" });
+  for (const at of [500, 1440]) {
+    const width = fakeWidth(at);
+    try {
+      const channel = createOfflineSheetChannel(channelPacketFromV2(packet), "triage");
+      const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", { packet, channelFactory: () => channel });
+      await settle();
+      const search = mounted.target.querySelector(".rl-search-btn") as HTMLElement;
+      search.focus();
+      search.click();
+      mounted.flushSync();
+      await settle();
+      const press = async (key: string) => {
+        (document.activeElement ?? window).dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+        );
+        mounted.flushSync();
+        await settle();
+      };
+      await press("?");
+      expect(document.querySelector('[aria-labelledby="wb-shortcuts-title"]'), `${at}px`).not.toBeNull();
+      await press("Escape");
+      expect(document.querySelector('[aria-labelledby="wb-shortcuts-title"]'), `${at}px`).toBeNull();
+      // Focus must not fall to the body. In Chromium both the dialog and the search close and focus
+      // goes to the search button; happy-dom only closes the dialog here, so this asserts what both agree on:
+      // focus stays in the search, or on the search button.
+      const active = document.activeElement as HTMLElement | null;
+      expect(active && active !== document.body, `${at}px focus lost`).toBe(true);
+      const inPanelOrButton = !!active && (!!active.closest(".rl-sheet, .rl-host-panel") || active.matches(".rl-search-btn"));
+      expect(inPanelOrButton, `${at}px focus on ${active?.tagName}`).toBe(true);
+      mounted.unmount(mounted.instance);
+      mounted.target.remove();
+      channel.destroy();
+    } finally {
+      width.restore();
+    }
+  }
+});

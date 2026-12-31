@@ -1,5 +1,6 @@
 <script lang="ts">
   import FeedHost from "../../../ui/components/FeedHost.svelte";
+  import type { TabsAt } from "../../../ui/layout";
   import { facetOptionsOf, filterPacketItems, type FilterQuery } from "../item-adapt";
   import type { ItemSurface } from "../surface";
   import type { ItemV2, PacketV2, RulingState } from "../types";
@@ -15,6 +16,8 @@
     surfaces: Map<string, ItemSurface>;
     states: Map<string, RulingState>;
     touch: boolean;
+    /** Where the tabs sit. Follows the width; "bottom" when the caller does not say. */
+    tabsAt?: TabsAt;
     pageEpoch?: number;
     actionsLocked?: boolean;
     onRule: (itemId: string, ruling: { value: unknown; note: string | undefined }) => void;
@@ -38,6 +41,7 @@
     surfaces,
     states,
     touch,
+    tabsAt = "bottom",
     pageEpoch = 0,
     actionsLocked = false,
     onRule,
@@ -119,6 +123,7 @@
   activeTab={activeId}
   onTab={(key) => (activeId = key)}
   narrow={touch}
+  {tabsAt}
   tabsLabel="Ruling sections"
   bind:toolsOpen
   {activeFilterCount}

@@ -8,8 +8,8 @@
     onTab?: (key: string) => void;
     /** Opens the search and filters. Without it there is no search button. */
     onSearch?: () => void;
-    /** "toolbar" floats at the bottom of a phone; "rail" is stacked in the desktop rail. */
-    variant: "toolbar" | "rail";
+    /** "toolbar" floats at the bottom of a phone; "rail" is stacked in a side column; "bar" is a row at the top. */
+    variant: "toolbar" | "rail" | "bar";
     /** The accessible name of the tab list. */
     label?: string;
     /** How many filters are set; shown on the search button so a shortened feed is explained. */
