@@ -22,6 +22,8 @@
   {#snippet children()}
     <div id="content">
       <textarea id="note"></textarea>
+      <!-- A card button with the same text as the first tab: focus must never be sent here. -->
+      <button type="button" id="card-a">A</button>
     </div>
   {/snippet}
   {#snippet tools()}

@@ -6131,3 +6131,43 @@ test("the default view follows the width at mount: stack below 1024 px, list fro
   for (const at of [375, 599, 600, 1023, 1024]) views.push(await viewAt(at));
   expect(views).toEqual(["stack", "stack", "stack", "stack", "list"]);
 });
+
+test("search open, then ? and Escape (500 and 1440 px): focus returns to the search button", async () => {
+  const packet = v2Packet([choiceItem("idea-1")], { packet_id: "pkt-search-shortcuts" });
+  for (const at of [500, 1440]) {
+    const width = fakeWidth(at);
+    try {
+      const channel = createOfflineSheetChannel(channelPacketFromV2(packet), "triage");
+      const mounted = await mountClient("src/ruling/v2/V2Shell.svelte", { packet, channelFactory: () => channel });
+      await settle();
+      const search = mounted.target.querySelector(".rl-search-btn") as HTMLElement;
+      search.focus();
+      search.click();
+      mounted.flushSync();
+      await settle();
+      const press = async (key: string) => {
+        (document.activeElement ?? window).dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+        );
+        mounted.flushSync();
+        await settle();
+      };
+      await press("?");
+      expect(document.querySelector('[aria-labelledby="wb-shortcuts-title"]'), `${at}px`).not.toBeNull();
+      await press("Escape");
+      expect(document.querySelector('[aria-labelledby="wb-shortcuts-title"]'), `${at}px`).toBeNull();
+      // Focus must not fall to the body. In Chromium both the dialog and the search close and focus
+      // goes to the search button; happy-dom only closes the dialog here, so this asserts what both agree on:
+      // focus stays in the search, or on the search button.
+      const active = document.activeElement as HTMLElement | null;
+      expect(active && active !== document.body, `${at}px focus lost`).toBe(true);
+      const inPanelOrButton = !!active && (!!active.closest(".rl-sheet, .rl-host-panel") || active.matches(".rl-search-btn"));
+      expect(inPanelOrButton, `${at}px focus on ${active?.tagName}`).toBe(true);
+      mounted.unmount(mounted.instance);
+      mounted.target.remove();
+      channel.destroy();
+    } finally {
+      width.restore();
+    }
+  }
+});

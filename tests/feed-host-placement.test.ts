@@ -42,6 +42,8 @@ afterAll(() => {
 });
 
 function mountHarness(): { state: Harness; instance: unknown; flush: () => void } {
+  // A test that failed before it unmounted must not leave its DOM for the queries of the next one.
+  for (const old of targets.splice(0)) old.remove();
   const target = document.createElement("div");
   document.body.appendChild(target);
   targets.push(target);
@@ -262,5 +264,100 @@ test("crossing 600 px rebuilds the search button (text in the bar, icon only in 
   expect(now?.className ?? "").toContain("rl-search-btn");
   expect(now === search).toBe(false);
   expect(now?.isConnected).toBe(true);
+  svelte.unmount(instance);
+});
+
+// --- closing returns focus (each of these fails at d6e8ae9) -------------------------------------
+
+test("closing the sheet by its backdrop returns focus to the search button, typed or not, at either placement", async () => {
+  for (const tabsAt of ["bottom", "top"] as const) {
+    for (const typed of [false, true]) {
+      const { state, instance, flush } = mountHarness();
+      state.narrow = true;
+      state.tabsAt = tabsAt;
+      flush();
+      const search = document.querySelector(".rl-search-btn") as HTMLElement;
+      search.focus();
+      state.toolsOpen = true;
+      flush();
+      await settle();
+      if (typed) type(document.getElementById("filter") as HTMLInputElement, "owner");
+      // a pointer press focuses the backdrop before its click closes the sheet
+      const backdrop = document.querySelector(".rl-backdrop") as HTMLElement;
+      backdrop.focus();
+      backdrop.click();
+      flush();
+      await settle();
+      expect(state.toolsOpen, `${tabsAt} typed=${typed}`).toBe(false);
+      expect(document.activeElement, `${tabsAt} typed=${typed}`).toBe(search);
+      svelte.unmount(instance);
+    }
+  }
+});
+
+test("opened, then resized across 600 px, Escape returns focus to the search button that is there now", async () => {
+  const { state, instance, flush } = mountHarness();
+  state.narrow = true;
+  state.tabsAt = "bottom";
+  flush();
+  const search = document.querySelector(".rl-search-btn") as HTMLElement;
+  search.focus();
+  state.toolsOpen = true;
+  flush();
+  await settle();
+  state.tabsAt = "top"; // 600 px: the tab bar, and its search button, are rebuilt
+  flush();
+  await settle();
+  expect(inside(".rl-sheet")).toBe(true);
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+  flush();
+  await settle();
+  const now = document.querySelector(".rl-search-btn");
+  expect(now).not.toBe(search);
+  expect(document.activeElement).toBe(now);
+  svelte.unmount(instance);
+});
+
+test("opened, then resized across 1024 px into the side column, Escape returns focus to the rebuilt search button", async () => {
+  const { state, instance, flush } = mountHarness();
+  state.narrow = true;
+  state.tabsAt = "top";
+  flush();
+  const search = document.querySelector(".rl-search-btn") as HTMLElement;
+  search.focus();
+  state.toolsOpen = true;
+  flush();
+  await settle();
+  state.narrow = false;
+  state.tabsAt = "side";
+  flush();
+  await settle();
+  expect(inside(".rl-host-panel")).toBe(true);
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+  flush();
+  await settle();
+  // top and side render the bar in the same place, so this button may be the same element
+  expect(document.activeElement).toBe(document.querySelector(".rl-search-btn"));
+  expect(search.isConnected).toBe(true);
+  svelte.unmount(instance);
+});
+
+test("a tab left without focus is not restored to a same-text button on another card after a resize", async () => {
+  const { state, instance, flush } = mountHarness();
+  state.narrow = true;
+  state.tabsAt = "top";
+  flush();
+  const tab = document.querySelector(".rl-tab") as HTMLElement; // "A"
+  tab.focus();
+  // focus leaves to nothing (a click on empty space)
+  (document.activeElement as HTMLElement).blur();
+  flush();
+  // to the bottom: the content, with its "A" card button, now comes before the tab bar
+  state.tabsAt = "bottom";
+  flush();
+  await settle();
+  const now = document.activeElement as HTMLElement | null;
+  expect(now?.id).not.toBe("card-a");
+  expect(now && document.getElementById("content")?.contains(now)).toBeFalsy();
   svelte.unmount(instance);
 });
