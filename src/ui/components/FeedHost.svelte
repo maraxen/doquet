@@ -39,7 +39,7 @@
     activeTab,
     onTab,
     narrow,
-    tabsAt = "bottom",
+    tabsAt: placement,
     tabsLabel = "Sections",
     toolsOpen = $bindable(false),
     activeFilterCount = 0,
@@ -48,6 +48,8 @@
     children,
     tools,
   }: Props = $props();
+
+  const tabsAt = $derived<TabsAt>(placement ?? "bottom");
 
   let sheetEl = $state<HTMLElement | null>(null);
   let hostEl = $state<HTMLElement | null>(null);
@@ -138,9 +140,11 @@
   // when the element is still in the document, and focus is still lost, a tick later.
   function noteBlur(ev: FocusEvent): void {
     const el = ev.target as HTMLElement | null;
-    if (ev.relatedTarget !== null || !el || !lastOutside || el !== lastOutside.el) return;
+    if (ev.relatedTarget !== null || !el) return;
     void tick().then(() => {
-      if (lastOutside?.el === el && el.isConnected && lostFocus()) lastOutside = null;
+      if (!el.isConnected || !lostFocus()) return;
+      if (lastOutside?.el === el) lastOutside = null;
+      if (returnTo?.el === el) returnTo = null;
     });
   }
 
@@ -162,6 +166,16 @@
     await tick();
     await tick();
     await tick();
+  }
+
+  // Give focus back without scrolling: the reviewer may have scrolled on since, and a sticky bar is in
+  // view anyway.
+  function giveBack(candidates: (HTMLElement | null)[]): void {
+    candidates.find(usable)?.focus({ preventScroll: true });
+  }
+
+  function searchButton(): HTMLElement | null {
+    return hostEl?.querySelector<HTMLElement>(".rl-search-btn") ?? null;
   }
 
   // The one effect that owns focus for the search panel:
@@ -187,12 +201,7 @@
       lastOutside = null;
       void settled().then(() => {
         if (!lostFocus()) return;
-        const next = [
-          rt?.el ?? null,
-          rt?.anchor ? twinOf(rt.anchor) : null,
-          hostEl?.querySelector<HTMLElement>(".rl-search-btn") ?? null,
-        ].find((c): c is HTMLElement => usable(c));
-        next?.focus();
+        giveBack([rt?.el ?? null, rt?.anchor ? twinOf(rt.anchor) : null, searchButton()]);
       });
       return;
     }
@@ -213,12 +222,17 @@
           return;
         }
       }
-      const last = lastOutside;
-      lastOutside = null;
-      if (last && !last.el.isConnected && lostFocus() && last.anchor) {
-        const twin = twinOf(last.anchor);
-        if (usable(twin)) twin.focus();
+      if (!lostFocus()) return;
+      // The wide panel under the content takes no focus itself, so a sheet that turns into it leaves
+      // focus at the search button. Only without a placement: a page that sets one changes it right
+      // after `narrow`, and the panel in the side column then takes focus back.
+      if (open && !narrow && inPanel && placement === undefined) {
+        giveBack([searchButton()]);
+        return;
       }
+      // Keep `lastOutside` when this step rebuilt nothing: the next step of the same resize may.
+      const last = lastOutside;
+      if (last && !last.el.isConnected && last.anchor) giveBack([twinOf(last.anchor)]);
     });
   });
 

@@ -23,7 +23,7 @@ plugin({
 installHappyDom();
 
 type Harness = {
-  tabsAt: "bottom" | "top" | "side";
+  tabsAt: "bottom" | "top" | "side" | undefined;
   narrow: boolean;
   toolsOpen: boolean;
   query: string;
@@ -360,4 +360,111 @@ test("a tab left without focus is not restored to a same-text button on another 
   expect(now?.id).not.toBe("card-a");
   expect(now && document.getElementById("content")?.contains(now)).toBeFalsy();
   svelte.unmount(instance);
+});
+
+test("a focused tab or search button keeps focus through a chain of resizes, also when a step rebuilds nothing", async () => {
+  type Step = { narrow: boolean; tabsAt: "bottom" | "top" | "side" };
+  const phone: Step = { narrow: true, tabsAt: "bottom" };
+  const tablet: Step = { narrow: true, tabsAt: "top" };
+  const wide: Step = { narrow: false, tabsAt: "side" };
+  for (const selector of [".rl-tab", ".rl-search-btn"]) {
+    for (const chain of [[phone, wide], [wide, phone, wide], [tablet, wide, phone]]) {
+      const { state, instance, flush } = mountHarness();
+      Object.assign(state, chain[0]);
+      flush();
+      await settle();
+      document.querySelector<HTMLElement>(selector)!.focus();
+      for (const step of chain.slice(1)) {
+        // The two width queries report one after the other.
+        state.narrow = step.narrow;
+        flush();
+        await settle();
+        state.tabsAt = step.tabsAt;
+        flush();
+        await settle();
+        expect(document.activeElement === document.querySelector(selector), `${selector} at ${step.tabsAt}`).toBe(true);
+      }
+      svelte.unmount(instance);
+    }
+  }
+});
+
+test("a note left by a click on empty space is not where closing the side panel goes", async () => {
+  const { state, instance, flush } = mountHarness();
+  state.narrow = false;
+  state.tabsAt = "side";
+  flush();
+  document.querySelector<HTMLElement>(".rl-search-btn")!.focus();
+  state.toolsOpen = true;
+  flush();
+  await settle();
+  const note = document.getElementById("note")!;
+  note.focus();
+  note.blur();
+  await settle();
+  state.toolsOpen = false;
+  flush();
+  await settle();
+  expect(document.activeElement === document.querySelector(".rl-search-btn")).toBe(true);
+  svelte.unmount(instance);
+});
+
+test("closing search gives focus back without scrolling the page", async () => {
+  const { state, instance, flush } = mountHarness();
+  state.narrow = true;
+  state.tabsAt = "top";
+  flush();
+  const search = document.querySelector<HTMLElement>(".rl-search-btn")!;
+  search.focus();
+  state.toolsOpen = true;
+  flush();
+  await settle();
+  const calls: (FocusOptions | undefined)[] = [];
+  const focus = search.focus.bind(search);
+  search.focus = (options?: FocusOptions) => {
+    calls.push(options);
+    focus(options);
+  };
+  state.toolsOpen = false;
+  flush();
+  await settle();
+  expect(calls).toEqual([{ preventScroll: true }]);
+  svelte.unmount(instance);
+});
+
+test("without a placement, a sheet that becomes the wide panel gives focus back to the search button", async () => {
+  const { state, instance, flush } = mountHarness();
+  state.narrow = true;
+  state.tabsAt = undefined;
+  flush();
+  document.querySelector<HTMLElement>(".rl-search-btn")!.focus();
+  state.toolsOpen = true;
+  flush();
+  await settle();
+  state.narrow = false;
+  flush();
+  await settle();
+  expect(document.activeElement === document.querySelector(".rl-search-btn")).toBe(true);
+  svelte.unmount(instance);
+});
+
+test("widening in two steps, narrow first, keeps focus in the search field or the panel", async () => {
+  for (const field of [true, false]) {
+    const { state, instance, flush } = mountHarness();
+    state.narrow = true;
+    state.tabsAt = "top";
+    state.toolsOpen = true;
+    flush();
+    await settle();
+    if (field) document.getElementById("filter")!.focus();
+    state.narrow = false;
+    flush();
+    await settle();
+    state.tabsAt = "side";
+    flush();
+    await settle();
+    expect(inside(".rl-host-panel"), `field=${field}`).toBe(true);
+    if (field) expect(document.activeElement === document.getElementById("filter")).toBe(true);
+    svelte.unmount(instance);
+  }
 });

@@ -4,7 +4,7 @@
   import FeedHost from "../../src/ui/components/FeedHost.svelte";
   import type { TabsAt } from "../../src/ui/layout";
 
-  const state = $state({ tabsAt: "bottom" as TabsAt, narrow: false, toolsOpen: false, query: "" });
+  const state = $state({ tabsAt: "bottom" as TabsAt | undefined,narrow: false, toolsOpen: false, query: "" });
   (globalThis as { __feedHost?: typeof state }).__feedHost = state;
 </script>
 
