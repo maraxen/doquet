@@ -13,15 +13,16 @@ main:has(.rl-host-side) .v2-list {
 }
 
 /* Answer buttons go to one column when their own card is narrow: two columns squeeze a long label.
-   The box around the group is the container, so the query follows the card, not the window. */
-.v2-choices-box {
+   The answer block already wraps the buttons and takes the card's width, so it is the container and
+   the query follows the card, not the window. */
+.a2ui-choices {
   container-type: inline-size;
 }
 
 /* Phones (under 600 px) keep two columns, as before. */
 @media (min-width: 600px) {
   @container (max-width: 480px) {
-    .v2-choices-box .rl-choices-large {
+    .a2ui-choices .rl-choices-large {
       grid-template-columns: minmax(0, 1fr);
     }
   }

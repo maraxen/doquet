@@ -125,3 +125,142 @@ test("focus stays in the search field when the placement changes, and the field 
   expect(active === now, `focus is on ${active?.tagName}#${active?.id}.${active?.className}`).toBe(true);
   svelte.unmount(instance);
 });
+
+// Let the microtasks that the effect schedules (tick().then) run before checking focus.
+async function settle(): Promise<void> {
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+}
+const inside = (selector: string): boolean => {
+  const active = document.activeElement;
+  return !!active && !!document.querySelector(selector)?.contains(active);
+};
+
+test("opening the side panel moves focus into it, and closing gives focus back to the note", async () => {
+  const { state, instance, flush } = mountHarness();
+  state.narrow = false;
+  state.tabsAt = "side";
+  flush();
+  const note = document.getElementById("note") as HTMLTextAreaElement;
+  note.focus();
+  type(note, "a note");
+  state.toolsOpen = true;
+  flush();
+  await settle();
+  expect(inside(".rl-host-panel")).toBe(true);
+  state.toolsOpen = false;
+  flush();
+  await settle();
+  expect(document.activeElement).toBe(note);
+  expect(note.value).toBe("a note");
+  svelte.unmount(instance);
+});
+
+test("a side panel does not take focus from a field outside it when the placement changes", async () => {
+  const { state, instance, flush } = mountHarness();
+  state.narrow = false;
+  state.tabsAt = "side";
+  state.toolsOpen = true;
+  flush();
+  await settle();
+  const note = document.getElementById("note") as HTMLTextAreaElement;
+  note.focus();
+  // Still wide: the panel is not modal, so the note keeps focus while the placement changes.
+  state.tabsAt = "bottom";
+  flush();
+  await settle();
+  expect(document.activeElement).toBe(note);
+  svelte.unmount(instance);
+});
+
+test("when the open panel becomes a modal sheet, focus moves into it, and back to the note on close", async () => {
+  const { state, instance, flush } = mountHarness();
+  state.narrow = false;
+  state.tabsAt = "side";
+  state.toolsOpen = true;
+  flush();
+  await settle();
+  const note = document.getElementById("note") as HTMLTextAreaElement;
+  note.focus();
+  type(note, "a half-written note");
+  // 1440 -> 820 with the note focused behind the panel
+  state.narrow = true;
+  state.tabsAt = "top";
+  flush();
+  await settle();
+  expect(inside(".rl-sheet")).toBe(true);
+  expect(document.activeElement).not.toBe(note);
+  state.toolsOpen = false;
+  flush();
+  await settle();
+  expect(document.activeElement).toBe(note);
+  expect(note.value).toBe("a half-written note");
+  svelte.unmount(instance);
+});
+
+test("with no field focused, the panel keeps focus through 1440 -> 820 -> 1440 -> 820, in one step or two", async () => {
+  const { state, instance, flush } = mountHarness();
+  state.narrow = false;
+  state.tabsAt = "side";
+  state.toolsOpen = true;
+  flush();
+  await settle();
+  expect(inside(".rl-host-panel")).toBe(true);
+  // one step: narrow and tabsAt together
+  state.narrow = true;
+  state.tabsAt = "top";
+  flush();
+  await settle();
+  expect(inside(".rl-sheet")).toBe(true);
+  state.narrow = false;
+  state.tabsAt = "side";
+  flush();
+  await settle();
+  expect(inside(".rl-host-panel")).toBe(true);
+  // two steps: narrow first, then the placement
+  state.narrow = true;
+  flush();
+  await settle();
+  state.tabsAt = "top";
+  flush();
+  await settle();
+  expect(inside(".rl-sheet")).toBe(true);
+  svelte.unmount(instance);
+});
+
+test("crossing a width breakpoint rebuilds the tab bar, and focus goes to the same tab", async () => {
+  const { state, instance, flush } = mountHarness();
+  state.narrow = true;
+  state.tabsAt = "bottom";
+  flush();
+  const tab = document.querySelector(".rl-tab") as HTMLElement;
+  tab.focus();
+  expect(document.activeElement).toBe(tab);
+  state.tabsAt = "top";
+  flush();
+  await settle();
+  const now = document.activeElement as HTMLElement | null;
+  expect(now?.tagName).toBe("BUTTON");
+  expect(now?.textContent?.trim()).toBe("A");
+  expect(now?.isConnected).toBe(true);
+  expect(now === tab).toBe(false);
+  svelte.unmount(instance);
+});
+
+test("crossing 600 px rebuilds the search button (text in the bar, icon only in the toolbar): focus stays on it", async () => {
+  const { state, instance, flush } = mountHarness();
+  state.narrow = true;
+  state.tabsAt = "top";
+  state.toolsOpen = false;
+  flush();
+  const search = document.querySelector(".rl-search-btn") as HTMLElement;
+  expect(search).not.toBeNull();
+  search.focus();
+  state.tabsAt = "bottom";
+  flush();
+  await settle();
+  const now = document.activeElement as HTMLElement | null;
+  expect(now?.className ?? "").toContain("rl-search-btn");
+  expect(now === search).toBe(false);
+  expect(now?.isConnected).toBe(true);
+  svelte.unmount(instance);
+});

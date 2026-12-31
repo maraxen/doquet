@@ -65,11 +65,15 @@ for (const narrow of [true, false]) {
 
 // The tab placement. Without `tabsAt` the frame is the old one, so `bottom` must render the same markup.
 for (const narrow of [true, false]) {
-  test(`${narrow ? "narrow" : "wide"}: tabsAt bottom renders exactly what the frame rendered without it`, async () => {
-    const plain = await renderHost({ narrow, tools: snip("TOOLS") });
+  // The markup the frame rendered at d6637bb, before `tabsAt` existed (fixtures/feed-host, generated
+  // from that commit with the same props). The new template adds `{#if}` blocks, so Svelte's block
+  // markers and the whitespace between tags differ; elements, attributes and text must not.
+  const normalize = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, "").replace(/>\s+</g, "><");
+  test(`${narrow ? "narrow" : "wide"}: tabsAt bottom renders the frame as it was at d6637bb`, async () => {
+    const stored = readFileSync(join(root, "fixtures/feed-host", `frame-${narrow ? "narrow" : "wide"}.html`), "utf8");
     const bottom = await renderHost({ narrow, tools: snip("TOOLS"), tabsAt: "bottom" });
-    expect(bottom).toBe(plain);
-    expect(plain.indexOf("CONTENT")).toBeLessThan(plain.indexOf("rl-tabbar"));
+    expect(normalize(bottom)).toBe(normalize(stored));
+    expect(stored.indexOf("CONTENT")).toBeLessThan(stored.indexOf("rl-tabbar"));
   });
 }
 

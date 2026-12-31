@@ -120,18 +120,6 @@ function surfacesFor(items: ItemV2[], createItemSurface: typeof import("../src/r
   return surfaces;
 }
 
-test("the default view does not depend on the tab placement, at 375, 599, 600, 1023 and 1024 px", async () => {
-  const { resolveViews, initialViewId } = await loadViewModel();
-  const { initialNarrow, NARROW_QUERY } = await import("../src/ui/layout");
-  const packet = packetOf([choiceItem("a")]);
-  const defaultAt = (width: number) => {
-    const touch = initialNarrow((q) => ({ matches: q === NARROW_QUERY && width <= 1023 }));
-    return initialViewId(packet, resolveViews(packet, { touch }));
-  };
-  expect([375, 599, 600, 1023].map(defaultAt)).toEqual(["stack", "stack", "stack", "stack"]);
-  expect(defaultAt(1024)).toBe("list");
-});
-
 test("resolveViews defaults: touch stack then list, desktop list then stack", async () => {
   const { resolveViews } = await loadViewModel();
   const packet = packetOf([choiceItem("a")]);

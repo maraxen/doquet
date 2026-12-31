@@ -50,8 +50,10 @@
   }: Props = $props();
 
   let sheetEl = $state<HTMLElement | null>(null);
+  let hostEl = $state<HTMLElement | null>(null);
   const shown = $derived(toolsOpen && !!tools);
-  // The side panel is not modal, but like the sheet it takes focus on open and gives it back on close.
+  // The side panel is not modal, but like the sheet it takes focus when it opens. Only the modal
+  // sheet (narrow) takes focus when the placement changes under it.
   const focusOnOpen = $derived(narrow || tabsAt === "side");
 
   function toggleTools(): void {
@@ -61,56 +63,98 @@
     toolsOpen = false;
   }
 
-  // Focus the sheet (or side panel) when it opens, unless something inside already took focus. When
-  // it closes, give focus back to what had it before, unless something else has taken it since.
-  $effect(() => {
-    if (!(shown && focusOnOpen)) return;
-    const opener = document.activeElement as HTMLElement | null;
-    void tick().then(() => {
-      if (sheetEl && !sheetEl.contains(document.activeElement)) sheetEl.focus();
-    });
-    return () => {
-      void tick().then(() => {
-        const now = document.activeElement;
-        const lost = !now || now === document.body || !now.isConnected;
-        if (lost && opener?.isConnected) opener.focus();
-      });
-    };
-  });
-
   const FOCUSABLE =
     'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], summary, [tabindex]:not([tabindex="-1"])';
 
-  // A change of placement can move the open search from one branch of the template to another,
-  // which rebuilds its fields. Keep focus on the same field (by its place among the focusable ones)
-  // so that it does not fall to the body. `keptFocus` is plain state: it is set before the DOM moves.
-  // The last field inside the panel that had focus. Kept as state of the frame, not read from the DOM
-  // at the moment of the change, because the two width queries can change the placement in two steps.
-  let panelFocus: { tag: string; index: number } | null = null;
+  // Where focus is, kept as plain state. A change of placement removes and rebuilds the panel and the
+  // tab bar, which takes focus with them, and the DOM no longer says where it was. So:
+  //  - `inPanel`: focus was last inside the panel; `panelField`: which field there (by tag and place).
+  //  - `outside`: the last focused element outside the panel (the search button, a tab, a note).
+  let inPanel = false;
+  let panelField: { tag: string; index: number } | null = null;
+  let outside: HTMLElement | null = null;
+  let wasShown = false;
+
   function noteFocus(ev: FocusEvent): void {
     const target = ev.target as HTMLElement | null;
-    if (!target || !sheetEl || !sheetEl.contains(target)) return;
-    const same = [...sheetEl.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.tagName === target.tagName);
-    const index = same.indexOf(target);
-    if (index >= 0) panelFocus = { tag: target.tagName, index };
+    if (!target) return;
+    if (sheetEl && sheetEl.contains(target)) {
+      inPanel = true;
+      const same = [...sheetEl.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.tagName === target.tagName);
+      const index = same.indexOf(target);
+      panelField = index >= 0 ? { tag: target.tagName, index } : null;
+    } else {
+      inPanel = false;
+      outside = target;
+    }
   }
+
+  function lostFocus(): boolean {
+    const now = document.activeElement;
+    return !now || now === document.body || !now.isConnected;
+  }
+
+  // The panel's own field that had focus, else the panel itself.
+  function takePanelFocus(el: HTMLElement): void {
+    const kept = inPanel ? panelField : null;
+    const same = kept ? [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((n) => n.tagName === kept.tag) : [];
+    (same[kept ? kept.index : -1] ?? el).focus();
+  }
+
+  // The control of the frame that a placement change rebuilt: by its aria-label when it has one (the
+  // search button has the same label in the bar, where it shows text, and the toolbar, where it does
+  // not), else by its text (a tab).
+  function rebuiltControl(lost: HTMLElement): HTMLElement | null {
+    const label = lost.getAttribute("aria-label");
+    const text = lost.textContent?.trim() ?? "";
+    const found = [...(hostEl?.querySelectorAll<HTMLElement>("button") ?? [])];
+    return (
+      found.find(
+        (el) =>
+          el.tagName === lost.tagName &&
+          (label !== null
+            ? el.getAttribute("aria-label") === label
+            : el.getAttribute("aria-label") === null && (el.textContent?.trim() ?? "") === text),
+      ) ?? null
+    );
+  }
+
+  // The one effect that owns focus for the search panel:
+  //  - it opens: the panel takes focus, unless something inside already has it;
+  //  - the placement changes under an open panel: a modal sheet takes focus, and the side panel takes
+  //    it back only if it had lost it (a field outside it keeps focus);
+  //  - it closes: focus goes back to what had it, if the panel took it with it;
+  //  - the placement changes with no panel open: a tab or the search button it rebuilt gets focus back.
   $effect(() => {
     void narrow;
     void tabsAt;
-    void shown;
-    // A closed panel has no field to return to: the next opening starts where it always did.
-    if (!shown) {
-      panelFocus = null;
+    const open = shown;
+    const opened = open && !wasShown;
+    const closed = !open && wasShown;
+    wasShown = open;
+    if (closed) {
+      const returnTo = inPanel ? outside : null;
+      inPanel = false;
+      panelField = null;
+      void tick().then(() => {
+        if (returnTo?.isConnected && lostFocus()) returnTo.focus();
+      });
       return;
     }
-    if (!panelFocus) return;
     void tick().then(() => {
-      if (!sheetEl || !panelFocus) return;
-      const now = document.activeElement;
-      if (now && now !== document.body && now !== sheetEl && now.isConnected) return;
-      const kept = panelFocus;
-      const same = [...sheetEl.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.tagName === kept.tag);
-      same[kept.index]?.focus();
+      const el = sheetEl;
+      if (open && el && focusOnOpen) {
+        const now = document.activeElement;
+        if (opened) {
+          if (!el.contains(now)) takePanelFocus(el);
+          return;
+        }
+        if (narrow ? !el.contains(now) : lostFocus() && inPanel) {
+          takePanelFocus(el);
+          return;
+        }
+      }
+      if (outside && !outside.isConnected && lostFocus()) rebuiltControl(outside)?.focus();
     });
   });
 
@@ -163,7 +207,10 @@
   </div>
 {/snippet}
 
-<div class={`${extra} rl-host rl-root ${narrow ? "rl-narrow" : "rl-host-wide"}${placementClass}`.trim()}>
+<div
+  class={`${extra} rl-host rl-root ${narrow ? "rl-narrow" : "rl-host-wide"}${placementClass}`.trim()}
+  bind:this={hostEl}
+>
   {#if tabsAt !== "bottom"}
     {@render tabsBlock()}
   {/if}

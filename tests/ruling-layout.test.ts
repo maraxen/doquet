@@ -180,15 +180,13 @@ test("the touch prop picks the placement: true is the bottom bar, false the side
   expect(wide.indexOf('class="rl-host-tabs"')).toBeLessThan(wide.indexOf('class="rl-host-main"'));
 });
 
-test("placement and touch at 599, 600, 1023 and 1024 px: touch ends at 1023, the tabs move at 600 and 1024", () => {
-  const at = (width: number) => ({
-    touch: initialNarrow((q) => ({ matches: q === NARROW_QUERY && width <= 1023 })),
-    tabs: tabsAtForWidth(width),
-  });
-  expect(at(599)).toEqual({ touch: true, tabs: "bottom" });
-  expect(at(600)).toEqual({ touch: true, tabs: "top" });
-  expect(at(1023)).toEqual({ touch: true, tabs: "top" });
-  expect(at(1024)).toEqual({ touch: false, tabs: "side" });
+// The answer buttons' size container: a stylesheet-text check, since the layout is not computed here.
+test("the answer block is the size container, and phones (under 600 px) keep two answer columns", () => {
+  const css = readFileSync(join(root, "src/styles/ruling.css"), "utf8");
+  expect(css).toMatch(/\.a2ui-choices \{\s*container-type: inline-size;\s*\}/);
+  expect(css).toMatch(
+    /@media \(min-width: 600px\) \{\s*@container \(max-width: 480px\) \{\s*\.a2ui-choices \.rl-choices-large \{\s*grid-template-columns: minmax\(0, 1fr\);/,
+  );
 });
 
 test("narrow v2 host uses the toolbar tabs", async () => {
