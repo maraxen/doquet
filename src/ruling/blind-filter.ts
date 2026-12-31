@@ -72,6 +72,13 @@ export const FORBIDDEN_SHOW_KEYS: ReadonlySet<string> = new Set([
   "open_count",
   "source_freshness",
   "freshness_state",
+  "predicted_label",
+  "judge_reason",
+  "model_verdict",
+  "prior_verdict",
+  "suggested_answer",
+  "suggestion_text",
+  "agent_suggestion",
 ]);
 
 export const BLIND_ALLOWED_FILTER_KEYS: ReadonlySet<string> = new Set([
@@ -174,9 +181,8 @@ function isRecordValue(value: unknown): value is Record<string, unknown> {
 /**
  * The objects whose direct keys are data, not field names, found by their place in the packet:
  * item ids (the keys of `revs`, `answers` and `saved_answers`), tag names (the keys of a saved
- * answer's `answer.tags`), and option values (the keys of `ruling.default_verdicts` and
- * `ruling.labels` on an item). Arrays are transparent. Mirrors exact_key_objects in
- * python/doquet/shell.py.
+ * answer's `answer.tags`), and option values (the keys of `ruling.labels` on an item). Arrays are
+ * transparent. Mirrors exact_key_objects in python/doquet/shell.py.
  */
 export function exactKeyObjects(packet: unknown): WeakSet<object> {
   const out = new WeakSet<object>();
@@ -200,7 +206,6 @@ export function exactKeyObjects(packet: unknown): WeakSet<object> {
   if (Array.isArray(packet.items)) {
     for (const item of packet.items) {
       if (isRecordValue(item) && isRecordValue(item.ruling)) {
-        add(item.ruling.default_verdicts);
         add(item.ruling.labels);
       }
     }
@@ -219,6 +224,23 @@ export function nameHit(
   data: WeakSet<object>,
 ): boolean {
   return data.has(parent) ? names.exact.has(foldBlindKey(key)) : names.loose.has(looseBlindKey(key));
+}
+
+/**
+ * The fields of a blind item's answer or ruling that would select a verdict or rewrite when the
+ * page opens. `default_verdicts` is refused when present at all, an empty object included, because
+ * the page reads an empty one as "fine". `default_rewrite` is refused only when it has text. Null
+ * and absent are allowed. Mirrors prefilledAnswerKeys in python/doquet/packet_v2.py.
+ */
+export function prefilledAnswerKeys(answer: Record<string, unknown>): string[] {
+  const keys: string[] = [];
+  if (answer.default_verdicts !== undefined && answer.default_verdicts !== null) {
+    keys.push("default_verdicts");
+  }
+  if (answer.default_rewrite !== undefined && answer.default_rewrite !== null && answer.default_rewrite !== "") {
+    keys.push("default_rewrite");
+  }
+  return keys;
 }
 
 /** FORBIDDEN_SHOW_KEYS as a NameSet. */
@@ -319,6 +341,17 @@ const BLIND_ANSWER_ENTRY_KEYS: ReadonlySet<string> = new Set([
   "ruling_id",
 ]);
 
+/**
+ * A saved answer's epistemic_mode, when present and not null, must be exactly "blind". The page cannot
+ * tell who wrote an entry from another mode, so a blind page refuses it rather than show it.
+ */
+function checkSavedEntryMode(entry: unknown, path: string): void {
+  if (!isRecordValue(entry)) return;
+  const mode = entry.epistemic_mode;
+  if (mode === undefined || mode === null || mode === "blind") return;
+  throw forbiddenKey(`${path}.epistemic_mode`);
+}
+
 function forbiddenKey(path: string): BlindIsolationError {
   return new BlindIsolationError(
     "forbidden_key",
@@ -362,6 +395,12 @@ export function projectBlindItem(
         `Blind Mode refuses forbidden facet key: ${leaked}`,
       );
     }
+  }
+
+  // A verdict or rewrite already on the item's answer would be selected when the page opens.
+  if (isRecordValue(raw.answer)) {
+    const [prefilled] = prefilledAnswerKeys(raw.answer);
+    if (prefilled !== undefined) throw forbiddenKey(`answer.${prefilled}`);
   }
 
   // Whole-item gate: any other place a judge key could ride (item.answer, extra fields).
@@ -499,6 +538,7 @@ export function assertBlindSafePacket(packet: unknown): RulingPacket {
   if (rec.answers && typeof rec.answers === "object") {
     const answers = rec.answers as Record<string, unknown>;
     for (const [cid, entry] of Object.entries(answers)) {
+      checkSavedEntryMode(entry, `answers.${cid}`);
       if (entry && typeof entry === "object" && !Array.isArray(entry)) {
         for (const k of Object.keys(entry)) {
           if (!BLIND_ANSWER_ENTRY_KEYS.has(k)) throw forbiddenKey(`answers.${cid}.${k}`);
@@ -511,10 +551,16 @@ export function assertBlindSafePacket(packet: unknown): RulingPacket {
   if (rec.saved_answers !== undefined && rec.saved_answers !== null) {
     if (Array.isArray(rec.saved_answers)) {
       for (let i = 0; i < rec.saved_answers.length; i++) {
+        checkSavedEntryMode(rec.saved_answers[i], `saved_answers[${i}]`);
         const hit = findForbiddenKeyInSavedAnswer(rec.saved_answers[i], `saved_answers[${i}]`, data);
         if (hit) throw forbiddenKey(hit);
       }
     } else {
+      if (isRecordValue(rec.saved_answers)) {
+        for (const [k, entry] of Object.entries(rec.saved_answers)) {
+          checkSavedEntryMode(entry, `saved_answers.${k}`);
+        }
+      }
       const hit = findForbiddenKeyRecursive(rec.saved_answers, "saved_answers", data);
       if (hit) throw forbiddenKey(hit);
     }

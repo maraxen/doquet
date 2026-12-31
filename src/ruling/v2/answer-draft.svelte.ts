@@ -1,5 +1,5 @@
 import { isSavedSkip, packetPrefill, restoredDrafts, savedEntryIsFine } from "../draft-state";
-import type { SavedAnswerEntry } from "../types";
+import type { EpistemicMode, SavedAnswerEntry } from "../types";
 import type { RequiredField, RulingSpecV2 } from "./types";
 
 export type AnswerDraft = {
@@ -66,6 +66,10 @@ function packetField(itemData: unknown, agentData: unknown, key: string): string
 /**
  * Restore a saved answer into the form the same way v1 syncDraftFromItem does,
  * using restoredDrafts / savedEntryIsFine.
+ *
+ * `mode` is required so that a caller cannot forget it. On a blind page the quote, reviewed and
+ * candidate boxes never start from packet data (`itemData` or `agentData`): only the reviewer's own
+ * saved answer fills them. Triage pages keep the packet values as a starting point.
  */
 export function restoreDraftFromSaved(
   draft: AnswerDraft,
@@ -73,7 +77,10 @@ export function restoreDraftFromSaved(
   saved: SavedAnswerEntry | undefined,
   itemData: unknown,
   agentData: unknown,
+  mode: EpistemicMode,
 ): void {
+  const packetValue = (key: string): string =>
+    mode === "triage" ? packetField(itemData, agentData, key) : "";
   if (saved && saved.answer) {
     const savedTags =
       saved.answer.tags && typeof saved.answer.tags === "object"
@@ -89,11 +96,9 @@ export function restoreDraftFromSaved(
   }
   const candidates = spec.kind === "approve" ? spec.candidates : undefined;
   const restored = restoredDrafts(saved, candidates);
-  draft.quote = restored.quote ?? packetPrefill(saved, packetField(itemData, agentData, "quote"));
-  draft.reviewed =
-    restored.reviewed ?? packetPrefill(saved, packetField(itemData, agentData, "reviewed"));
-  draft.candidate =
-    restored.candidate ?? packetPrefill(saved, packetField(itemData, agentData, "candidate"));
+  draft.quote = restored.quote ?? packetPrefill(saved, packetValue("quote"));
+  draft.reviewed = restored.reviewed ?? packetPrefill(saved, packetValue("reviewed"));
+  draft.candidate = restored.candidate ?? packetPrefill(saved, packetValue("candidate"));
   draft.unavailableFigureId = restored.unavailableFigureId ?? "";
   if (restored.figureId !== undefined) {
     draft.figureId = restored.figureId;
