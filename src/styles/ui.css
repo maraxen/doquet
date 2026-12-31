@@ -84,6 +84,25 @@
 
 .rl-host-side .rl-host-panel {
   margin: var(--space-3) 0 0;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+/* The filters stack in the narrow column: each field takes the panel's width and may shrink. */
+.rl-host-side .rl-host-panel .wb-filters-body {
+  flex-direction: column;
+  align-items: stretch;
+  padding: var(--space-3);
+  min-width: 0;
+}
+
+.rl-host-side .rl-host-panel .wb-input,
+.rl-host-side .rl-host-panel .wb-select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  flex: none;
 }
 
 /* The page heading, in the display face */

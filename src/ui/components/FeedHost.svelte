@@ -81,6 +81,39 @@
   const FOCUSABLE =
     'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], summary, [tabindex]:not([tabindex="-1"])';
 
+  // A change of placement can move the open search from one branch of the template to another,
+  // which rebuilds its fields. Keep focus on the same field (by its place among the focusable ones)
+  // so that it does not fall to the body. `keptFocus` is plain state: it is set before the DOM moves.
+  // The last field inside the panel that had focus. Kept as state of the frame, not read from the DOM
+  // at the moment of the change, because the two width queries can change the placement in two steps.
+  let panelFocus: { tag: string; index: number } | null = null;
+  function noteFocus(ev: FocusEvent): void {
+    const target = ev.target as HTMLElement | null;
+    if (!target || !sheetEl || !sheetEl.contains(target)) return;
+    const same = [...sheetEl.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.tagName === target.tagName);
+    const index = same.indexOf(target);
+    if (index >= 0) panelFocus = { tag: target.tagName, index };
+  }
+  $effect(() => {
+    void narrow;
+    void tabsAt;
+    void shown;
+    // A closed panel has no field to return to: the next opening starts where it always did.
+    if (!shown) {
+      panelFocus = null;
+      return;
+    }
+    if (!panelFocus) return;
+    void tick().then(() => {
+      if (!sheetEl || !panelFocus) return;
+      const now = document.activeElement;
+      if (now && now !== document.body && now !== sheetEl && now.isConnected) return;
+      const kept = panelFocus;
+      const same = [...sheetEl.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.tagName === kept.tag);
+      same[kept.index]?.focus();
+    });
+  });
+
   function onWindowKeydown(ev: KeyboardEvent): void {
     if (!shown) return;
     if (keysPaused?.()) return;
@@ -108,7 +141,7 @@
   const variant = $derived(tabsAt === "top" ? "bar" : tabsAt === "side" || !narrow ? "rail" : "toolbar");
 </script>
 
-<svelte:window onkeydown={onWindowKeydown} />
+<svelte:window onkeydown={onWindowKeydown} onfocusin={noteFocus} />
 
 {#snippet tabsBlock()}
   <div class={barClass}>
